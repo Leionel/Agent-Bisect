@@ -1,0 +1,102 @@
+"""Verify a wheel in a fresh Windows venv outside the checkout. No editable installs."""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--wheel", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--offline", action="store_true")
+    args = parser.parse_args()
+    wheel = args.wheel.resolve(strict=True)
+    uv = shutil.which("uv")
+    if not uv or os.name != "nt":
+        parser.error("This check uses Windows and uv")
+    out = args.output.resolve()
+    out.mkdir(parents=True, exist_ok=False)
+    result = dict(wheel=wheel.name, sha256=hashlib.sha256(wheel.read_bytes()).hexdigest(),
+                  offline=args.offline, steps=[])
+    base = {k: os.environ[k] for k in (
+        "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "LOCALAPPDATA",
+        "APPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROCESSOR_ARCHITECTURE",
+    ) if k in os.environ}
+    # Pytest can leave deeply nested fork logs. Use the Windows extended path
+    # for cleanup as well, while passing ordinary paths to uv and subprocesses.
+    tmp = Path(tempfile.gettempdir()).resolve()
+    if tmp.drive.startswith("\\\\"):
+        raise RuntimeError("Use a local temporary directory")
+    with tempfile.TemporaryDirectory(prefix="ab-", dir="\\\\?\\" + str(tmp)) as d:
+        root = tmp / Path(d).name
+        if root.resolve().parent != tmp or not root.samefile(d):
+            raise RuntimeError("Unexpected temporary directory")
+        if root.is_relative_to(REPO):
+            raise RuntimeError("Choose a system temp directory outside the checkout")
+        scripts = root / "env" / "Scripts"
+        py, cli = scripts / "python.exe", scripts / "agentbisect.exe"
+        temp = root / "temp"
+        temp.mkdir()
+        env = dict(base, TEMP=str(temp), TMP=str(temp), USERNAME="tester", PYTHONNOUSERSITE="1",
+                   PYTHONUTF8="1", PYTHONIOENCODING="utf-8", PATH=os.pathsep.join(
+                       [str(scripts), str(Path(base["SYSTEMROOT"]) / "System32"), base["SYSTEMROOT"]]))
+        shutil.copyfile(wheel, root / wheel.name)
+        shutil.copyfile(REPO / "requirements-win-py312.txt", root / "requirements.txt")
+        shutil.copytree(REPO / "tests", root / "tests", ignore=shutil.ignore_patterns("__pycache__"))
+
+        def step(name, command, expected=0):
+            proc = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=300)
+            lines = (proc.stdout + "\n" + proc.stderr).strip().splitlines()
+            lines = [line for line in lines if " | INFO | " not in line and line.strip()]
+            print(name, proc.returncode, lines[-1:] or "", flush=True)
+            result["steps"].append(dict(name=name, exit=proc.returncode, expected=expected))
+            if proc.returncode != expected:
+                raise RuntimeError("\n".join(lines[-30:]))
+            return lines
+
+        flags = ["--offline"] if args.offline else []
+        step("venv", [uv, "venv", "--no-config", *flags, "--python", "3.12", "env"])
+        step("install", [uv, "pip", "install", "--no-config", *flags, "--python", py,
+                         "--default-index", "https://pypi.org/simple", "-r", "requirements.txt",
+                         wheel.name])
+        step("dependencies", [uv, "pip", "check", "--python", py])
+        probe = (
+            "import agentbisect,sys,os,platform; from pathlib import Path; "
+            "assert Path(agentbisect.__file__).is_relative_to(Path(sys.prefix)); "
+            "assert sys.prefix != sys.base_prefix and 'PYTHONPATH' not in os.environ; "
+            "print(platform.python_version())"
+        )
+        result["python"] = step("source_isolation", [py, "-I", "-c", probe])[-1]
+        test_log = step("pytest", [py, "-I", "-m", "pytest", "-q", "tests", "--tb=short"])
+        result["pytest"] = test_log[-1]
+        result["warning_types"] = sorted(set(re.findall(
+            r": (\w+(?:Warning|DeprecatedSince\d+)):", "\n".join(test_log)
+        )))
+        step("selfcheck", [cli, "selfcheck", "--output", "run"])
+        report = json.loads((root / "run" / "report.json").read_text(encoding="utf-8"))
+        if not report["passed"]:
+            raise RuntimeError("Controls did not pass")
+        for name, code in [("continuous", 0), ("rebuilt", 2)]:
+            lines = step("fork_" + name, [cli, "fork", "--store", f"run/{name}/store",
+                                         "--checkpoint", report[name]["checkpoint"]], code)
+            if code and not any("session/context/job" in line for line in lines):
+                raise RuntimeError("Wrong divergence")
+        shutil.copyfile(root / "run" / "report.json", out / "report.json")
+    result["temp_removed"] = not root.exists()
+    if not result["temp_removed"]:
+        raise RuntimeError("Temporary files remain")
+    result["passed"] = True
+    (out / "validation.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

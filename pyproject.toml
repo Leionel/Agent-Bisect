@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=70", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentbisect"
+version = "0.1.0"
+description = "Check an openJiuwen session fork against its files and SQLite state"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = ["openjiuwen[observability]==0.1.22"]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<10"]
+
+[project.scripts]
+agentbisect = "agentbisect.__main__:main"
+
+[tool.setuptools.package-data]
+agentbisect = ["skills/*/SKILL.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
