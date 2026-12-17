@@ -17,6 +17,8 @@ def main():
     parser.add_argument("--wheel", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--host-path",action="append",type=Path,default=[])
+    parser.add_argument("--connector",type=Path)
     parser.add_argument("--office-run", type=Path, help="Optional synthetic incident to replay without a provider")
     parser.add_argument("--policy-case", type=Path, help="Pinned office comparison for the synthetic incident")
     parser.add_argument("--worktree", type=Path, action="append", default=[])
@@ -84,6 +86,18 @@ def main():
             "print(platform.python_version())"
         )
         result["python"] = step("source_isolation", [py, "-I", "-c", probe])[-1]
+        if args.host_path:
+            shutil.copyfile(REPO/"tools/verify_swarm.py", root/"verify_swarm.py")
+            shutil.copyfile(args.connector,root/"connector.zip")
+            skill = scripts.parent/"Lib/site-packages/agentbisect/skills/agentbisect-diagnose"
+            flags = [flag for p in args.host_path for flag in ("--host-path",p.resolve(strict=True))]
+            step("swarm",[py,"-I","verify_swarm.py","--connector","connector.zip",
+                          "--skill",skill,"--output","integration",*flags])
+            proof = json.loads((root/"integration/host.json").read_bytes())
+            result["host"] = dict(tools=proof["tools"],skill=proof["skill"],
+                                  regression=proof["result"]["regression"])
+            shutil.copyfile(proof["result"]["archive"],out/"regression.zip")
+            shutil.copyfile(root/"integration/host.json",out/"host.json")
         test_log = step("pytest", [py, "-I", "-m", "pytest", "-q", "tests", "--tb=short"])
         result["pytest"] = test_log[-1]
         result["warning_types"] = sorted(set(re.findall(

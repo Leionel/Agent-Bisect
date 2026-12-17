@@ -150,11 +150,44 @@ $run = "runs/festival"
 
 将整个 `export` 目录复制到空目录即可用 Python 3.12 标准库运行。文件包括契约草案、测试脚本、受测参考实现和办公副本。测试会重新生成工单和发布实验，并检查已有 PPTX。接入新项目时替换对应适配器，复核业务期望后再批准契约。
 
+## 在 JiuwenSwarm 复核工单
+
+安装后运行 `Get-Command agentbisect-mcp` 查看入口。将以下配置合并到本地 `config/config.yaml` 的 `mcp.servers` 列表。宿主未激活虚拟环境时，把 command 换成该程序的绝对路径。加载 `src/agentbisect/skills/agentbisect-diagnose` 目录后，试问“通知通过预检后用户撤销了授权。请用本地模拟比较按正文去重与按授权核验，另一张工单的通知是否受影响？”
+
+```yaml
+mcp:
+  servers:
+    - name: agentbisect
+      enabled: true
+      transport: stdio
+      command: agentbisect-mcp
+      args: []
+      timeout_s: 300
+```
+
+| 工具 | 输入和输出 |
+| --- | --- |
+| inspect_receipts | 每笔独立授权一行，包含 intent、authorized_version、current_version、active 和 committed。写入数不可查时用 null。返回建议，不发起实际写入 |
+| replay_ticket | 传入 case，例如 late_revoke。在独立临时库运行四种策略并返回合成事件和写入记录 |
+| export_regression | 无参数。在用户目录的 .agentbisect/runs 生成新目录，运行三类合成套件，复跑并返回报告、ZIP 路径和摘要。可用宿主启动参数 --output 另指定父目录 |
+
+连接器与诊断技能可分开分发。连接器压缩包包含 `hub/agentbisect` 整个目录，需要宿主能找到同版本的已安装入口。普通 Skill 单独选择同名目录。连接器不会读取模型配置或执行审批。
+
+### 验证待审经验
+
+以下命令需要已配置的模型服务，会产生真实模型请求。输入仅为合成工单。
+
+```powershell
+& $py -m agentbisect stage --provider openai --env-file .env --output runs/staged-01
+```
+
+程序先用失去回执的受控分支复现重复记录，再向 SkillEvolutionRail 显式请求审批。对于待审的正文追加，程序只在隔离副本中展示经验，与原有账本技能一起交给模型选择策略。两次选择分别用十个分支复跑。检查 `staged.json`、`paired.json` 和 `report.json`。请求只在运行期间存在于 Rail 内存，存档用于审阅，不能凭存档直接批准。其他变更类型停止自动预览。
+
 ## 从安装包复验
 
 ```powershell
 uv build --wheel --python $py --no-build-isolation
-& $py tools/verify_wheel.py --wheel dist/agentbisect-0.5.0-py3-none-any.whl --output runs/clean-01
+& $py tools/verify_wheel.py --wheel dist/agentbisect-0.6.0-py3-none-any.whl --output runs/clean-01
 ```
 
 脚本把 wheel、版本清单和测试复制到源码目录外，在新虚拟环境中运行导出的测试及 CLI。支持追加 `--offline` 复用 uv 下载缓存。传入 `--office-run <合成事故目录>` 可额外验证历史事故的定位和改参重跑。同时追加 `--policy-case incident.bisect.json --worktree $drop --worktree $rebuild` 可复核真实 Git 工作树。运行记录保存在指定输出目录。

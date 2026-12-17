@@ -9,6 +9,10 @@ from pathlib import Path
 def main():
     parser = argparse.ArgumentParser(prog="agentbisect")
     commands = parser.add_subparsers(dest="command", required=True)
+    stage_cmd = commands.add_parser("stage", help="Generate and compare a pending synthetic ticket experience")
+    stage_cmd.add_argument("--output", type=Path, required=True)
+    stage_cmd.add_argument("--env-file", type=Path, default=Path(".env"))
+    stage_cmd.add_argument("--provider", choices=("scnet", "openai"))
     hand = commands.add_parser("handoff", help="Run isolated handoff checks and export regressions")
     hand.add_argument("--output", type=Path, required=True)
     hand.add_argument("--budget", type=int, default=12, help="Maximum scenarios per adapter")
@@ -70,7 +74,12 @@ def main():
     from .checkpoint import Mismatch, Store
     from .demo import selfcheck
     try:
-        if args.command == "handoff":
+        if args.command == "stage":
+            from .agent import configured_model
+            from .staging import stage
+            model, info = configured_model(args.env_file, args.provider)
+            print(json.dumps(asyncio.run(stage(model, info, args.output))))
+        elif args.command == "handoff":
             from .handoff import handoff
             verdicts = asyncio.run(handoff(args.output, args.budget))
             print(json.dumps(verdicts))

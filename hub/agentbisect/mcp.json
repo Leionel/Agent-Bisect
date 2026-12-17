@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "agentbisect": {
+      "type": "stdio",
+      "command": "agentbisect-mcp",
+      "args": [],
+      "timeout": 300
+    }
+  }
+}

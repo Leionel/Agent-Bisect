@@ -1,0 +1,20 @@
+{
+  "id": "agentbisect",
+  "version": "0.6.0",
+  "package_type": "mcp",
+  "name": "AgentBisect",
+  "description": "本地交接复核、授权对照与回归测试导出",
+  "display_name": {
+    "zh": "AgentBisect 交接复核",
+    "en": "AgentBisect"
+  },
+  "display_description": {
+    "zh": "复核工单授权与回执，导出本地回归测试。",
+    "en": "Replay ticket handoffs and export local regression checks."
+  },
+  "integration": {
+    "type": "stdio-mcp",
+    "file": "mcp.json"
+  },
+  "icon": "icon.png"
+}
