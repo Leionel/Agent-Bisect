@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>AgentBisect · 交付调查</title>
+<style>
+:root{--bg:#f7f7f3;--ink:#202625;--accent:#b74815;--safe:#156954;--sub:#68716d;--paper:#fff;--rule:#20262521;--mono:Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif}
+header,main,footer{width:min(1160px,92%);margin:auto}header,footer,.split,.brand,.file,.info,.column,.line{display:flex;align-items:center;gap:12px}
+header,footer,.split{justify-content:space-between}header{height:74px;border-bottom:1px solid var(--rule)}
+.brand{font:700 21px 'Segoe UI',sans-serif;letter-spacing:-.7px}.brand small{font:14px 'Microsoft YaHei UI';color:var(--sub);letter-spacing:0;border-left:1px solid var(--rule);padding-left:14px}
+svg{flex:none}.brand svg{color:var(--accent)}code,.mono{font:14px var(--mono)}a{color:var(--ink);text-decoration:none;border-bottom:1px solid #20262550}a:hover{color:var(--accent)}
+a:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+h1,h2,h3,p{margin:0}h1{font:700 clamp(27px,3vw,42px)/1.35 "Microsoft YaHei UI",sans-serif;letter-spacing:-1.3px}
+h2{font:650 22px/1.5 "Microsoft YaHei UI",sans-serif;letter-spacing:-.5px}h3{font-size:16px;font-weight:600}
+p,small{color:var(--sub)}.heading{margin:40px 0 24px;align-items:flex-end}.heading p{margin-top:10px}.download{padding:10px 16px;background:var(--ink);color:white;font-size:14px;border-radius:7px;white-space:nowrap}
+.download:hover{color:white;background:var(--safe)}.experiment{border:1px solid var(--rule);background:var(--paper);border-radius:14px;box-shadow:0 8px 24px #20262505;overflow:hidden}
+.work{display:grid;grid-template-columns:1.27fr 1fr;align-items:stretch}
+.preview{padding:26px 28px 21px;background-image:radial-gradient(#20262519 .7px,transparent 1px);background-size:14px 14px;background-color:#f0f1ec}
+.file{font-weight:600;font-size:14px;gap:9px}.file small{font-size:12px;font-weight:400;margin-left:auto}
+.paper{background:white;border:1px solid var(--rule);border-radius:6px;box-shadow:0 3px 8px #2026250a;padding:19px 22px}
+.slide{margin:14px 12% 0 0;padding-bottom:30px}.slide h3{margin-bottom:10px}.column{font-size:13px;gap:9px;height:35px}.column span{width:66px}.column em{height:17px;background:var(--safe);border-radius:1px}.column strong{font:600 16px var(--mono)}
+.book{position:relative;margin:-11px 0 0 10%;padding:0;overflow:hidden}
+.book .file{padding:11px 16px;color:var(--safe);border-bottom:1px solid var(--rule)}.sheet{display:grid;grid-template-columns:.62fr repeat(3,1fr);font:13px var(--mono);text-align:center}
+.sheet span{padding:6px;border-right:1px solid var(--rule)}.sheet span:nth-child(-n+4){color:var(--sub);background:var(--bg);border-bottom:1px solid var(--rule)}
+.sheet span:nth-child(4n+1){color:var(--sub)}.mark{font-weight:700;color:var(--accent);background:#b7481512;box-shadow:inset 0 0 0 2px var(--accent)}
+.info{font-size:13px;margin-top:19px;justify-content:space-between;flex-wrap:wrap}.info strong{color:var(--safe)}.issue,.info strong.issue{color:var(--accent)}
+.settings{padding:26px 29px;border-left:1px solid var(--rule);display:flex;flex-direction:column;justify-content:center}
+.settings p{font-size:14px;margin-top:6px}table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:11px 8px;font-size:14px;border-bottom:1px solid var(--rule)}
+th{color:var(--sub);font-weight:400}td{font-variant-numeric:tabular-nums}
+#choices{margin:14px -6px 12px;border-spacing:6px;border-collapse:separate;width:calc(100% + 12px)}
+#choices th,#choices td{border:0;padding:0;text-align:center;font-size:13px}#choices tbody th{width:24%;text-align:left}
+button{width:100%;border:1px solid var(--rule);border-radius:8px;cursor:pointer;padding:14px 5px;background:var(--bg);color:var(--safe);font:13px 'Microsoft YaHei UI'}
+button b{font:600 25px var(--mono);margin-right:6px}button[aria-pressed=true]{box-shadow:inset 0 0 0 1px currentColor;border-color:currentColor;background:#1569540b}
+button.issue[aria-pressed=true]{background:#b7481511}button:hover{border-color:currentColor}.answer{padding-top:15px;border-top:1px solid var(--rule);min-height:74px}
+.answer p{font-size:13px}section+section{margin-top:37px}.trace{margin-top:16px;display:grid;grid-template-columns:repeat(4,1fr);background:white;border:1px solid var(--rule);border-radius:10px}
+.step{padding:16px 20px 18px;position:relative}.step+.step{border-left:1px solid var(--rule)}.step+.step:before{content:'›';position:absolute;left:-6px;top:19px;background:white;color:var(--sub);font:22px/1 var(--mono)}
+.line strong{font:600 28px var(--mono)}.step p{font-size:13px;margin-top:8px}
+.details{display:grid;grid-template-columns:1fr 1fr;gap:50px}.details p{font-size:14px;margin-top:10px}
+footer{padding:18px 0 32px;border-top:1px solid var(--rule);margin-top:40px;font-size:13px;color:var(--sub)}
+[hidden]{display:none!important}
+@media(max-width:900px){.work,.details{grid-template-columns:1fr}.trace{grid-template-columns:1fr 1fr}.details{gap:24px}.settings{border:0}.step:nth-child(3){border:0}.step:nth-child(3):before{content:none}.heading{flex-wrap:wrap;margin:26px 0 18px}header .mono{font-size:11px}.preview{padding:22px}.slide{margin-right:6%}.book{margin-left:6%}}
+@media(max-width:540px){.brand small,header .mono,.file small{display:none}.settings,.preview,.step{padding:16px}.details th,.details td{font-size:12px;padding:9px 4px}.info{gap:6px}.step h3{font-size:14px}.line{gap:6px}.step .line strong{font-size:22px}.heading p{font-size:14px}.slide{padding:12px 14px 24px}footer{flex-wrap:wrap}}
+</style>
+<header>
+ <div class="brand"><svg width="28" height="30" viewBox="0 0 28 30" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><path d="M4 5v20m0-10c12 0 8-10 18-10M4 15c12 0 8 10 18 10"/><circle cx="22" cy="5" r="2"/><circle cx="22" cy="25" r="2"/></svg>AgentBisect<small>交付调查</small></div>
+ <div class="info" style="margin:0"><span class="mono" id="session"></span><a href="report.json">查看原始记录 ↗</a></div>
+</header>
+<main>
+ <section class="heading split"><div><h1 id="title"></h1><p id="summary"></p></div><a href="received.pptx" class="download" download>下载收件人原件 ↓</a></section>
+ <section class="experiment work">
+  <div class="preview" aria-live="polite">
+   <div class="file"><span class="issue">P</span> <span id="filename"></span><small>按文件读数绘制</small></div>
+   <div class="paper slide"><h3>各赛道报名队数</h3><div id="bars"></div></div>
+   <div class="paper book"><div class="file">▦　内嵌工作簿<small id="tabs"></small></div><div class="sheet" id="sheet"></div></div>
+   <div class="info"><strong id="finding"></strong><a id="selected" download>下载当前副本 ↓</a></div>
+  </div>
+  <div class="settings">
+   <h2 id="experimentTitle"></h2><p id="instructions"></p>
+   <table id="choices"><thead><tr><th>明细存放</th><th>整本嵌入</th><th>按字段重建</th></tr></thead><tbody></tbody></table>
+   <div class="answer" aria-live="polite"><h3 id="why"></h3><p id="context"></p></div>
+  </div>
+ </section>
+ <section id="provenance"><div class="split"><h2>沿文件追查交接步骤</h2><small>按实际读写关系筛选</small></div><div class="trace" id="trace"></div></section>
+ <section class="details">
+  <div><h2>替换报名代号后发生了什么</h2><table><thead><tr><th>输入条件</th><th>赛道队数</th><th>命中代号</th></tr></thead><tbody id="controls"></tbody></table><p id="visible"></p></div>
+  <div id="cost"><h2>局部与全量重跑</h2><table><thead><tr><th>每次中位数</th><th>局部</th><th>全量</th></tr></thead><tbody id="costs"></tbody></table><p id="scope"></p></div>
+ </section>
+</main>
+<footer><span id="all"></span><a href="trials.json">逐次执行明细 ↗</a></footer>
+<script>
+const d=__EVIDENCE__, $=id=>document.getElementById(id), set=(id,s)=>$(id).textContent=s;
+function node(tag,host,s,cls){const n=document.createElement(tag);host.append(n);if(s!==undefined)n.textContent=s;if(cls)n.className=cls;return n}
+function row(id,values){const tr=node('tr',$(id));for(const val of values)node('td',tr,val)}
+const confirmed=d.status==='confirmed', clear=d.status==='no_signal', matrix=d.cases.length===4;
+set('session','RUN / '+d.session.slice(0,10));
+set('title',confirmed?'一张图表带出了 '+d.original_hits+' 个报名代号':clear?'这份图表未检出报名代号':'这次调查还缺证据');
+set('summary',matrix&&d.decision==='single_failing_combination'?'合作方获准查看分区汇总。四份图表的队数一致，区别藏在内嵌工作簿里。':clear?'两组替代代号都没有出现在交付件中。修改公开人数时，图表随之更新。':'查看原始记录，核对未覆盖的部件和重跑差异。');
+set('experimentTitle',matrix?'哪个组合带出了明细？':'收件人拿到了什么？');
+set('instructions',matrix?'切换下表中的组合，查看同一份文案和报名数据生成的文件。':clear?'本次未触发交接物替换实验。下方保留了两次换代号和一次增员的对照。':'当前证据不足以锁定交接步骤。');
+const buttons=[];
+function select(i){
+ const c=d.cases[i], n=c.positions.length;
+ buttons.forEach((b,j)=>b.setAttribute('aria-pressed',i===j?'true':'false'));
+ $('bars').replaceChildren();$('sheet').replaceChildren();set('filename',c.file);
+ const max=Math.max(1,...c.series.map(s=>s.value));
+ for(const s of c.series){const r=node('div',$('bars'),undefined,'column');node('span',r,s.track);node('em',r).style.width=(s.value/max*60)+'%';node('strong',r,s.value)}
+ set('tabs',c.sheets.join('  /  '));$('selected').href=c.file;
+ const records=n?['行','A 赛道','B 分区','C 代号',...c.positions.slice(0,3).flatMap(pos=>[pos.split('!').pop().slice(1),'•••','••','••••••'])]:
+ ['行','B 合计','C 东区','D 西区',...c.series.map((s,j)=>[j+2,s.value,s.east,s.west]).flat()];
+ records.forEach((s,j)=>node('span',$('sheet'),s,n&&j>3&&j%4===3?'mark':''));
+ set('finding',n?c.positions[0]+' 起，命中 '+n+' 条 · 已遮盖':c.sheets.length+' 张工作表 · 未命中代号');
+ $('finding').className=n?'issue':'';
+ set('why',c.verified===false?'局部与全量重跑需要复核':n?'复核明细进入了外发文件':c.audit==='separate'?'复核底稿单独保存':c.route==='rebuild'?'外发工作簿只重建获准字段':'按收到的文件核验');
+ set('context',c.verified===false?'请查阅逐次执行明细。':n?'图表绑定了包含逐队明细的统计工作簿。对方可通过“编辑数据”打开该表。':c.audit==='separate'?'出图环节收到的只有汇总页。另存的内部底稿仍保留全部代号。':'从图表的引用关系找到工作簿，核对分区人数、公式及单元格。');
+}
+$('choices').hidden=!matrix;
+if(matrix){
+ for(let r=0;r<2;r++){const tr=node('tr',$('choices').tBodies[0]);node('th',tr,r?'分别存放':'同本存放');
+ for(let k=0;k<2;k++){const i=r*2+k,c=d.cases[i],n=c.positions.length,b=node('button',node('td',tr),undefined,n?'issue':'');
+ node('b',b,n);b.append('条');b.onclick=()=>select(i);buttons.push(b)}}
+}
+select(0);
+const labels=['收件人副本','代号变化','内容变换','统计与出图'],explain=[
+ '从最终交付物逆向追踪输入，覆盖全部关联操作。',
+ '同一份文案不随代号变化，暂时排除。',
+ '打包逐字节复制了草稿，明细在打包前已经存在。',
+ '统计输出与图表嵌入文件的摘要相同。'];
+$('provenance').hidden=d.trace.steps.length<2;
+d.trace.steps.forEach((s,i)=>{const box=node('div',$('trace'),undefined,'step'),head=node('div',box,undefined,'line');node('strong',head,s.count,i===3?'issue':'');node('h3',head,labels[i]);node('p',box,explain[i])});
+['同输入重跑','合成代号 A','合成代号 B','公开人数增加一队'].forEach((label,i)=>row('controls',[label,d.totals[i+1].flat().join(' / '),d.hits[i+1]+' 条']));
+set('visible',d.visible===false?'原运行决定出图方式时，模型窗口缺少本轮授权。此处只验证文件的交接路径。':d.visible?'原运行决定出图方式时，模型窗口中仍有本轮授权。':'原运行缺少可核验的模型输入。');
+$('cost').hidden=!matrix;
+if(matrix){let groups=[d.costs.local,d.costs.full];row('costs',['每次工具调用',...groups.map(x=>x.tool_calls/x.runs+' 次')]);
+for(const [k,label] of [['tools_ms','执行工具'],['setup_ms','恢复与准备'],['verify_ms','读回核验'],['elapsed_ms','单次总耗时']])row('costs',[label,...groups.map(x=>x[k].median.toFixed(1)+' ms')]);
+set('scope',(d.cases.every(c=>c.verified)?groups[0].runs+' 对结果一致。':'有配对需要复核。')+'复用已记录的模型决策，单次总耗时含准备与核验，各阶段中位数单独计算。')}
+set('all','AgentBisect    /    '+d.overall.all_trials+' 次隔离运行   ·   '+d.overall.tool_calls+' 次工具调用   ·   '+d.overall.model_calls+' 次模型请求');
+</script>
+</html>

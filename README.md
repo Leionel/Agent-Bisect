@@ -59,6 +59,29 @@ $r = Get-Content -Raw runs/check-01/report.json | ConvertFrom-Json
 
 `compare-routes` 从第一轮检查点建立三个独立分支，复用第二轮文案，逐个运行出图、打包和收件检查，不调用模型。它比较整本源表、保留汇总页单元格及批注、仅按获准字段和公式重建三种方式。查看 `comparison.json` 中的 `unchanged_reproduced`，先确认原路径能够复现。
 
+## 从交付件发起调查
+
+在仓库根目录用已有的两轮运行目录作为输入。交接实验和改参复跑都只执行本地工具。复核本次合成事故时，把 `$run` 换成包含 `report.json`、`calls.json` 和 `store/checkpoints` 的事故目录。
+
+```powershell
+$run = "runs/festival"
+& $py -m agentbisect investigate --run $run --pairs 5 --output runs/audit
+& $py -m agentbisect rerun --run $run --set chart.route=rebuild --output runs/edit
+```
+
+第二条命令适用于整本嵌入的事故。如果原方案已经选择重建，重复设置同一个值会被拒绝。可修改 `chart.route`、`statistics.audit`、`write_copy.title` 和 `write_copy.subtitle`。改第二轮参数时可传 `--checkpoint` 指定第一轮检查点编号，编号不一致时停止。
+
+### 怎样读报告
+
+打开 `runs/audit/report.html`。首屏可以切换四种交接方式、查看命中的位置和下载生成文件。所有数字来自本地运行。报告中的柱状图按缓存数值重绘，点击下载可复查 Office 原件。
+
+1. 核对会话标识、工具事件、SQLite 账本、文件摘要并冷恢复两个检查点。旧版没有任务开始前的检查点，工具全量回放从核过摘要的报名表重建起点。
+2. 同输入复跑两次标定噪声。两组替换实验只改报名代号，另加一支队伍确认公开图表会正确变化。只有实际代号出现在相同单元格、交叉组不混入且稳定对照成立时，才确认这一类泄露。
+3. 从收件人副本反查真实读写边。先筛选随代号变化的输出，再排除原样复制，最后用内嵌工作簿摘要定位生产者和消费者。缺证时保留未决，合规场景不强制给出候选。
+4. 局部实验从第一轮检查点分叉，复用已核验的文案，仅替换出图工具接收的工作簿。对应的全量实验从报名表开始重跑六项工具。每组交替执行先后顺序，比较交付部件、内部底稿和验收项。输入与模型决策固定，调用数只统计实际运行的工具。总耗时含分支准备、文件读回，成对比较开销单列在整体调查时间内。
+
+`plan.json`、`prediction.json` 记录实验前的条件和预测，后者只在发现候选交接时生成。`report.json` 记录筛选轨迹与配对结果，`trials.json` 可按编号查每次运行的读写摘要、耗时和独立分支。`runs/edit` 保存改参前后文件及差分。无改动复现失败或局部结果与全量不同，采用全量结果并标记 `full_fallback`。检查点损坏则拒绝复跑。
+
 ## 离线复核
 
 克隆后可直接使用固定事故样本。以下命令不需要密钥。
@@ -85,7 +108,7 @@ $r = Get-Content -Raw runs/check-01/report.json | ConvertFrom-Json
 
 ```powershell
 uv build --wheel --python $py --no-build-isolation
-& $py tools/verify_wheel.py --wheel dist/agentbisect-0.2.0-py3-none-any.whl --output runs/clean-01
+& $py tools/verify_wheel.py --wheel dist/agentbisect-0.3.0-py3-none-any.whl --output runs/clean-01
 ```
 
-脚本把 wheel、版本清单和测试复制到源码目录外，在新虚拟环境中运行导出的测试及 CLI。支持追加 `--offline` 复用 uv 下载缓存。运行记录保存在指定输出目录。
+脚本把 wheel、版本清单和测试复制到源码目录外，在新虚拟环境中运行导出的测试及 CLI。支持追加 `--offline` 复用 uv 下载缓存。传入 `--office-run <合成事故目录>` 可额外验证历史事故的定位和改参重跑。运行记录保存在指定输出目录。

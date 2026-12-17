@@ -179,8 +179,14 @@ class Office:
                    "(id INTEGER PRIMARY KEY, turn INTEGER NOT NULL, record TEXT NOT NULL)")
         self.records = []
 
-    def execute(self, turn, name, args):
+    def execute(self, turn, name, args, *, substitute=False):
         skill, reads, output = STAGES[name]
+        if substitute:
+            if name != "chart":
+                raise ValueError("Only a chart input can be substituted")
+            # Keep the protected audit workbook untouched. Record the path the
+            # chart actually read, rather than the name from its static spec.
+            reads = ["handoff.xlsx", "copy.json"]
         if (turn == 1) != (name in ("import_entries", "normalize_fields", "statistics")):
             raise ValueError("Operation outside authorized turn")
         inputs = {p: (self.work / p).read_bytes() for p in reads}

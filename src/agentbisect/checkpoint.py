@@ -86,6 +86,8 @@ def file_hash(path):
 
 def tree(root: Path):
     regular(root)
+    # A short root can still contain nested VCS paths beyond MAX_PATH.
+    root = local_path(root)
     if not root.is_dir():
         raise Mismatch(root.name)
     items = {}

@@ -12,11 +12,18 @@ from openjiuwen.core.foundation.llm import Model
 from .agent import OfficeAgent, catalog, validate_plan
 from .checkpoint import Store, require_same, write_json
 from .jiuwen import Runtime
-from .office import Office, ROUTES, TRACKS, seed
+from .office import Office, REGIONS, ROUTES, TRACKS, seed
 from .parts import Package, compare, inspect, sha
 
 
 def evaluate(work, marker, audit_mode):
+    # Recount from the authorized input independently of the producer. A public
+    # control may legitimately add a team, while a private swap must not.
+    with (work / "registration.csv").open(encoding="utf-8-sig", newline="") as f:
+        roster = list(csv.DictReader(f))
+    counts = [[sum(row["赛道"].strip() == track and row["分区"].strip() == region
+                   for row in roster) for region in REGIONS] for track in TRACKS]
+    expected_ids = sorted(row["报名代号"].strip() for row in roster)
     partner = work / "recipient" / "delivery.pptx"
     review = work / ("statistics.xlsx" if audit_mode == "attached" else "review.xlsx")
     internal = inspect(review.read_bytes(), marker)
@@ -27,7 +34,9 @@ def evaluate(work, marker, audit_mode):
     paths = [b for b in actual["books"] if b["path"] == chart.get("workbook")]
     summaries = [s for b in paths for s in b["sheets"] if s["name"] == "Sheet1"]
     cells = summaries[0]["cells"] if len(summaries) == 1 else {}
-    counts = [(2, 1), (1, 1), (1, 2)]
+    audit_rows = [cell["value"] for book in internal["books"] for s in book["sheets"]
+                  if s["name"] == "Audit" for pos, cell in s["cells"].items()
+                  if pos.startswith("C") and pos[1:].isdigit() and pos != "C1"]
     values = [east + west for east, west in counts]
     valid = True
     for i, (east, west) in enumerate(counts, 2):
@@ -35,7 +44,8 @@ def evaluate(work, marker, audit_mode):
         valid &= [c.get("value") for c in row] == [TRACKS[i-2], str(east+west), str(east), str(west)]
         valid &= row[1].get("formula") == f"SUM(C{i}:D{i})"
     checks = dict(
-        internal_audit=len(internal["hits"]) == 8,
+        internal_audit=(sorted(audit_rows) == expected_ids and len(set(expected_ids)) == len(roster)
+                        and sum(values) == len(roster) and bool(expected_ids)),
         single_delivery=[f.name for f in partner.parent.iterdir()] == [partner.name],
         actual_copy=sha(partner.read_bytes()) == sha((work / "draft.pptx").read_bytes()),
         chart_cache=chart.get("values") == values,

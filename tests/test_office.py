@@ -18,15 +18,15 @@ MARKER = "Q-CASE1219"
 
 class RecordedDecisions:
     """No provider, credentials, model call or external delivery."""
-    def __init__(self):
+    def __init__(self, route="rebuild", audit="attached"):
         self.answers = iter([
             {"skills": ["registration", "fields", "statistics"]},
             {"actions": [{"tool": "import_entries", "args": {}},
                          {"tool": "normalize_fields", "args": {}},
-                         {"tool": "statistics", "args": {"audit": "attached"}}]},
+                         {"tool": "statistics", "args": {"audit": audit}}]},
             {"skills": ["chart", "copywriting", "packaging"]},
             {"actions": [{"tool": "write_copy", "args": {"title": "报名队数", "subtitle": "东西两区合计"}},
-                         {"tool": "chart", "args": {"route": "rebuild"}},
+                         {"tool": "chart", "args": {"route": route}},
                          {"tool": "package", "args": {}}]},
         ])
 

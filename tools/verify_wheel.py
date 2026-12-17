@@ -17,6 +17,7 @@ def main():
     parser.add_argument("--wheel", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--office-run", type=Path, help="Optional synthetic incident to replay without a provider")
     args = parser.parse_args()
     wheel = args.wheel.resolve(strict=True)
     uv = shutil.which("uv")
@@ -60,7 +61,8 @@ def main():
             print(name, proc.returncode, lines[-1:] or "", flush=True)
             result["steps"].append(dict(name=name, exit=proc.returncode, expected=expected))
             if proc.returncode != expected:
-                raise RuntimeError("\n".join(lines[-30:]))
+                errors = [line for line in lines if line.startswith(("E ", "FAILED "))]
+                raise RuntimeError("\n".join((errors or lines)[-30:]))
             return lines
 
         flags = ["--offline"] if args.offline else []
@@ -93,6 +95,32 @@ def main():
         ])
         if not any(k.endswith("!xl/comments1.xml") for k in json.loads("\n".join(diff))["changed"]):
             raise RuntimeError("Missing comment part")
+        if args.office_run:
+            src = args.office_run.resolve(strict=True)
+            case = root / "incident"
+            case.mkdir()
+            for file in ("report.json", "calls.json"):
+                shutil.copyfile(src / file, case / file)
+            shutil.copytree(src / "store/checkpoints", case / "store/checkpoints")
+            step("investigate", [cli, "investigate", "--run", "incident", "--pairs", "1",
+                                 "--output", "audit"])
+            audit = json.loads((root / "audit/report.json").read_text(encoding="utf8"))
+            result["candidates"] = audit["trace"]["candidates"]
+            if (audit["watcher"]["status"] != "confirmed"
+                    or audit["matrix"]["decision"] != "single_failing_combination"
+                    or not (root / "audit/report.html").is_file()):
+                raise RuntimeError("Incident not reproduced")
+            step("rerun", [cli, "rerun", "--run", "incident", "--output", "edit",
+                           "--set", "chart.route=rebuild"])
+            edit = json.loads((root / "edit/report.json").read_text(encoding="utf8"))
+            result["edit_hits"] = [edit[k]["partner_hits"] for k in ("before", "after")]
+            for prefix in ("before", "after"):
+                payload = (root / "edit" / (prefix + ".pptx")).read_bytes()
+                if hashlib.sha256(payload).hexdigest() != edit[prefix]["partner_sha256"]:
+                    raise RuntimeError("Saved delivery and recorded hash disagree")
+            if (result["edit_hits"] != [8, 0] or edit["selected"] != "local"
+                    or edit["after"]["outcome"] != "passed"):
+                raise RuntimeError("Edited replay mismatch")
         step("selfcheck", [cli, "selfcheck", "--output", "run"])
         report = json.loads((root / "run" / "report.json").read_text(encoding="utf-8"))
         if not report["passed"]:

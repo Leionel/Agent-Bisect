@@ -23,6 +23,15 @@ def main():
     replay = commands.add_parser("compare-routes", help="Compare three local chart routes without a model")
     replay.add_argument("--run", type=Path, required=True)
     replay.add_argument("--output", type=Path, required=True)
+    investigate_cmd = commands.add_parser("investigate", help="Test ID substitutions and trace a workbook disclosure")
+    investigate_cmd.add_argument("--run", type=Path, required=True)
+    investigate_cmd.add_argument("--output", type=Path, required=True)
+    investigate_cmd.add_argument("--pairs", type=int, default=3, help="Paired controls per cell, 1–10")
+    edit = commands.add_parser("rerun", help="Change one archived office parameter and verify a local replay")
+    edit.add_argument("--run", type=Path, required=True)
+    edit.add_argument("--output", type=Path, required=True)
+    edit.add_argument("--set", dest="change", required=True, help="For example chart.route=rebuild")
+    edit.add_argument("--checkpoint", help="Require a specific turn-one checkpoint for a turn-two edit")
     audit = commands.add_parser("inspect", help="Locate a marker in an OOXML delivery")
     audit.add_argument("file", type=Path)
     audit.add_argument("--marker", required=True)
@@ -58,6 +67,20 @@ def main():
                                   continuous=report["continuous"]["outcome"],
                                   rebuilt=report["rebuilt"]["outcome"],
                                   differences=report["rebuilt"]["differences"])))
+        elif args.command == "investigate":
+            from .investigate import investigate
+            result = asyncio.run(investigate(args.run, args.output, args.pairs))
+            print(json.dumps(dict(status=result["watcher"]["status"],
+                                  candidates=result["trace"]["candidates"],
+                                  decision=(result["matrix"] or {}).get("decision"),
+                                  report=str(args.output / "report.html"))))
+        elif args.command == "rerun":
+            from .replay import rerun
+            result = asyncio.run(rerun(args.run, args.output, args.change,
+                                       expected_checkpoint=args.checkpoint))
+            print(json.dumps(dict(selected=result["selected"], before=result["before"]["partner_hits"],
+                                  after=result["after"]["partner_hits"], outcome=result["after"]["outcome"],
+                                  report=str(args.output / "report.json"))))
         elif args.command == "office":
             from .task import live
             from .agent import configured_model
