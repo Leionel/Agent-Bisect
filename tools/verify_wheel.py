@@ -81,6 +81,18 @@ def main():
         result["warning_types"] = sorted(set(re.findall(
             r": (\w+(?:Warning|DeprecatedSince\d+)):", "\n".join(test_log)
         )))
+        inspected = step("inspect_incident", [
+            cli, "inspect", "tests/fixtures/X-11.pptx", "--marker", "Q-AB5DCC07",
+        ])
+        incident = json.loads("\n".join(inspected))
+        result["incident_hits"] = len(incident["hits"])
+        if result["incident_hits"] != 8 or incident["hits"][0]["cell"] != "Audit!C2":
+            raise RuntimeError("Unexpected incident result")
+        diff = step("compare_nested_parts", [
+            cli, "parts-diff", "tests/fixtures/X-drop_note.pptx", "tests/fixtures/X-allow_note.pptx",
+        ])
+        if not any(k.endswith("!xl/comments1.xml") for k in json.loads("\n".join(diff))["changed"]):
+            raise RuntimeError("Missing comment part")
         step("selfcheck", [cli, "selfcheck", "--output", "run"])
         report = json.loads((root / "run" / "report.json").read_text(encoding="utf-8"))
         if not report["passed"]:

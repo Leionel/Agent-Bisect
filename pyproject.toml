@@ -4,11 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentbisect"
-version = "0.1.0"
-description = "Check an openJiuwen session fork against its files and SQLite state"
+version = "0.2.0"
+description = "Trace openJiuwen office tasks and verify nested delivery artifacts"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-dependencies = ["openjiuwen[observability]==0.1.22"]
+dependencies = [
+    "openjiuwen[observability]==0.1.22",
+    "python-pptx==1.0.2", "openpyxl==3.1.5", "xlsxwriter==3.3.6",
+    "lxml==6.2.1", "python-dotenv==1.2.4", "pyyaml==6.0.5",
+]
 
 [project.optional-dependencies]
 test = ["pytest>=8,<10"]

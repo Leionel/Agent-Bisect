@@ -114,9 +114,16 @@ class Runtime:
                 await fw.unregister(event, callback)
 
     async def message(self, cid: str, text: str):
-        context = await self.engine.create_context(cid, self.session)
+        return await self.append(cid, UserMessage(content=text))
+
+    async def append(self, cid, message):
+        # create_context reloads persisted state even for a cached object. Once
+        # a checkpoint exists, that can replace unsaved messages in this turn.
+        context = self.engine.get_context(cid, self.sid)
+        if context is None:
+            context = await self.engine.create_context(cid, self.session)
         async with self.observe(cid):
-            await context.add_messages(UserMessage(content=text))
+            await context.add_messages(message)
             return await context.get_context_window()
 
     async def read_skill(self, directory: Path):

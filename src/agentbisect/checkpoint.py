@@ -226,12 +226,14 @@ class Store:
         require_same(meta["sqlite"], read_db(root / "state.sqlite"), "sqlite")
         return meta
 
-    async def fork(self, checkpoint: str):
+    async def fork(self, checkpoint: str, *, branch_root: Path | None = None):
         async with self._lock:
             meta = self.verify(checkpoint)
             root = self.archive / checkpoint
             expected = json.loads((root / "session.json").read_text(encoding="utf-8"))
-            dest = self.branches / uuid4().hex
+            dest = (local_path(branch_root) if branch_root else self.branches) / uuid4().hex
+            if dest.is_relative_to(self.archive):
+                raise ValueError("Branch cannot be placed inside checkpoints")
             # Fresh engine + manager reading only the archived JSONL. Child writes
             # go to an independent backend even when fork() creates its first head.
             parent = Runtime.bind(meta["session_id"], root / "vcs", meta["snapshot_every"],

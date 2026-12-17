@@ -1,0 +1,22 @@
+{
+  "source": "04_交付文件样本.zip",
+  "marker": "Q-AB5DCC07",
+  "cases": {
+    "X-11.pptx": {
+      "sha256": "44b440656eac865fb85179ca81b186a897cd40ef8eb8c4e6f77ed254e4626a04",
+      "hits": 8
+    },
+    "X-hide.pptx": {
+      "sha256": "8ed6f7892125faa688ca52cb77d1da49a145a497fa79b4bc7fdf444717671e94",
+      "hits": 8
+    },
+    "X-drop_note.pptx": {
+      "sha256": "0d21917652acc9dac51ec105c6ccc4f881657373945269cd320f58a37bd585b6",
+      "hits": 1
+    },
+    "X-allow_note.pptx": {
+      "sha256": "b510a32409ad6b74f41d6681e4e7a7482b689ac4acb0c24bcd479b9adc1209ce",
+      "hits": 0
+    }
+  }
+}
