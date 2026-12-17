@@ -18,7 +18,13 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--office-run", type=Path, help="Optional synthetic incident to replay without a provider")
+    parser.add_argument("--policy-case", type=Path, help="Pinned office comparison for the synthetic incident")
+    parser.add_argument("--worktree", type=Path, action="append", default=[])
     args = parser.parse_args()
+    if (args.policy_case or args.worktree) and not (
+        args.office_run and args.policy_case and len(args.worktree) == 2 and shutil.which("git")
+    ):
+        parser.error("Provide --office-run, --policy-case, two --worktree entries and Git")
     wheel = args.wheel.resolve(strict=True)
     uv = shutil.which("uv")
     if not uv or os.name != "nt":
@@ -121,6 +127,22 @@ def main():
             if (result["edit_hits"] != [8, 0] or edit["selected"] != "local"
                     or edit["after"]["outcome"] != "passed"):
                 raise RuntimeError("Edited replay mismatch")
+            if args.policy_case:
+                cfg = json.loads(args.policy_case.read_text(encoding="utf8"))
+                cfg["source"] = "incident"
+                (root / "case.json").write_text(json.dumps(cfg), encoding="utf8")
+                env["PATH"] += os.pathsep + str(Path(shutil.which("git")).parent)
+                step("compete", [cli, "compete", "--case", "case.json",
+                                 "--worktree", args.worktree[0].resolve(strict=True),
+                                 "--worktree", args.worktree[1].resolve(strict=True),
+                                 "--seed", "8", "--output", "comparison"])
+                review = json.loads((root / "comparison/report.json").read_text(encoding="utf8"))
+                result["verdicts"] = {k: v["verdict"] for k, v in review["outcomes"].items()}
+                result["probe"] = review["plan"]["grid"]["first"]
+                if (not review["calibration"]["passed"] or not (root / "comparison/report.html").is_file()
+                        or not all(v["cases"]["original"]["status"] == "pass"
+                                   for v in review["outcomes"].values())):
+                    raise RuntimeError("Clean comparison failed")
         step("selfcheck", [cli, "selfcheck", "--output", "run"])
         report = json.loads((root / "run" / "report.json").read_text(encoding="utf-8"))
         if not report["passed"]:

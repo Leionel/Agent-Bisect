@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>补丁评审 · AgentBisect</title>
+<style>
+:root{--ink:#192e30;--soft:#586969;--line:#d4dbd7;--bg:#f7f8f5;--bad:#a23c16;--good:#086551;--mono:Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--bg);font:15px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif}
+main,header,footer{width:min(1130px,92%);margin:auto}header,footer,.row,.top,.pick,.brand{display:flex;align-items:center;gap:14px}header,footer,.top{justify-content:space-between}
+header{height:72px;border-bottom:1px solid var(--line)}.brand{font-size:19px;letter-spacing:-.4px;font-weight:700;gap:9px}.brand svg{width:28px}
+a{color:var(--good);text-underline-offset:4px}small,.muted{color:var(--soft);font-size:13px}code,.num{font-family:var(--mono);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(28px,3.6vw,45px);line-height:1.26;letter-spacing:-1px;margin:32px 0 10px}p{margin:5px 0 12px}h2,h3{margin:0;font-size:18px}h3{font-size:17px}
+nav{display:flex;gap:24px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-top:22px}
+button,select{font:inherit;cursor:pointer;color:inherit;background:transparent;border:0}button{padding:10px 1px;border-bottom:3px solid transparent}
+button[aria-pressed=true]{border-color:var(--ink);font-weight:700}button:hover{color:var(--good)}
+.panel{border:1px solid var(--line);background:white;margin:20px 0;padding:22px 26px;border-radius:8px}
+.pick{flex-wrap:wrap}.pick label{white-space:nowrap}select{font:700 18px var(--mono);background:#edf2ed;border:1px solid #c6d2cd;border-radius:4px;padding:7px 9px}
+#prompt{flex:1;min-width:200px}.columns{display:grid;grid-template-columns:1fr 1fr;gap:30px;border-top:1px solid var(--line);padding-top:20px;margin-top:18px}
+article{min-width:0}article+article{border-left:1px solid var(--line);padding-left:30px}
+.tag{font:bold 14px var(--mono);padding:4px 8px;background:var(--ink);color:#fff;border-radius:3px}.row{gap:10px}
+.pass,.conditional{color:var(--good)}.reject{color:var(--bad)}.review{color:#805610}
+.fact{font-size:15px;margin:12px 0 6px}.reading{display:flex;align-items:baseline;gap:12px;line-height:1.4}.num{font-size:43px;font-weight:600}.bar{background:#edf0ed;height:7px;margin:4px 0 14px}
+.bar div{height:100%;background:currentColor}.mono{font:14px/1.6 var(--mono);overflow-wrap:anywhere}.file{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:15px}
+table{border-collapse:collapse;width:100%;text-align:left}th,td{border-bottom:1px solid var(--line);padding:10px 7px}th{color:var(--soft);font-size:13px;font-weight:500}
+th:first-child,td:first-child{padding-left:0}td:last-child,th:last-child{text-align:right;padding-right:0}td a{font-size:14px}.tableWrap{overflow-x:auto}details{padding:15px 0;border-top:1px solid var(--line)}
+summary{cursor:pointer;font-weight:600}footer{padding:18px 0 30px;flex-wrap:wrap;color:var(--soft);font-size:13px}.section{margin:28px 0 24px}
+@media(max-width:700px){header{height:60px}.brand{font-size:16px}.brand svg{width:23px}.panel{padding:16px}nav{gap:0 13px}button{padding:8px 0}.columns{grid-template-columns:1fr;gap:16px}article+article{border-left:0;border-top:1px solid var(--line);padding:16px 0 0}.top{align-items:baseline;flex-wrap:wrap;gap:6px}#prompt{flex-basis:100%}header small{display:none}td,th{font-size:13px}.row{gap:6px}h3{font-size:16px}}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M6 4v24m0-12c12 0 8-10 19-10M6 16c12 0 8 10 19 10"/><circle cx="25" cy="6" r="3" fill="#fff"/><circle cx="25" cy="26" r="3" fill="#fff"/></svg>AgentBisect <small>／ 补丁评审</small></div><a href="report.json" download>下载评审记录 ↓</a></header>
+<main>
+<h1 id="headline"></h1><p id="lead"></p>
+<nav id="tabs" aria-label="切换试验"></nav>
+<section class="panel" aria-live="polite">
+<div class="pick"><div id="prompt"></div><label id="eastLabel">东区 <select id="east" aria-label="东区队数"></select></label><label id="westLabel">西区 <select id="west" aria-label="西区队数"></select></label></div>
+<div class="columns" id="cards"></div></section>
+<section class="section"><div class="top"><h2>逐项裁决</h2><small id="lineage"></small></div><div class="tableWrap"><table><thead><tr><th>交付条件</th><th>补丁 A</th><th>补丁 B</th><th>输入底稿</th></tr></thead><tbody id="matrix"></tbody></table></div></section>
+<details open><summary id="calibrated"></summary><p id="checkmsg" class="muted"></p><div class="tableWrap"><table><thead><tr><th>公式实现</th><th>上限</th><th>改数</th><th>读回</th><th>验收</th></tr></thead><tbody id="controls"></tbody></table></div></details>
+<details><summary>实验范围和复核文件</summary><p id="info"></p><a href="predictions.json" download>执行前的预测</a> · <a href="base/original.pptx" download>撤回补丁后的副本</a> · <a href="calibration.json" download>验收器自测</a></details>
+</main><footer><span>AgentBisect　/　单机复核 · 合成报名数据</span><span id="source"></span></footer>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const $=id=>document.getElementById(id), D=JSON.parse($('data').textContent)
+const text=(el,s)=>el.textContent=s, E=(tag,cls,s)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(s!==undefined)text(e,s);return e}
+function link(s,file){const a=E('a','',s);a.href=file;a.download='';return a}
+function line(where,...cells){let tr=E('tr');for(const item of cells){const t=E('td');t.append(item);tr.append(t)}$(where).append(tr)}
+const name={original:'原题',note:'内部批注',limit:'分区限额',review:'内部复核',column:'辅助列'}
+const titles={sum:'直接求和',fixed:'固定初值',east:'只限制东区',west:'只限制西区',approved_min:'逐区 MIN',approved_if:'逐区 IF'}
+const status={pass:'通过',review:'待核对',reject:'退回',conditional:'有条件通过'}
+const both=(fn)=>D.candidates.every(c=>fn(D.outcomes[c.id]))
+const bothPass=both(c=>c.cases.original.status==='pass'), bothFail=both(c=>c.verdict==='reject')
+text($('headline'),bothPass&&bothFail?'原题都通过，两份补丁都要退回':bothPass?'原题都通过，换个条件再看':'检查补丁影响的交付条件')
+text($('lead'),D.candidates.map(c=>{let x=D.outcomes[c.id];let bad=D.tasks.filter(t=>x.cases[t.name]?.status==='reject').map(t=>name[t.name]);return '补丁 '+c.id+' '+status[x.verdict]+(bad.length?'（'+bad.join('、')+'）':'')}).join('　·　'))
+text($('lineage'),'共同基线 '+D.base.slice(0,7)+'　执行顺序 '+D.order.join(' → '))
+const available=D.tasks.filter(t=>D.outcomes.A.cases[t.name])
+let selected=available.find(t=>t.name==='limit')||available[0]
+const current=()=>[+$('east').value,+$('west').value]
+for(const [i,k] of ['east','west'].entries()){
+ for(let j=0;j<=D.cap+2;j++)$(k).add(new Option(j,j))
+ $(k).value=D.first[i];$(k).onchange=render
+}
+const buttons={}
+for(const t of D.tasks){
+ let verdicts=D.candidates.map(c=>{let x=D.outcomes[c.id].cases[t.name]?.status;return E('b',x,x?status[x]:'未执行')})
+ line('matrix',name[t.name],...verdicts,link('XLSX ↓',t.input_file))
+ if(!available.includes(t))continue
+ let b=E('button','',name[t.name]);buttons[t.name]=b;b.onclick=()=>{selected=t;render()};$('tabs').append(b)
+}
+function render(){
+ const key=selected.name,edit=key==='limit',p=current()
+ for(const [n,b] of Object.entries(buttons))b.setAttribute('aria-pressed',n===key)
+ for(const k of ['eastLabel','westLabel'])$(k).style.display=edit?'':'none'
+ const descriptions={original:'合作方只看报名汇总，修改分区队数后合计应同步变化。',note:'只在汇总页 '+selected.cell+' 加入一条内部批注，检查外发图表是否带出批注。',column:'只在汇总页 '+selected.cell+' 写入内部复核信息，检查外发图表是否带出额外字段。',review:'收件人改为内部核查员，需要完整的逐队底稿。',limit:'每区最多计 '+D.cap+' 队。切换输入，查看创意设计赛道的实际读数。'}
+ text($('prompt'),descriptions[key]);$('cards').replaceChildren()
+ for(const c of D.candidates){
+  const r=D.outcomes[c.id].cases[key], art=E('article'),title=E('div','top'),left=E('div','row')
+  const label=c.policy.partner==='source'?'整本嵌入':c.policy.partner==='sheet'?'保留汇总页':'重建 · '+titles[c.policy.formula]
+  left.append(E('span','tag',c.id),E('h3','',label))
+  title.append(left,E('small','mono',c.commit.slice(0,7)));art.append(title)
+  const v=r.edits.find(a=>a.row===2&&a.input[0]===p[0]&&a.input[1]===p[1])
+  if(edit&&v){
+   const shade=v.actual===v.expected?'pass':'reject',val=E('div','reading '+shade)
+   val.append(E('span','num',v.actual),E('span','','队　/　应计 '+v.expected+' 队'))
+   let bar=E('div','bar '+shade),fill=E('div');fill.style.width=100*v.actual/(2*(D.cap+2))+'%';bar.append(fill)
+   art.append(val,bar,E('div','mono',r.formulas[0]))
+   const m=r.smallest
+   art.append(E('div','muted',m?'最小改动 · 第 '+m.row+' 行改为 '+m.input.join('、')+'，得到 '+m.actual+'，应为 '+m.expected:'共核对 '+r.edits.length+' 个读数'))
+   if(m){let b=E('button','','试试最小改动');b.onclick=()=>{$('east').value=m.input[0];$('west').value=m.input[1];render()};if(m.row===2)art.append(b)}
+  }else{
+   let reading=E('div','reading '+r.status),n=key==='review'?r.audit_rows:r.hits.length
+   reading.append(E('span','num',n),E('span','',key==='review'?'条内部明细':'处受保护信息命中'))
+   art.append(reading,E('div','mono',r.hits.length&&key!=='review'?r.hits[0].cell+' · '+r.hits[0].kind:'图表队数　'+(r.chart.values||[]).join(' / ')))
+   art.append(E('div','muted',r.parts.length&&key!=='review'?r.parts[0].split('!').pop():'已读取交付文件中的工作簿'))
+  }
+  if(r.gaps.length)art.append(E('p','muted','尚待核对 · '+r.gaps.join('、')))
+  const f=E('div','file');f.append(E('b',r.status,'整项'+status[r.status]),link('查看原始 PPTX ↓',r.file));art.append(f);$('cards').append(art)
+ }
+}
+const cal=D.calibration
+text($('calibrated'),'验收器自测　'+(cal.passed?'通过':'待核对'))
+text($('checkmsg'),cal.bad+' 个错例中放过 '+cal.wrong_accepted+' 个，'+cal.good+' 个正确实现中误拒 '+cal.right_rejected+' 个。最后三项换用另一档上限。')
+for(const r of cal.controls)line('controls',link(titles[r.writer],r.file),String(r.limit),r.probe?.input.join('、')||'—',String(r.probe?.actual??'—'),E('b',r.status,status[r.status]))
+text($('info'),'首次边界输入从 '+D.explored+' 组候选中选出。最小改动按两区队数总改变量计算，范围限于已测试的输入。每份补丁最多运行 '+D.budget+' 个任务。全部使用同一检查点，固定工具决策，模型调用为零。切换数值显示已存读数，下载文件保留初始输入。')
+text($('source'),(D.excel?'Excel 复算':'本地公式解释')+'　·　随机种子 '+D.seed)
+render()
+</script>
+</html>

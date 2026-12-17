@@ -27,6 +27,12 @@ def main():
     investigate_cmd.add_argument("--run", type=Path, required=True)
     investigate_cmd.add_argument("--output", type=Path, required=True)
     investigate_cmd.add_argument("--pairs", type=int, default=3, help="Paired controls per cell, 1–10")
+    compare_cmd = commands.add_parser("compete", help="Review two committed office policies")
+    compare_cmd.add_argument("--case", type=Path, required=True)
+    compare_cmd.add_argument("--worktree", type=Path, action="append", required=True)
+    compare_cmd.add_argument("--output", type=Path)
+    compare_cmd.add_argument("--seed", type=int)
+    compare_cmd.add_argument("--excel", action="store_true", help="Recalculate numeric formulas in desktop Excel")
     edit = commands.add_parser("rerun", help="Change one archived office parameter and verify a local replay")
     edit.add_argument("--run", type=Path, required=True)
     edit.add_argument("--output", type=Path, required=True)
@@ -74,6 +80,15 @@ def main():
                                   candidates=result["trace"]["candidates"],
                                   decision=(result["matrix"] or {}).get("decision"),
                                   report=str(args.output / "report.html"))))
+        elif args.command == "compete":
+            from .compete import compete
+            output = args.output or Path("runs") / ("review-" + secrets.token_hex(4))
+            result = asyncio.run(compete(args.case, args.worktree, output, seed=args.seed, excel=args.excel))
+            print(json.dumps(dict(calibrated=result["calibration"]["passed"],
+                                  verdicts={k: v["verdict"] for k, v in result["outcomes"].items()},
+                                  report=str(output / "report.html"))))
+            if not result["calibration"]["passed"]:
+                return 2
         elif args.command == "rerun":
             from .replay import rerun
             result = asyncio.run(rerun(args.run, args.output, args.change,

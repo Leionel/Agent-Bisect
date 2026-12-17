@@ -48,7 +48,8 @@ def aggregate(rows):
             for track in TRACKS]
 
 
-def workbook(totals, audit=(), *, copied=None, note=None):
+def workbook(totals, audit=(), *, copied=None, note=None, auxiliary=None, formulas=None,
+             label="报名队数", note_cell="A2"):
     """Write an editable area. 'copied' preserves summary cells, formulas and notes."""
     out = io.BytesIO()
     with xlsxwriter.Workbook(out, {"in_memory": True, "strings_to_urls": False,
@@ -59,10 +60,12 @@ def workbook(totals, audit=(), *, copied=None, note=None):
         sheet.set_column(0, 3, 17)
         sheet.freeze_panes(1, 0)
         if copied is None:
-            sheet.write_row(0, 0, ["赛道", "报名队数", *REGIONS], header)
+            sheet.write_row(0, 0, ["赛道", label, *REGIONS], header)
             for i, (track, east, west) in enumerate(totals, 1):
                 sheet.write_string(i, 0, track)
-                sheet.write_formula(i, 1, f"=SUM(C{i+1}:D{i+1})", None, east + west)
+                formula, value = (formulas[i-1] if formulas is not None
+                                  else (f"=SUM(C{i+1}:D{i+1})", east + west))
+                sheet.write_formula(i, 1, formula, None, value)
                 sheet.write_row(i, 2, [east, west], inputs)
         else:
             # The copy tool supports the cell content of this project template.
@@ -80,7 +83,10 @@ def workbook(totals, audit=(), *, copied=None, note=None):
                     if cell.comment:
                         sheet.write_comment(i, j, cell.comment.text, {"author": cell.comment.author})
         if note:
-            sheet.write_comment("A2", note)
+            sheet.write_comment(note_cell, note)
+        if auxiliary:
+            cell, value = auxiliary
+            sheet.write_string(cell, value)
         if audit:
             review = book.add_worksheet("Audit")
             review.write_row(0, 0, ["赛道", "分区", "报名代号"], header)
@@ -109,7 +115,7 @@ def chart_source(source, route):
     return totals, workbook(totals)
 
 
-def deck(totals, embed, title, subtitle):
+def deck(totals, embed, title, subtitle, *, series=None, label_name="报名队数"):
     doc = Presentation()
     doc.slide_width, doc.slide_height = Inches(13.333), Inches(7.5)
     # Remove python-pptx's unused default binary printer profile.
@@ -138,7 +144,8 @@ def deck(totals, embed, title, subtitle):
     label(.76, 1.72, 12, .42, subtitle, 16, slate)
     data = CategoryChartData()
     data.categories = [track for track, _, _ in totals]
-    data.add_series("报名队数", [east + west for _, east, west in totals])
+    data.add_series(label_name, series if series is not None else
+                    [east + west for _, east, west in totals])
     chart = slide.shapes.add_chart(XL_CHART_TYPE.BAR_CLUSTERED, Inches(.68), Inches(2.35),
                                    Inches(11.87), Inches(4.30), data).chart
     chart.has_legend = False
@@ -179,7 +186,7 @@ class Office:
                    "(id INTEGER PRIMARY KEY, turn INTEGER NOT NULL, record TEXT NOT NULL)")
         self.records = []
 
-    def execute(self, turn, name, args, *, substitute=False):
+    def execute(self, turn, name, args, *, substitute=False, review_policy=None):
         skill, reads, output = STAGES[name]
         if substitute:
             if name != "chart":
@@ -216,8 +223,15 @@ class Office:
         elif name == "write_copy":
             writes[output] = encode(args)
         elif name == "chart":
-            totals, embed = chart_source(inputs[reads[0]], args["route"])
-            writes[output] = deck(totals, embed, **json.loads(inputs["copy.json"]))
+            copy = json.loads(inputs["copy.json"])
+            if review_policy is None:
+                totals, embed = chart_source(inputs[reads[0]], args["route"])
+                writes[output] = deck(totals, embed, **copy)
+            else:
+                from .policy import deliver
+                args = dict(args, policy=review_policy)
+                writes[output], embed = deliver(inputs[reads[0]], copy, review_policy,
+                                                recipient=args["recipient"], cap=args["cap"])
         elif name == "package":
             writes[output] = inputs["draft.pptx"]
         for path, data in writes.items():

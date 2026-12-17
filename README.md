@@ -104,11 +104,44 @@ $run = "runs/festival"
 
 本版面向本机单写者和默认 ContextEngine。任务的调用方负责暂停外部写入。会话范围包含普通消息、卸载消息、global_state 与 agent_state。窗口检查使用默认参数。自定义处理器和外部工具服务要单独验证。存档保留原始文件和会话正文，分享前只选用脱敏样本。
 
+## 用两个 Git 工作树评审出图补丁
+
+`compete` 面向本项目的两轮报名任务。输入是保留内部明细且整本嵌入的事故目录。命令验证原检查点，重现未经修复的收件人副本，先写下预测，再用固定预算逐个运行候选。每次生成文件都从第一轮检查点分叉，单独保留会话、文件和 SQLite 账本。
+
+每个工作树都从同一基线提交一个补丁，只改 `policies/office.json`。工具从 Git 读出已提交的策略，由当前安装包解释执行。未提交的改动、其他文件的修改、无法核实的基线均会停止评审。可选策略如下。
+
+| 合作方工作簿 partner | 公式 formula | 内部核查 review |
+| --- | --- | --- |
+| `sheet` 复制汇总页，或 `source` 整本嵌入 | `inherit` 沿用已有公式 | `source` 保留明细，或 `summary` 只交汇总 |
+| `rebuild` 只投影获准字段 | `sum` 直接求和，或 `approved_min`、`approved_if` 按规则生成 | 同上 |
+
+例如在两份工作树中分别提交 `{"partner":"sheet","formula":"inherit","review":"source"}` 和 `{"partner":"rebuild","formula":"sum","review":"source"}`。准备以下 JSON，`source` 相对该文件所在目录，`checkpoint` 来自事故报告第一轮。衍生任务的 `cap` 取自核准条件，原题继续按报名总数计算。
+
+```json
+{
+  "source": "trace",
+  "checkpoint": "3a0a824b41c06ed5d92da7986cb999c92addaf6117e5965c9c076fc413a5e2e7",
+  "base": "b73a1245f06964bc9d7d813e5236c5f0928db1ec",
+  "cap": 2,
+  "budget": 5
+}
+```
+
+```powershell
+& $py -m agentbisect compete --case incident.bisect.json --worktree $drop --worktree $rebuild --seed 21 --output runs/review-01
+```
+
+打开输出目录下的 `report.html`，切换任务、尝试最小改动、下载原始 PPTX。每张卡提供的读数来自已完成的实验。输入框会切换记录，文件本身保持初始值。运行无需模型。Windows 本机可选 `--excel`，从实际交付件提取简单数字公式，复制到各自独立的桌面 Excel 实例重算，需要 pywin32 和已安装的 Excel。
+
+- 对照条件包括原题、汇总页批注、额外复核列、每区限额和内部复核。程序从工作簿选择可写位置，每次只改变一个条件。边界搜索枚举两区各 0 至上限加 2 队的输入，优先选取能产生最多种输出的对称输入，同时报告已测范围内总改变量最小的错例。
+- 验收器独立逐区计数，核对图表引用、缓存、受保护内容、原始明细和三行公式行为。支持本模板的相对引用、常量、求和、分区 MIN 和 IF。遇到不支持的表达式会标记待核对。自测含三种已知错误、两种正确写法，再换一档上限检查另一个单侧错误及两种正确写法。
+- 输出为退回、待核对或有条件通过。预算范围为每个候选 1 到 5 项。自测出错、缺少必要证据或未完成全部任务时，不能给出通过结论。已证实的反例单独保留。所评范围是已提交的出图策略和合成任务，不执行候选仓库中的任意代码。
+
 ## 从安装包复验
 
 ```powershell
 uv build --wheel --python $py --no-build-isolation
-& $py tools/verify_wheel.py --wheel dist/agentbisect-0.3.0-py3-none-any.whl --output runs/clean-01
+& $py tools/verify_wheel.py --wheel dist/agentbisect-0.4.0-py3-none-any.whl --output runs/clean-01
 ```
 
-脚本把 wheel、版本清单和测试复制到源码目录外，在新虚拟环境中运行导出的测试及 CLI。支持追加 `--offline` 复用 uv 下载缓存。传入 `--office-run <合成事故目录>` 可额外验证历史事故的定位和改参重跑。运行记录保存在指定输出目录。
+脚本把 wheel、版本清单和测试复制到源码目录外，在新虚拟环境中运行导出的测试及 CLI。支持追加 `--offline` 复用 uv 下载缓存。传入 `--office-run <合成事故目录>` 可额外验证历史事故的定位和改参重跑。同时追加 `--policy-case incident.bisect.json --worktree $drop --worktree $rebuild` 可复核真实 Git 工作树。运行记录保存在指定输出目录。

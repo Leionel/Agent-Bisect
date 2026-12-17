@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentbisect"
-version = "0.3.0"
+version = "0.4.0"
 description = "Trace openJiuwen office tasks and verify nested delivery artifacts"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -21,7 +21,7 @@ test = ["pytest>=8,<10"]
 agentbisect = "agentbisect.__main__:main"
 
 [tool.setuptools.package-data]
-agentbisect = ["skills/*/SKILL.md", "report.html"]
+agentbisect = ["skills/*/SKILL.md", "report.html", "review.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
