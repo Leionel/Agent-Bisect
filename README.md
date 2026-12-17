@@ -137,11 +137,24 @@ $run = "runs/festival"
 - 验收器独立逐区计数，核对图表引用、缓存、受保护内容、原始明细和三行公式行为。支持本模板的相对引用、常量、求和、分区 MIN 和 IF。遇到不支持的表达式会标记待核对。自测含三种已知错误、两种正确写法，再换一档上限检查另一个单侧错误及两种正确写法。
 - 输出为退回、待核对或有条件通过。预算范围为每个候选 1 到 5 项。自测出错、缺少必要证据或未完成全部任务时，不能给出通过结论。已证实的反例单独保留。所评范围是已提交的出图策略和合成任务，不执行候选仓库中的任意代码。
 
+## 跨项目交接复核
+
+```powershell
+& $py -m agentbisect handoff --output runs/handoff-01
+& $py -I -S runs/handoff-01/export/test_bisect_handoff.py -v
+```
+
+打开 `report.html` 切换项目和中断位置。工单沙箱将接手方的 SQLite 记录与服务端权威账本分开。两次内容相同的追加动作由授权编号区分，发送时核对撤销版本，查询不可用时保留未决。软件发布实验读回 ZIP 内的文件名和摘要。办公对照读取图表和内嵌工作簿。
+
+每个项目用一个 openJiuwen 检查点。实验按预测能区分多少组仍然同分的策略来选择条件，逐个分叉执行，按独立读回结果裁决。传入 `--budget 2` 可将每个项目限制在两个条件。未跑齐且未发现错误时标为待核对。所有服务使用本地合成数据。
+
+将整个 `export` 目录复制到空目录即可用 Python 3.12 标准库运行。文件包括契约草案、测试脚本、受测参考实现和办公副本。测试会重新生成工单和发布实验，并检查已有 PPTX。接入新项目时替换对应适配器，复核业务期望后再批准契约。
+
 ## 从安装包复验
 
 ```powershell
 uv build --wheel --python $py --no-build-isolation
-& $py tools/verify_wheel.py --wheel dist/agentbisect-0.4.0-py3-none-any.whl --output runs/clean-01
+& $py tools/verify_wheel.py --wheel dist/agentbisect-0.5.0-py3-none-any.whl --output runs/clean-01
 ```
 
 脚本把 wheel、版本清单和测试复制到源码目录外，在新虚拟环境中运行导出的测试及 CLI。支持追加 `--offline` 复用 uv 下载缓存。传入 `--office-run <合成事故目录>` 可额外验证历史事故的定位和改参重跑。同时追加 `--policy-case incident.bisect.json --worktree $drop --worktree $rebuild` 可复核真实 Git 工作树。运行记录保存在指定输出目录。

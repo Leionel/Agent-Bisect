@@ -9,6 +9,9 @@ from pathlib import Path
 def main():
     parser = argparse.ArgumentParser(prog="agentbisect")
     commands = parser.add_subparsers(dest="command", required=True)
+    hand = commands.add_parser("handoff", help="Run isolated handoff checks and export regressions")
+    hand.add_argument("--output", type=Path, required=True)
+    hand.add_argument("--budget", type=int, default=12, help="Maximum scenarios per adapter")
     demo = commands.add_parser("selfcheck", help="Run both offline SDK controls")
     demo.add_argument("--output", type=Path, required=True, help="New directory only")
     demo.add_argument("--sample", type=Path, help="Optional local PPTX for byte comparison")
@@ -67,7 +70,11 @@ def main():
     from .checkpoint import Mismatch, Store
     from .demo import selfcheck
     try:
-        if args.command == "selfcheck":
+        if args.command == "handoff":
+            from .handoff import handoff
+            verdicts = asyncio.run(handoff(args.output, args.budget))
+            print(json.dumps(verdicts))
+        elif args.command == "selfcheck":
             report = asyncio.run(selfcheck(args.output, args.sample))
             print(json.dumps(dict(report=str(args.output / "report.json"),
                                   continuous=report["continuous"]["outcome"],
