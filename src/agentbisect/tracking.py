@@ -1,0 +1,305 @@
+"""Read-only fingerprints. Nothing from a watched directory is imported or executed."""
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+from uuid import uuid4
+
+IGNORE = {"node_modules", "venv", "__pycache__", "dist", "build", "target", "coverage",
+          "secrets", "credentials", "id_rsa", "id_ed25519", "desktop.ini", "thumbs.db"}
+SECRET = re.compile(r"(?:^|[_.-])(?:env|credentials?|secrets?|passwords?|tokens?)(?:[_.-]|$)|"
+                    r"\.(?:key|pem|p12|pfx|kdbx|jks|pyc)$", re.I)
+PUBLIC = re.compile(r"https://(github\.com|gitlab\.com|gitee\.com|gitcode\.com)/"
+                    r"([\w-][\w.-]{0,99})/([\w-][\w.-]{0,119})/?", re.ASCII)
+SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+INTERVAL = 300
+MAX_FILE = 16 * 1024 * 1024
+
+
+def _run_query(command, directory, env, timeout):
+    # Git for Windows has an extra executable shim. An inherited PIPE can keep
+    # communicate() waiting for a hung descendant even after the shim is killed.
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    with tempfile.TemporaryFile() as output, subprocess.Popen(
+            command, cwd=directory, env=env, stdin=subprocess.DEVNULL, stdout=output,
+            stderr=subprocess.DEVNULL, creationflags=flags, start_new_session=os.name != "nt") as proc:
+        try:
+            status = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                if os.name == "nt":
+                    taskkill = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
+                    subprocess.run([str(taskkill), "/PID", str(proc.pid), "/T", "/F"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   timeout=3, creationflags=flags)
+                else:
+                    import signal
+                    os.killpg(proc.pid, signal.SIGKILL)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            finally:
+                proc.kill()
+            raise
+        if status:
+            return ""
+        output.seek(0)
+        return output.read(1024 * 1024).decode("utf-8", "replace").strip()
+
+
+def _git(directory, *args):
+    # Never consult user credentials, rewrite rules, prompts or the parent repository.
+    env = {k: os.environ[k] for k in ("PATH", "SystemRoot", "TEMP", "TMP", "WINDIR") if k in os.environ}
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_ALLOW_PROTOCOL="https", GIT_OPTIONAL_LOCKS="0", GCM_INTERACTIVE="Never",
+               GIT_CEILING_DIRECTORIES=str(directory.parent))
+    git = shutil.which("git")
+    if not git:
+        raise ValueError("无法运行 Git，请确认已安装并加入 PATH。")
+    try:
+        return _run_query([git, "-c", "credential.helper=", "-c", "core.askPass=",
+                           "-c", "http.followRedirects=false", "-c", "core.fsmonitor=false",
+                           "-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=12",
+                           "--no-pager", *args], directory, env, 18)
+    except subprocess.TimeoutExpired:
+        raise ValueError("Git 查询超时，请稍后重新检查。") from None
+    except OSError:
+        raise ValueError("无法运行 Git，请确认已安装并加入 PATH。") from None
+
+
+def _remote(target, branch):
+    match = PUBLIC.fullmatch(target)
+    if not match:
+        raise ValueError("请填写 GitHub、GitLab、Gitee 或 GitCode 的公开 HTTPS 仓库地址，不含凭据。")
+    if branch and (not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,119}", branch)
+                   or any(x in branch for x in ("..", "//", "/.", ".lock")) or branch.endswith(("/", "."))):
+        raise ValueError("请填写分支名，如 main 或 feature/v2。留空追踪默认分支。")
+    ref = "refs/heads/" + branch if branch else "HEAD"
+    with tempfile.TemporaryDirectory() as temp:
+        out = _git(Path(temp), "ls-remote", "--symref", "--exit-code", target, ref)
+    commit, name = "", branch
+    for line in out.splitlines():
+        value, _, key = line.partition("\t")
+        if key == ref and SHA.fullmatch(value):
+            commit = value
+        if key == ref and value.startswith("ref: refs/heads/"):
+            name = value.removeprefix("ref: refs/heads/")[:128]
+    if not commit:
+        raise ValueError("未读到分支提交。请检查网络、公开仓库地址和分支。私有仓库可追踪本地克隆。")
+    return dict(commit=commit, branch=name or "HEAD", hashes={}, skipped=0)
+
+
+def _local(target, output):
+    folder = Path(target)
+    if (not folder.is_absolute() or target.startswith(("\\\\", "//")) or ".." in folder.parts
+            or folder == folder.parent or any(part.startswith(".") for part in folder.parts[1:])
+            or any(p.is_symlink() or p.is_junction() for p in (folder, *folder.parents))
+            or not folder.is_dir()):
+        raise ValueError("请选择可访问的本机绝对目录，不能是磁盘根目录、隐藏目录、网络路径或链接。")
+    folder = folder.resolve(strict=True)
+    if folder.is_relative_to(output):
+        raise ValueError("请选择工作台输出目录之外的项目。")
+    hashes, omitted, size, visited = {}, [], 0, 0
+    todo = [folder]
+    while todo:
+        here = todo.pop()
+        with os.scandir(here) as items:
+            for entry in items:
+                visited += 1
+                if visited > 20000:
+                    raise ValueError("目录超过 2 万项，请缩小追踪范围。")
+                path = Path(entry.path)
+                name = entry.name.lower()
+                if (path == output or name.startswith((".", "~")) or name in IGNORE
+                        or SECRET.search(name) or entry.is_symlink() or path.is_junction()):
+                    continue
+                info = entry.stat(follow_symlinks=False)
+                # Do not hydrate online-only placeholders or follow special Windows links.
+                attrs = getattr(info, "st_file_attributes", 0)
+                if attrs & (0x1000 | 0x40000 | 0x400000):
+                    omitted.append(path.relative_to(folder).as_posix())
+                elif stat.S_ISDIR(info.st_mode):
+                    todo.append(path)
+                elif not stat.S_ISREG(info.st_mode) or info.st_size > MAX_FILE:
+                    omitted.append(path.relative_to(folder).as_posix())
+                else:
+                    size += info.st_size
+                    if size > 256 * 1024 * 1024:
+                        raise ValueError("可读文件合计超过 256 MB，请选择更小的子目录。")
+                    with path.open("rb") as file:
+                        digest = hashlib.file_digest(file, "sha256").hexdigest()
+                        after = os.fstat(file.fileno())
+                    if (info.st_size, info.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+                        raise ValueError("检查时有文件正在写入，请稍后重试。")
+                    hashes[path.relative_to(folder).as_posix()] = digest
+    commit = branch = ""
+    git = folder / ".git"
+    if git.is_dir() and not git.is_symlink() and not git.is_junction():
+        branch = _git(folder, "symbolic-ref", "--quiet", "--short", "HEAD")[:128]
+        commit = _git(folder, "rev-parse", "--verify", "HEAD")
+        if not SHA.fullmatch(commit):
+            commit = ""
+    return dict(hashes=hashes, omitted=omitted, skipped=len(omitted), commit=commit, branch=branch)
+
+
+def _diff(row):
+    old, new = row["base"], row["latest"]
+    before, after = old["hashes"], new["hashes"]
+    unknown = set(new.get("omitted", []))
+    changes = []
+    counts = dict(added=0, modified=0, deleted=0)
+    for path in sorted(before.keys() | after.keys()):
+        if before.get(path) == after.get(path):
+            continue
+        if unknown and (path in unknown or any(p.as_posix() in unknown for p in Path(path).parents)):
+            continue
+        kind = "added" if path not in before else "deleted" if path not in after else "modified"
+        counts[kind] += 1
+        if len(changes) < 200:
+            changes.append(dict(path=path, kind=kind))
+    head = (old["branch"], old["commit"]) != (new["branch"], new["commit"])
+    return dict(counts=counts, changes=changes, headChanged=head, changed=head or any(counts.values()))
+
+
+def _view(row):
+    out = {k: v for k, v in row.items() if k not in ("base", "latest")}
+    old, now = row["base"], row["latest"]
+    return dict(out, **_diff(row), files=len(now["hashes"]), skipped=now["skipped"],
+                commit=now["commit"], branch=now["branch"], previous=old["commit"], priorBranch=old["branch"])
+
+
+class Tracker:
+    def __init__(self, root):
+        self.output = Path(root).resolve()
+        self.path = self.output / "tracking.json"
+        self.lock = threading.RLock()
+        self.busy = set()
+        self.rows = json.loads(self.path.read_bytes()) if self.path.exists() else {}
+
+    def _save(self, rows):
+        self.output.mkdir(parents=True, exist_ok=True)
+        temp = self.path.with_suffix(".tmp")
+        temp.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+        temp.replace(self.path)
+        self.rows = rows
+
+    def projects(self, projects):
+        with self.lock:
+            for row in self.rows.values():
+                p = row["project"]
+                if p.startswith("tracked-"):
+                    projects.setdefault(p, dict(title=row["title"], capabilities=[], standalone=True))
+                if p in projects:
+                    summary = projects[p].setdefault("tracking", dict(total=0, changed=0, errors=0, checked=0))
+                    summary["total"] += 1
+                    summary["changed"] += int(_diff(row)["changed"])
+                    summary["errors"] += int(bool(row["error"]))
+                    summary["checked"] = max(summary["checked"], row["checked"])
+        return projects
+
+    def due(self):
+        with self.lock:
+            return [dict(project=r["project"], id=r["id"], action="scan", scheduled=True) for r in self.rows.values()
+                    if r["auto"] and r["id"] not in self.busy and r["attempt"] + INTERVAL <= time.time()]
+
+    def _read(self, row):
+        try:
+            if row["kind"] == "git":
+                return _remote(row["target"], row["ref"])
+            return _local(row["target"], self.output)
+        except OSError:
+            raise ValueError("无法完整读取目录，请检查权限、同步状态或稍后重试。") from None
+
+    def action(self, data, projects):
+        op, p = data.get("action"), data.get("project")
+        uid = data.get("id")
+        if not isinstance(p, str) or not p or not isinstance(uid, (str, type(None))):
+            raise ValueError("请选择项目和来源。")
+        with self.lock:
+            valid = p in projects or any(r["project"] == p for r in self.rows.values())
+            if not valid and not (op == "add" and p == "new"):
+                raise ValueError("项目不存在。")
+            if op == "list":
+                return [_view(r) for r in self.rows.values() if r["project"] == p]
+            if op == "add":
+                target, kind, ref = data.get("target"), data.get("kind"), data.get("ref", "")
+                if (kind not in ("local", "sync", "git") or not isinstance(target, str)
+                        or not 1 <= len(target.strip()) <= 1024 or not isinstance(ref, str)
+                        or any(ord(char) < 32 for char in target)):
+                    raise ValueError("请填写有效的追踪地址。")
+                target = target.strip()
+                if kind == "git":
+                    target = target.rstrip("/").removesuffix(".git") + ".git"
+                else:
+                    target, ref = str(Path(target)), ""
+                uid = uuid4().hex
+                title = ""
+                if p == "new":
+                    title = data.get("title")
+                    if not isinstance(title, str) or not 1 <= len(title.strip()) <= 48:
+                        raise ValueError("请输入新项目名称（最多 48 字）。")
+                    title, p = title.strip(), "tracked-" + uid
+                elif p.startswith("tracked-"):
+                    title = next(r["title"] for r in self.rows.values() if r["project"] == p)
+                row = dict(id=uid, project=p, title=title, target=target, kind=kind, ref=ref,
+                           history=[], auto=False)
+            else:
+                row = self.rows.get(uid)
+                if not row or row["project"] != p:
+                    raise ValueError("请在当前项目中选择来源。")
+                if uid in self.busy:
+                    raise ValueError("正在检查这个来源，请稍后再试。")
+                if data.get("scheduled") and (not row["auto"] or row["attempt"] + INTERVAL > time.time()):
+                    return _view(row)
+                if op == "remove":
+                    self._save({k: v for k, v in self.rows.items() if k != uid})
+                    return dict(removed=True)
+                if op == "accept":
+                    if data.get("revision") != row["revision"] or row["error"] or not _diff(row)["changed"]:
+                        raise ValueError("检查结果已变化或不可用，请重新查看后再确认。")
+                    entry = dict(time=int(time.time()), counts=_diff(row)["counts"],
+                                 before=row["base"]["commit"], after=row["latest"]["commit"])
+                    row = dict(row, base=row["latest"], baseline=row["checked"], revision=uuid4().hex,
+                               history=[*row["history"][-9:], entry])
+                elif op == "auto" and isinstance(data.get("enabled"), bool):
+                    row = dict(row, auto=data["enabled"])
+                elif op != "scan":
+                    raise ValueError("未知的追踪操作。")
+                if op != "scan":
+                    self._save({**self.rows, uid: row})
+                    return _view(row)
+            self.busy.add(uid)
+        try:
+            try:
+                snapshot = self._read(row)
+                now = int(time.time())
+                row = dict(row, latest=snapshot, checked=now, attempt=now, error="")
+                if op == "add":
+                    row.update(base=snapshot, baseline=now)
+            except ValueError as exc:
+                if op == "add":
+                    raise
+                row = dict(row, error=str(exc), attempt=int(time.time()))
+            with self.lock:
+                if op == "add":
+                    if any(r["project"] == p and r["ref"] == ref and
+                           (r["target"] == target if kind == "git" else Path(r["target"]) == Path(target))
+                           for r in self.rows.values()):
+                        raise ValueError("该项目已追踪此来源。")
+                    if len(self.rows) >= 32:
+                        raise ValueError("已达到 32 个来源上限，请先移除不用的来源。")
+                previous = self.rows.get(uid)
+                if (not previous or row["latest"] != previous["latest"]
+                        or row["error"] != previous["error"]):
+                    row["revision"] = uuid4().hex
+                self._save({**self.rows, uid: row})
+                return _view(row)
+        finally:
+            with self.lock:
+                self.busy.discard(uid)

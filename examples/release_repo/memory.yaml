@@ -1,0 +1,7 @@
+schema: 1
+project: release-lab
+title: 软件发布 · 授权
+description: 跨会话偏好对照
+entry:
+  kind: python_callable
+  target: examples.release_repo.memory:experiment

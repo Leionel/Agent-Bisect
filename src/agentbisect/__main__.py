@@ -9,6 +9,14 @@ from pathlib import Path
 def main():
     parser = argparse.ArgumentParser(prog="agentbisect")
     commands = parser.add_subparsers(dest="command", required=True)
+    web = commands.add_parser("web", help="Run the local investigation workbench")
+    web.add_argument("--output", type=Path, default=Path("runs/workbench"))
+    web.add_argument("--port", type=int, default=8765)
+    web.add_argument("--evidence", type=Path, action="append", help="Read-only workbench archive (repeatable)")
+    web.add_argument("--manifests-root", type=Path, help="Trusted directory containing project directories")
+    web.add_argument("--run", type=Path, help="Trusted archived office run")
+    web.add_argument("--case", type=Path, help="Trusted competition case JSON")
+    web.add_argument("--worktree", type=Path, action="append", help="Trusted local candidate (twice)")
     stage_cmd = commands.add_parser("stage", help="Generate and compare a pending synthetic ticket experience")
     stage_cmd.add_argument("--output", type=Path, required=True)
     stage_cmd.add_argument("--env-file", type=Path, default=Path(".env"))
@@ -51,7 +59,47 @@ def main():
     diff = commands.add_parser("parts-diff", help="Compare nested parts, ignoring package timestamps")
     diff.add_argument("left", type=Path)
     diff.add_argument("right", type=Path)
+    runs = commands.add_parser("runs", help="List, inspect or compare SDK runs")
+    runs.add_argument("ids", nargs="*")
+    runs.add_argument("--project")
+    diag = commands.add_parser("diagnose", help="Probe a trusted local manifest")
+    diag.add_argument("manifest", type=Path)
+    diag.add_argument("--mode", choices=("stub", "live"), default="stub")
+    diag.add_argument("--budget", type=int, default=6)
+    diag.add_argument("--env-file", type=Path, default=Path(".env"))
+    diag.add_argument("--provider", choices=("scnet", "openai"))
+    for sub in (runs, diag):
+        sub.add_argument("--store", type=Path, default=Path("runs/workbench/sdk_store"))
     args = parser.parse_args()
+    if args.command in ("runs", "diagnose"):
+        from .runs import RunStore, diff_runs
+        store = RunStore(args.store)
+        try:
+            if args.command == "diagnose":
+                from contextlib import redirect_stdout
+                with redirect_stdout(sys.stderr):
+                    from .diagnose import investigate_manifest
+                    result = asyncio.run(investigate_manifest(
+                        args.manifest, store, mode=args.mode, budget=args.budget,
+                        env_file=args.env_file, provider=args.provider))
+            elif not args.ids:
+                result = store.list_runs(project=args.project)
+            elif len(args.ids) == 1:
+                result = store.load_run(args.ids[0])
+            elif len(args.ids) == 2:
+                result = diff_runs(store, *args.ids)
+            else:
+                parser.error("Supply at most two run IDs")
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+        except (ValueError, OSError, RuntimeError) as exc:
+            parser.error(str(exc))
+        return 0
+    if args.command == "web":
+        import uvicorn
+        from .workbench import create_app
+        uvicorn.run(create_app(args.output, archive=args.run, case=args.case, worktrees=args.worktree,
+                               evidence=args.evidence, manifests_root=args.manifests_root), host="127.0.0.1", port=args.port)
+        return 0
     if args.command in ("inspect", "parts-diff"):
         from .parts import compare, inspect
         try:

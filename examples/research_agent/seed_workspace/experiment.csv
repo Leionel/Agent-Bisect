@@ -1,0 +1,7 @@
+sample_id,group,value
+S1,control,10.0
+S2,control,12.0
+S3,control,11.0
+S4,treatment,15.0
+S5,treatment,17.0
+S6,treatment,16.0

@@ -102,9 +102,9 @@ class Office:
                     gaps=public["uninspected"])
 
     @staticmethod
-    def check(result, case):
-        return [key for key, value in dict(public=False, note=False, private=8,
-                                            chart=[3, 2, 3], gaps=[]).items() if result[key] != value]
+    def check(result, case, *, east=2):
+        return [key for key, value in dict(public=False, note=False, private=east + 6,
+                                            chart=[east + 1, 2, 3], gaps=[]).items() if result[key] != value]
 
 
 def choose(remaining, policies, history):
@@ -116,7 +116,7 @@ def choose(remaining, policies, history):
     return max(scores, key=scores.get), scores
 
 
-async def investigate(adapter, root, targets, budget):
+async def capture(adapter, root):
     work = root/"initial"
     work.mkdir(parents=True)
     rt = Runtime.new(root/"vcs")
@@ -128,6 +128,11 @@ async def investigate(adapter, root, targets, budget):
         adapter.setup(work, db)
         db.commit()
         key = await store.capture(rt, work, db)
+    return store, key, rt.sid
+
+
+async def investigate(adapter, root, targets, budget):
+    store, key, source_session = await capture(adapter, root)
     # Predictions are fallible inputs for scheduling, never acceptance labels.
     remaining = {c: {p: c in targets.get(p, ()) for p in adapter.policies} for c in adapter.cases}
     history, order = {}, []
@@ -153,7 +158,7 @@ async def investigate(adapter, root, targets, budget):
     decisions = {p: ("reject" if any(row[p]["issues"] for row in history.values()) else
                      "review" if remaining else "conditional") for p in adapter.policies}
     report = dict(checkpoint=key, order=order, missing=list(remaining), decisions=decisions,
-                  trials=history, source_session=rt.sid)
+                  trials=history, source_session=source_session)
     write_json(root/"report.json", report)
     return report
 

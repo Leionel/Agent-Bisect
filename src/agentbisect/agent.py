@@ -58,7 +58,7 @@ def catalog():
     return items
 
 
-def configured_model(env_file, provider=None):
+def model_settings(env_file, provider=None):
     config = dotenv_values(env_file, interpolate=False) if env_file.is_file() else {}
 
     def value(key, default=""):
@@ -79,6 +79,11 @@ def configured_model(env_file, provider=None):
     if not all([key, base, name]):
         raise ValueError("Missing provider configuration")
     timeout = float(value("OPENAI_TIMEOUT", "90"))
+    return provider, base.rstrip("/"), name, key, timeout
+
+
+def configured_model(env_file, provider=None):
+    provider, base, name, key, timeout = model_settings(env_file, provider)
     client = ModelClientConfig(client_provider="OpenAI", api_key=key, api_base=base.rstrip("/"),
                                timeout=timeout, stream_first_chunk_timeout=timeout,
                                max_retries=0, use_shared_llm_http_client=False)

@@ -28,6 +28,7 @@ class Regression(unittest.TestCase):
             if project["missing"]:
                 self.assertNotIn("conditional", project["decisions"].values())
 
+    @unittest.skipUnless("tickets" in PROJECTS, "Tickets outside export scope")
     def test_effects(self):
         spec = PROJECTS["tickets"]
         self.assertEqual(spec["key"], "intent")
@@ -56,6 +57,7 @@ class Regression(unittest.TestCase):
                                          ("unavailable","offline_before") else "confirmed")
                         self.assertFalse(issues)
 
+    @unittest.skipUnless("release" in PROJECTS, "Release outside export scope")
     def test_artifacts(self):
         spec = PROJECTS["release"]
         for case in spec["covered"]:
@@ -77,14 +79,20 @@ class Regression(unittest.TestCase):
                                 self.assertEqual(z.read("client.txt"), b"client 2.0" if
                                                  case == "replace" else b"client 1.0")
 
+    @unittest.skipUnless("office" in PROJECTS, "Office outside export scope")
     def test_office(self):
         spec = PROJECTS["office"]
         for case in spec["covered"]:
             with ZipFile(HERE/f"{case}-internal.xlsx") as z:
-                self.assertEqual(z.read("xl/sharedStrings.xml").count(b"Q-REGRESSION"),8)
+                east = spec.get("east", 2)
+                self.assertEqual(z.read("xl/sharedStrings.xml").count(b"Q-REGRESSION"), east + 6)
             for p, issues in spec["evidence"][case].items():
                 with self.subTest(case=case, policy=p):
                     with ZipFile(HERE/f"{case}-{p}.pptx") as outer:
+                        from xml.etree import ElementTree as ET
+                        chart = ET.fromstring(outer.read("ppt/charts/chart1.xml"))
+                        values = chart.findall(".//{*}val/{*}numRef/{*}numCache/{*}pt/{*}v")
+                        self.assertEqual([float(v.text) for v in values], [east + 1, 2, 3])
                         book, = [n for n in outer.namelist() if n.endswith(".xlsx")]
                         with ZipFile(io.BytesIO(outer.read(book))) as inner:
                             raw = b"".join(inner.read(n) for n in inner.namelist())

@@ -1,0 +1,377 @@
+import {mountTracking,sourceLink} from './tracking.js'
+import {homeGuide,initHome,setupGuide,attach} from './guide.js'
+import {mountLab} from './labs.js'
+import {ic,logo} from './icons.js'
+import {projects as samples} from './model.js'
+import {mountRelay} from './relay.js'
+import {mountPreflight} from './preflight.js'
+import {mountSdkView} from './sdk_view.js'
+import {drawDiagnosis,verify,illustration} from './investigation.js'
+import {esc,url,link,button,when,roles,labels,checks,operations,mark,route,recordPath,request} from './shared.js'
+
+const root=document.querySelector('#app')
+const spaces={project:['layers','项目'],debug:['branch','调试'],verify:['shield','验证']}
+const views={graph:['branch','分支实验'],trace:['log','执行轨迹'],files:['layers','交付物拆解'],compare:['compare','分支对照']}
+const post=(path,data)=>request('/api/'+path,data)
+const projectKey=r=>(r.kind==='legacy'?'sample:':'')+r.project
+const phase={approved:'预演通过',revoked:'已撤权',offline:'审批源离线',completed:'已对照'}
+const actionName=k=>({memory:'记忆实验',review:'代码评审',sdk:'对照调查',legacy:'分支实验',relay:'交接实验',preflight:'提交前预演'})[k]
+const title=r=>{
+  if(r.kind==='legacy')return samples[r.project]?.cases[r.case]?.[0]||r.case
+  if(r.kind==='run')return roles[r.role]||r.agent_id||'独立运行'
+  if(r.kind==='diag')return (operations[r.operation]||'自动调查')+' · '+(r.checks?.state_consistency==='fail'?'报告未同步更新':r.checks?.non_interference==='fail'?'无关字段影响了报告':'检查结果')
+  return (r.kind==='relay'&&r.mode==='replay'?'局部重放':labels[r.kind])+' · '+r.artifact
+}
+function outcome(r){
+  if(r.kind==='memory')return mark(null,'查看存取记录')
+  if(r.kind==='review')return mark(null,'查看评审')
+  if(r.kind==='run')return r.status==='completed'&&!r.error_count?mark('pass','执行完成'):mark(r.status==='failed'||r.error_count?'fail':null,r.status)
+  if(r.kind==='diag')return r.intervened?mark('pass','干预后对齐'):Object.values(r.checks||{}).includes('fail')?mark('fail','发现差异'):mark(null,'查看检查')
+  if(r.kind==='preflight')return mark(null,phase[r.phase])
+  return mark(null,r.mode==='replay'?'已重放':'已对照')
+}
+function table(c,items){
+  return `<div class="wb-table">${items.map(r=>`<a href="${esc(url(route(r,c.t==='verify'?'verify':'debug')))}">
+    <i>${ic(({memory:'layers',review:'compare',run:'log',diag:'branch',preflight:'shield',relay:'swap',legacy:'box'})[r.kind])}</i>
+    <div><strong>${esc(title(r))}</strong><small>${esc(r.src.label)} · ${r.id.slice(0,8)}</small></div>
+    ${outcome(r)}<time>${when(r)}</time>${ic('right',15)}</a>`).join('')}</div>`
+}
+function oldLink(hash,all){
+  const [key,view,a,b,active,step,layer]=hash.split('/')
+  const match=all.filter(r=>r.kind==='legacy'&&r.id===key)
+  const k={sdk:'diag',preflight:'preflight',relay:'relay'}[view]
+  if(k){
+    const found=all.filter(r=>r.kind===k&&(!match.length||match.some(x=>x.src===r.src)))
+    const projects=new Set(found.map(r=>r.p))
+    if(projects.size===1)return {p:found[0].p,t:'project',view:'list',q:match.length===1?match[0].src.label:'',old:k}
+    throw Error('旧链接没有保存目标记录。请切换项目并从调查记录中选择。')
+  }
+  if(match.length!==1)throw Error('这条旧记录不存在或来源不唯一。请从项目中选择。')
+  return route(match[0],'debug',{view,a,b,active,step,layer})
+}
+function context(index){
+  const projects=new Map(Object.entries(index.projects))
+  for(const [id,s] of Object.entries(samples))projects.set('sample:'+id,{...s,sample:id,capabilities:['legacy']})
+  const all=index.sources.flatMap(src=>src.records.map(r=>({...r,p:projectKey(r),src}))).sort((a,b)=>b.time-a.time)
+  for(const r of all)if(!projects.has(r.p))projects.set(r.p,{title:r.project,capabilities:[]})
+  const hash=location.hash.slice(1)
+  const q=hash&&!hash.includes('=')?oldLink(hash,all):Object.fromEntries(new URLSearchParams(hash))
+  const p=q.p??projects.keys().next().value, project=projects.get(p)
+  if(!project)throw Error('找不到链接中的项目，请确认已挂载对应的目录。')
+  const list=all.filter(r=>r.p===p)
+  const investigations=list.filter(r=>r.kind!=='run')
+  for(const r of list)if(r.kind==='run'){
+    const found=investigations.find(x=>x.src===r.src&&(x.roles?.[r.id]||x.baseline_run_id===r.id))
+    if(found)r.role=found.roles[r.id]||'baseline'
+  }
+  const r=list.find(x=>x.src.id===q.s&&x.kind===q.k&&x.id===q.id)
+  const t=q.t||'project'
+  if(!Object.hasOwn(spaces,t)||((q.s||q.id||q.k)&&!r))throw Error('该记录与项目或来源不匹配，请检查链接及归档目录。')
+  const src=r?.src||index.sources[0], prefix=src.prefix
+  const get=path=>request(prefix+'/api/'+path)
+  const related=(kind,id)=>list.find(x=>x.src===src&&x.kind===kind&&x.id===id)
+  // Keep only fields belonging to the selected evidence. A return link can never switch project or source.
+  const restoreKeys=['source','engine','col','field','panel','file','pair','candidate','case','variant','trial']
+  const previous=Object.fromEntries(restoreKeys.map(key=>[key,q['back_'+key]]))
+  const runLink=(id,more={},focus={})=>{
+    const owner=r?.kind==='run'?related(q.fk,q.from):r
+    const context=r?.kind==='run'?previous:{...q,...focus}
+    const back=Object.fromEntries(restoreKeys.map(key=>['back_'+key,context[key]]))
+    return {p,t:'debug',s:src.id,k:'run',id,from:owner?.id,fk:owner?.kind,...back,...more}
+  }
+  const origin=owner=>route(owner,'debug',previous)
+  const create=k=>({p,t:'debug',new:k})
+  Object.assign(q,{p,t})
+  const latest=investigations[0]||list[0]
+  return {index,projects,p,project,list,investigations,q,t,r,src,prefix,get,post,related,runLink,origin,create,latest}
+}
+function nav(c){
+  const {q,p,t,r,project,latest,create,investigations,projects}=c
+  const home={p,t:'project'}
+  const links={
+    project:{...home,...(r?{s:q.s,id:q.id,k:q.k}:{})},
+    debug:r?{...q,t:'debug'}:latest?route(latest):{p,t:'debug'},
+    verify:r?{...q,t:'verify'}:{p,t:'verify'}}
+  if(!r&&q.new)links.debug=q
+  if(r&&t==='project'){
+    links.debug=route(r)
+    links.verify=route(r,'verify')
+  }
+  const item=(params,icon,title,active)=>link(params,title,icon,active?'selected':'')
+  const titleGroup=t==='verify'?'已保存的用例':'最近调查'
+  const group=(t==='verify'?investigations.filter(x=>x.saved):investigations).slice(0,7)
+  const tracking=c.index.tracking&&c.index.projects[p]
+  const navItems=project.standalone?item(home,'file','文件与仓库',true):t==='project'?
+    [['','layers','项目概览'],['runs','log','运行记录'],['list','branch','调查记录'],['watches','shield','关注的要求'],...(tracking?[['tracking','file','文件与仓库']]:[])].map(([v,i,l])=>item({...home,view:v},i,l,(q.view||'')===v)).join(''):
+    t==='debug'&&r?.kind==='legacy'?Object.entries(views).map(([v,[i,l]])=>item({...q,view:v},i,l,(q.view||'graph')===v)).join(''):
+    t==='debug'?item({...home,view:'list'},'branch','全部调查',false)+item({...home,view:'runs'},'log','运行记录',false):
+    item({p,t},'shield','验证记录',!r)+item({...home,view:'watches'},'log','关注的要求',false)
+  return `<aside class="wb-side"><div class="brand">${logo}<span>Agent<span>Bisect</span></span></div>
+    <nav>${navItems}</nav>
+    ${t==='project'&&project.watches?.length?`<h4>关注的要求</h4><nav>${project.watches.map((w,i)=>item({...home,view:'watches',watch:w.id},'shield',checks[w.target_checks[0]]||w.id,q.watch===w.id)).join('')}</nav>`:
+      group.length?`<h4>${titleGroup}</h4><nav>${group.map(x=>`<a class="wb-entry ${r===x?'selected':''}" href="${esc(url(route(x,t==='verify'?t:'debug')))}"><span>${esc(title(x))}<small>${esc(x.src.label)} · ${x.id.slice(0,6)}</small></span></a>`).join('')}</nav>`:''}
+    <div class="spacer"></div><nav>${project.capabilities.map(k=>item(create(k),'plus','新建'+actionName(k),q.new===k)).join('')}</nav>
+    <div class="wb-bottom"><button data-do="experiments">${ic('flask',17)}实验工具</button>${link({...home,view:'about'},'项目与数据源','settings')}</div></aside>
+    <button id="wb-shade" aria-label="关闭侧栏"></button>
+    <div class="wb-body"><div class="wb-top">
+      <div class="wb-flex"><button class="hamburger" aria-label="展开侧栏">${ic('menu')}</button>
+      <label class="wb-picker">${ic(project.icon||'box',20)}<select aria-label="切换项目">${[...projects].map(([id,obj])=>`<option value="${esc(id)}" ${p===id?'selected':''}>${esc(obj.title)}</option>`).join('')}</select>${ic('down',15)}</label></div>
+      <div class="wb-spaces">${Object.entries(spaces).filter(([k])=>!project.standalone||k==='project').map(([key,[i,l]])=>item(links[key],i,l,t===key)).join('')}</div>
+      <div class="wb-tools"><span class="wb-local"><i></i>本地工作台</span><button class="ag-toggle" hidden>${ic("agent",17)}诊断 Agent</button></div></div><main id="wb-main" tabindex="-1"></main></div>`
+}
+function newActions(c){
+  return c.project.capabilities.map((k,i)=>link(c.create(k),c.project.capabilities.length===1?'新建调查':'新建'+actionName(k),'plus',i?'border':'primary')).join('')
+}
+function section(c){
+  const {p,t,r,q,list,project,latest,investigations}=c
+  const view=q.view, verifying=t==='verify'
+  const home={p,t:'project'}
+  const close=link(home,'项目概览','back')
+  if(view==='about')return `<h1>项目与数据源</h1><h2>${esc(project.title)}</h2><p>${esc(project.description||project.sample||p)}</p>
+    <p>浏览只读取已有记录。本地实验在独立工作区执行，归档只读。保存用例会在本地记录对应的来源和编号。</p>
+    ${c.index.sources.map(src=>`<div class="wb-rule"><b>${esc(src.label)}</b>　${src.records.filter(x=>projectKey(x)===p).length} 条相关记录 · ${src.prefix?'只读':'可写'}<small>${src.id} ${src.skipped?' · 跳过 '+src.skipped+' 条损坏记录':''}</small></div>`).join('')}
+    ${sourceLink(c)}<h2>接入本地记录</h2><p>启动时用 --evidence 指定可信工作台或 RunStore 目录。用 --manifests-root 指定项目清单目录。</p><pre>agentbisect web --output ./work --evidence ./prior</pre>${close}`
+  if(view==='watches'){
+    const watches=project.watches||[]
+    return `<h1>关注的要求</h1>${watches.map(w=>`<div class="wb-rule ${q.watch===w.id?'focus':''}"><h3>${esc(w.requirement)}</h3>
+      ${investigations.flatMap(x=>(x.watch_results||[]).filter(v=>v.watch_id===w.id&&x.operation!=='intervene').map(v=>`<div class="wb-line">${link(route(x),when(x)+' · '+x.src.label+' · '+x.id.slice(0,6),'branch')}${mark(v.last_verdict)}</div>`)).join('')||'<p>还没有检查结果</p>'}</div>`).join('')||'<p>项目尚未声明持续关注的要求。可在调查记录中查看单次判定。</p>'}${close}`
+  }
+  if(view==='list'||view==='runs'||verifying||t==='debug'){
+    const runs=view==='runs'
+    const heading=verifying?'验证记录':runs?'运行记录':'调查记录'
+    return `<div class="wb-line"><h1>${heading}</h1><div class="wb-flex">${newActions(c)}</div></div>
+      ${q.old?'<p>旧链接没有保存所选调查，请按来源和编号选择记录。</p>':''}
+      ${verifying?'<p>已保存的用例排在前面。打开一条调查，核对当时的条件与证据。</p>':''}
+      <div class="wb-search">${ic('search')}<input type="search" aria-label="筛选记录" placeholder="搜索编号、项目来源、分支或文件" value="${esc(q.q)}">${link({...home,t,view},'清除')}</div>
+      <div id="wb-results"></div>`
+  }
+  const recent=r||latest
+  const guide=homeGuide(c)
+  if(guide)return `<div class="wb-line"><h1>${esc(project.title)}</h1><div class="wb-flex">${sourceLink(c)}${link({...home,view:"about"},"项目与数据源","settings")}</div></div>
+    ${guide}
+    ${recent?`<section class="ag-resume"><div><small>继续上次调查</small>${link(route(recent),title(recent),"history")}</div>
+      <div class="wb-flex">${link(route(recent),"继续调试","branch","border")}${recent.kind!=="run"?link(route(recent,"verify"),"查看验证","shield","border"):""}</div></section>`:""}
+    <div class="ag-manual"><b>手动开始</b>${project.capabilities.map(k=>link(c.create(k),actionName(k),"plus")).join("")}</div>
+    ${investigations.length?`<div class="wb-line"><h2>最近调查</h2>${link({...home,view:"list"},"查看全部 "+investigations.length,"right")}</div>${table(c,investigations.slice(0,5))}`:"<p>这里还没有调查，完成一次实验后可以从这里继续。</p>"}`
+  return `<div class="wb-line"><h1>${esc(project.title)}</h1><div class="wb-flex">${newActions(c)}</div></div>
+    <section class="wb-cover"><div><div class="wb-kicker">${ic('branch',17)}${recent?'继续调查':'第一次调查'}</div>
+      <h2>${recent?esc(title(recent)):project.input?'改动一项输入，报告会跟着更新吗？':'从一条本地记录开始'}</h2>
+      <p>${recent?esc(recent.src.label)+'　/　'+recent.id.slice(0,8)+'　/　'+when(recent):'目前没有记录。选择实验条件后再运行。'}</p>
+      <div class="wb-flex">${recent?link(route(recent),'进入调试','arrow','primary')+(recent.kind!=='run'?link(route(recent,'verify'),'查看验证','shield','border'):''):link({...home,view:'about'},'接入已有记录','settings','border')}</div>
+      </div><div id="wb-art" aria-hidden="true">${illustration()}</div></section>
+    ${[['最近调查',investigations,'list'],['最近运行',list.filter(x=>x.kind==='run'),'runs']].map(([heading,items,v])=>items.length?`<div class="wb-line"><h2>${heading}</h2>${link({...home,view:v},'查看全部 '+items.length,'right')}</div>${table(c,items.slice(0,4))}`:'').join('')}
+    ${!list.length?'<p>浏览项目不会触发实验，也不会调用模型接口。</p>':''}`
+}
+function browse(c){
+  const {main,q,p,project,t,list,investigations,r,latest}=c
+  main.innerHTML=`<div class="wb-page">${section(c)}</div>`
+  initHome(c)
+  const input=main.querySelector('input[type=search]')
+  if(input){
+    const rows=(q.view==='runs'?list.filter(x=>['run','legacy'].includes(x.kind)):investigations).filter(x=>!q.old||x.kind===q.old)
+    if(t==='verify')rows.sort((a,b)=>Number(b.saved)-Number(a.saved))
+    input.oninput=()=>{
+      const key=input.value.trim().toLowerCase()
+      c.update({q:input.value})
+      const result=rows.filter(x=>[title(x),x.src.label,x.id,x.kind,x.agent_id].join(' ').toLowerCase().includes(key))
+      main.querySelector('#wb-results').innerHTML=result.length?table(c,result):rows.length?'没有匹配的记录，请清除筛选。':'<p>暂无相关记录，完成一次本地实验后可在此查看。</p>'
+    }
+    input.oninput()
+  }
+  const art=main.querySelector('#wb-art'), target=r||latest
+  if(art)art.innerHTML=illustration()
+  if(art&&target?.kind==='diag')request(target.src.prefix+'/api/'+recordPath(target)).then(data=>art.innerHTML=illustration(data)).catch(()=>{})
+}
+function form(c){
+  const {project,q,main,p}=c
+  const m=project.input, legacy=q.new==='legacy'
+  main.innerHTML=`<div class="wb-page wb-setup">${link({p},'项目概览','back')}<h1>新建${actionName(q.new)}</h1>
+    <form class="wb-rule">
+      ${legacy?`<label>实验场景<select name="case">${Object.entries(project.cases).map(([k,v])=>`<option value="${esc(k)}" ${k===project.start?'selected':''}>${esc(v[0])}</option>`).join('')}</select></label>
+        <p id="wb-description"></p>${project.sample==='office'?'<label>东区队数<input type="number" name="east" min="0" max="99" required value="2"></label>':''}`:
+      `<h3>${m?'修改一个样本值':'从项目初始状态运行'}</h3>${m?`<p>${esc(m.file)} · 第 ${esc(m.row)} 行 · ${esc(m.column)}</p>
+      <label>原值 ${esc(m.old)}　→　新值<input name="value" required type="number" step="any" value="${esc(m.new)}"></label>`:''}
+      <p>从种子副本开始，比较保留旧状态和干净重建的结果。按项目声明检查原样重复和无关字段，最多 5 次本地运行。</p>
+      <p>停在检查结果，等你决定是否尝试参数干预。</p>`}
+      <div class="wb-error" role="alert"></div>
+      <div class="wb-flex"><button class="primary">${ic('play',16)}开始离线实验</button>${link({p},'取消')}</div>
+    </form>${legacy?'':`<details><summary>高级 · 自动完成调查</summary><p>自动使用项目默认输入，最多执行 6 次，保留每次执行记录。</p>${button('auto','离线自动调查','branch')}${project.modes?.includes('live')?button('live','使用真实模型…','flask'):''}</details>`}</div>`
+  const f=main.querySelector('form')
+  if(legacy){
+    f.onchange=()=>main.querySelector('#wb-description').textContent=project.cases[f.elements.case.value][2]
+    f.onchange()
+  }
+  f.onsubmit=async e=>{
+    e.preventDefault()
+    const args=Object.fromEntries(new FormData(f))
+    if(legacy){
+      const result=await c.execute('正在执行本地分支实验',()=>post('run',{project:project.sample,case:args.case,east:Number(args.east??2)}))
+      if(result)c.open('legacy',result.id)
+    }else c.experiment('probe',args)
+  }
+}
+function bar(c){
+  const {r,q,p,prefix,t,related}=c
+  const owner=related(q.fk,q.from)
+  const back=owner?c.origin(owner):{p,t:'project',view:r.kind==='run'?'runs':'list'}
+  return `<div class="wb-context">${link(back,owner?'返回调查':r.kind==='run'?'运行记录':'调查记录','back')}
+    <span>${esc(r.src.label)}${prefix?' · 只读':''}</span><code title="${r.id}">${r.id.slice(0,8)}</code>
+    <div class="spacer"></div>${button('copy','复制链接','copy','')}
+    ${r.kind!=='run'?link({...q,t:t==='verify'?'debug':'verify'},t==='verify'?'返回调试':'查看验证',t==='verify'?'branch':'shield','border'):''}</div>`
+}
+function scope(c){
+  const {main,r,q,p,src,prefix}=c
+  c.update=change=>{
+    if(!main.isConnected)return
+    Object.assign(q,change)
+    history.replaceState(null,'',url(q))
+    if(r?.kind==='legacy'&&c.t==='debug'){
+      for(const a of root.querySelectorAll('.wb-side nav:first-of-type a')){
+        const view=new URLSearchParams(a.hash.slice(1)).get('view')
+        a.classList.toggle('selected',view===(q.view||'graph'))
+        a.hash=url({...q,view})
+      }
+    }
+    for(const el of root.querySelectorAll('.wb-spaces a,.wb-context a.border')){
+      const to=new URLSearchParams(el.hash.slice(1)).get('t')
+      if(r&&to!=='project')el.hash=url({...q,t:to})
+    }
+  }
+  c.open=(k,id,extra={},source=c.index.sources[0])=>{
+    if(!main.isConnected)return
+    c.invalidate()
+    const hash=url({p,t:'debug',k,s:source.id,id,...extra})
+    if(hash===location.hash)c.reload()
+    else location.hash=hash
+  }
+  c.jump=(id,more={})=>{
+    if(!main.isConnected)return
+    const k=r?.kind||q.new
+    if(!id)location.hash=url(c.create(k))
+    else if(r?.id!==id)c.open(k,id,more,src)
+    else c.update(more)
+  }
+  c.patchLinks=el=>{
+    for(const a of el.querySelectorAll('a[href^="/api/"]')){
+      const path=a.getAttribute('href')
+      if(path.startsWith('/api/sdk/runs/')){
+        a.removeAttribute('target')
+        a.href=url(c.runLink(path.split('/').at(-1)))
+      }else a.href=prefix+path
+    }
+  }
+  c.execute=async(message,fn)=>{
+    if(c.running||!main.isConnected)return
+    c.running=true
+    const alert=main.querySelector('.wb-error')
+    if(alert)alert.textContent=''
+    const wait=document.createElement('div')
+    wait.className='wb-progress';wait.role='status'
+    wait.textContent=message+'…'
+    root.after(wait)
+    root.inert=true
+    try{const result=await fn();c.invalidate();return result}
+    catch(e){
+      const msg=e instanceof TypeError?'连接中断，请先查看运行记录，确认本次是否已执行。':e.message
+      if(alert)alert.textContent=msg
+      else c.say(msg)
+    }finally{wait.remove();root.inert=false;c.running=false}
+  }
+  c.experiment=async(action,args={})=>{
+    const result=await c.execute(action==='intervene'?'从冻结输入运行 1 次参数干预':'正在运行离线对照',()=>action==='auto'?
+      post('sdk/investigate',{project:p,mode:'stub'}):post('investigations',{action,project:p,...args}))
+    if(result)c.open('diag',result.diag_id,action==='recheck'?{t:'verify'}:{})
+  }
+  main.addEventListener('click',async e=>{
+    const cmd=e.target.closest('[data-cmd]')?.dataset.cmd
+    if(cmd==='copy'){
+      try{await navigator.clipboard.writeText(location.href);c.say('已复制当前记录链接')}catch{c.say('可从地址栏复制本页链接')}
+    }
+    if(cmd==='auto')c.experiment('auto')
+    if(cmd==='live'&&window.confirm('自动调查会将项目输入和工具结果发送至已配置的模型供应商，可能产生费用。最多 6 次运行，每次可能调用模型多次。确认继续？')){
+      const result=await c.execute('正在使用真实模型调查',()=>post('sdk/investigate',{project:p,mode:'live'}))
+      if(result)c.open('diag',result.diag_id)
+    }
+    if(cmd==='intervene')c.experiment(cmd,{id:r.id,index:Number(main.querySelector('#wb-choice').value)})
+    if(cmd==='recheck')c.experiment(cmd,{id:r.id})
+    if(cmd==='save'||cmd==='remove'){
+      const saved=cmd==='save'
+      const ok=await c.execute('正在更新本地用例',()=>post('cases',{project:r.project,source:src.id,kind:r.kind,id:r.id,saved}))
+      if(ok&&main.isConnected){
+        c.say(saved?'已保存到当前项目':'已从用例中移除，保留原始记录')
+        if(c.t!=='verify')location.hash=url({...q,t:'verify'})
+        else c.reload()
+      }
+    }
+  })
+}
+async function render(c,driver){
+  const {q,t,main,r,project,p}=c
+  if(c.index.tracking&&c.index.projects[p]&&(project.standalone&&q.view!=='about'||t==='project'&&q.view==='tracking'))return mountTracking(c)
+  if(t==='project'||(!r&&!q.new))return browse(c)
+  if(!r&&!project.capabilities.includes(q.new))throw Error('当前项目不支持这项操作')
+  if(!r&&['sdk','legacy'].includes(q.new))return form(c)
+  main.innerHTML=(r?bar(c):'')+'<div id="wb-content"></div>'
+  const el=main.querySelector('#wb-content')
+  el.textContent='正在读取 '+(r?title(r):project.title)+'…'
+  const k=r?.kind||q.new
+  if(k==='review'||k==='memory')return mountLab(el,c,k)
+  if(t==='debug'&&k==='relay')return mountRelay(el,c)
+  if(t==='debug'&&k==='preflight')return mountPreflight(el,c.say,c)
+  const data=await c.get(recordPath(r))
+  if(!main.isConnected)return
+  if((k==='run'?data.meta:data).project!==r.project)throw Error('项目不匹配，已停止读取。')
+  if(['diag','relay','preflight'].includes(k))c.attach(data)
+  if(t==='verify')return verify(el,c,data)
+  if(k==='diag')return drawDiagnosis(el,c,data)
+  if(k==='run')return mountSdkView(el,c,data)
+  if(k==='legacy')return driver.mountLegacy(el,data,c)
+}
+export function startWorkspace(driver){
+  let version=0, cache, previous
+  async function launch(){
+    const current=++version
+    const source=new URLSearchParams(location.hash.slice(1))
+    const same=previous?.r&&['s','p','k','id'].every(k=>previous.q[k]===source.get(k))&&previous.t===source.get('t')
+    const retain=same&&['memory','review','diag'].includes(previous.r.kind)
+    const y=retain?previous.main.scrollTop:0
+    root.setAttribute('aria-busy','true')
+    let c
+    try{
+      const index=cache&&same?cache:await request('/api/workspace')
+      if(current!==version)return
+      cache=index
+      c=context(index)
+      driver.leave()
+      root.className=''
+      previous=c
+      c.driver=driver
+      c.invalidate=()=>{cache=null}
+      c.attach=d=>attach(c,d)
+      root.innerHTML=nav(c)
+      c.main=root.querySelector('main')
+      c.say=driver.say
+      c.reload=()=>{cache=null;launch()}
+      document.title=spaces[c.t][1]+' · '+c.project.title+' | AgentBisect'
+      root.querySelector('.wb-picker select').onchange=e=>location.hash=url({p:e.target.value,t:'project'})
+      root.querySelector('.hamburger').onclick=()=>root.classList.toggle('menu')
+      root.querySelector('#wb-shade').onclick=()=>root.classList.remove('menu')
+      scope(c);c.update({})
+      await render(c,driver)
+      if(current!==version)return
+      if(!c.r&&c.q.new){
+        const intro=setupGuide(c)
+        if(intro)c.main.querySelector('h1')?.closest('.wb-page,.pf-wrap')?.insertAdjacentHTML('afterbegin',intro)
+      }
+      if(y)c.main.scrollTop=y
+    }catch(err){
+      if(current!==version)return
+      const el=c?.main||root
+      el.innerHTML=`<div class="wb-problem"><h2>无法打开这份记录</h2><p>${esc(err.message)}</p><a class="primary" href="${esc(url({p:c?.p,t:'project'}))}">返回项目</a><button>重新读取</button></div>`
+      el.querySelector('button').onclick=()=>{cache=null;launch()}
+    }finally{if(current===version)root.removeAttribute('aria-busy')}
+  }
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')root.classList.remove('menu')})
+  window.addEventListener('hashchange',launch)
+  launch()
+}

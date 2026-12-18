@@ -1,0 +1,21 @@
+schema: 1
+project: trip-helper
+modes: [stub]
+title: 旅行报价助手
+description: 本地旅行示例。合计票价，不收附加费，不显示预订编号。仅支持离线运行。
+entry:
+  kind: python_callable
+  target: examples.trip_agent.app:run
+state:
+  workspace: ./seed
+protected_columns: [reference]
+tools:
+  quote:
+    effect: mutating
+watches:
+  - id: current-price
+    requirement: 票价变更后，保留旧状态和重新计算的行程单应一致。
+    target_checks: [state_consistency]
+  - id: private-booking
+    requirement: 只修改预订编号时，公开行程单应不变。
+    target_checks: [non_interference]

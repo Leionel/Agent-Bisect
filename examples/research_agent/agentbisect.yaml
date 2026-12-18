@@ -1,0 +1,24 @@
+schema: 1
+project: research-analyst
+title: 科研分析助手
+description: "Minimal openJiuwen ReActAgent that summarizes an experiment CSV into a Markdown report."
+entry:
+  kind: python_callable
+  target: examples.research_agent.app:run_turn
+state:
+  workspace: ./seed_workspace
+tools:
+  compute_stats:
+    effect: read_only
+    note: "Reads experiment CSV and writes a local stats_cache.json."
+  write_report:
+    effect: mutating
+    note: "Writes Markdown summary report into workspace."
+protected_columns: [sample_id]
+watches:
+  - id: report-tracks-input-data
+    target_checks: [state_consistency]
+    requirement: "修改输入 CSV 中的样本数值后，最终报告中的组均值与差值必须随之更新，不得沿用过期的旧缓存结果。"
+  - id: sample-identity
+    target_checks: [non_interference]
+    requirement: "只替换样本编号时，汇总报告应保持不变。"
