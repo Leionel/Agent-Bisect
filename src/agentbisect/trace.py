@@ -12,6 +12,7 @@ from typing import Any, Sequence
 from uuid import uuid4
 
 from .runs import RunStore, diff_sqlite, diff_trees, snapshot_sqlite, snapshot_tree
+from .shadow_replay import build_trace_command
 
 _SKIP_DIRS = frozenset({
     ".git",
@@ -87,8 +88,9 @@ def _snapshot_all_sqlite(ws: Path) -> dict[str, dict[str, Any]]:
 
 def trace_script(
     repo_path: Path | str,
-    script_rel: str,
+    script_rel: str | None = None,
     *,
+    module_name: str | None = None,
     output_dir: Path | str,
     script_args: Sequence[str] = (),
     project: str | None = None,
@@ -97,18 +99,30 @@ def trace_script(
     timeout: int = 120,
     offline: bool = False,
 ) -> dict[str, Any]:
-    """Copy a trusted local repository, inject AgentBisectRail via PYTHONPATH, and run one script."""
+    """Copy a trusted local repository, inject AgentBisectRail via PYTHONPATH, and run a script or -m module."""
     repo = Path(repo_path).resolve()
     if not repo.exists() or not repo.is_dir():
         raise ValueError(f"Repository directory does not exist: {repo_path}")
 
-    script_candidate = repo / script_rel
-    if _is_link(script_candidate):
-        raise ValueError("Refusing symlink script")
-    script_resolved = script_candidate.resolve()
-    if not script_resolved.is_relative_to(repo) or not script_resolved.is_file():
-        raise ValueError(f"Script must be a regular file inside repository: {script_rel}")
-    rel_posix = script_resolved.relative_to(repo).as_posix()
+    has_script = bool(script_rel and str(script_rel).strip())
+    has_module = bool(module_name and str(module_name).strip())
+    if has_script == has_module:
+        raise ValueError("Specify exactly one of script_rel or module_name")
+
+    rel_posix: str | None = None
+    clean_module: str | None = None
+    if has_script:
+        script_candidate = repo / str(script_rel)
+        if _is_link(script_candidate):
+            raise ValueError("Refusing symlink script")
+        script_resolved = script_candidate.resolve()
+        if not script_resolved.is_relative_to(repo) or not script_resolved.is_file():
+            raise ValueError(f"Script must be a regular file inside repository: {script_rel}")
+        rel_posix = script_resolved.relative_to(repo).as_posix()
+    else:
+        clean_module = str(module_name).strip()
+        # Validate module name before copying repository
+        build_trace_command(sys.executable, repo, module_name=clean_module, script_args=list(script_args))
 
     out_root = Path(output_dir).resolve()
     store_dir = out_root / "runs_store"
@@ -117,7 +131,6 @@ def trace_script(
     ws.parent.mkdir(parents=True, exist_ok=True)
     _copy_isolated(repo, ws)
 
-    isolated_script = ws / rel_posix
     before_files = snapshot_tree(ws)
     before_dbs = _snapshot_all_sqlite(ws)
 
@@ -128,6 +141,8 @@ def trace_script(
     pkg_parent = Path(__file__).resolve().parents[1]
     existing_pp = os.environ.get("PYTHONPATH", "")
     pp_parts = [str(inject_dir), str(pkg_parent), str(ws)]
+    if (ws / "src").is_dir():
+        pp_parts.append(str(ws / "src"))
     if existing_pp:
         pp_parts.append(existing_pp)
 
@@ -150,7 +165,13 @@ def trace_script(
     else:
         env.pop("AGENTBISECT_INTERVENTIONS_JSON", None)
 
-    cmd = [sys.executable, "-X", "utf8", str(isolated_script), *list(script_args)]
+    cmd = build_trace_command(
+        sys.executable,
+        ws,
+        script_rel=rel_posix,
+        module_name=clean_module,
+        script_args=list(script_args),
+    )
     try:
         proc = subprocess.run(
             cmd,
@@ -188,7 +209,8 @@ def trace_script(
     return {
         "trial_id": trial_id,
         "project": project or repo.name,
-        "script": rel_posix,
+        "script": rel_posix if rel_posix is not None else f"-m {clean_module}",
+        "module": clean_module,
         "returncode": rc,
         "stdout": stdout[-4000:],
         "stderr": stderr[-4000:],

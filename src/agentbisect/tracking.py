@@ -12,6 +12,8 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from .behavior_memory import BehaviorMemoryStore, BehaviorRule
+
 IGNORE = {"node_modules", "venv", "__pycache__", "dist", "build", "target", "coverage",
           "secrets", "credentials", "id_rsa", "id_ed25519", "desktop.ini", "thumbs.db"}
 SECRET = re.compile(r"(?:^|[_.-])(?:env|credentials?|secrets?|passwords?|tokens?)(?:[_.-]|$)|"
@@ -181,6 +183,47 @@ class Tracker:
         self.lock = threading.RLock()
         self.busy = set()
         self.rows = json.loads(self.path.read_bytes()) if self.path.exists() else {}
+        self._memory = None
+
+    @property
+    def memory(self):
+        if self._memory is None:
+            self._memory = BehaviorMemoryStore(self.output)
+        return self._memory
+
+    def _has_memory(self):
+        return self._memory is not None or (self.output / "behavior_memory").is_dir()
+
+    def record_behavior_rule(self, rule, *, supersede_rule_id=None):
+        with self.lock:
+            obj = rule if isinstance(rule, BehaviorRule) else BehaviorRule(**rule)
+            if supersede_rule_id:
+                return self.memory.supersede(supersede_rule_id, obj)
+            return self.memory.save(obj)
+
+    def recall_for_changes(self, changes, *, query="", include_superseded=False, limit=10):
+        paths = []
+        for item in changes or []:
+            if isinstance(item, dict) and item.get("path"):
+                paths.append(str(item["path"]))
+            elif isinstance(item, str) and item.strip():
+                paths.append(item.strip())
+        if not paths and not (query or "").strip():
+            return []
+        if not self._has_memory():
+            return []
+        with self.lock:
+            return self.memory.recall(
+                changed_files=paths,
+                query=query,
+                include_superseded=include_superseded,
+                limit=limit,
+            )
+
+    def _view_row(self, row):
+        view = _view(row)
+        view["impacted_rules"] = self.recall_for_changes(view["changes"]) if view["changes"] else []
+        return view
 
     def _save(self, rows):
         self.output.mkdir(parents=True, exist_ok=True)
@@ -226,7 +269,25 @@ class Tracker:
             if not valid and not (op == "add" and p == "new"):
                 raise ValueError("项目不存在。")
             if op == "list":
-                return [_view(r) for r in self.rows.values() if r["project"] == p]
+                return [self._view_row(r) for r in self.rows.values() if r["project"] == p]
+            if op == "remember":
+                rule_data = data.get("rule")
+                if not isinstance(rule_data, (dict, BehaviorRule)):
+                    raise ValueError("请提供有效的行为记忆规则。")
+                return self.record_behavior_rule(rule_data, supersede_rule_id=data.get("supersede_rule_id"))
+            if op == "recall":
+                changed_files = data.get("changed_files")
+                if changed_files is None and uid:
+                    row = self.rows.get(uid)
+                    if not row or row["project"] != p:
+                        raise ValueError("请在当前项目中选择来源。")
+                    changed_files = [c["path"] for c in _diff(row)["changes"]]
+                return self.recall_for_changes(
+                    changed_files or [],
+                    query=str(data.get("query") or ""),
+                    include_superseded=bool(data.get("include_superseded", False)),
+                    limit=int(data.get("limit", 10)),
+                )
             if op == "add":
                 target, kind, ref = data.get("target"), data.get("kind"), data.get("ref", "")
                 if (kind not in ("local", "sync", "git") or not isinstance(target, str)
@@ -256,15 +317,26 @@ class Tracker:
                 if uid in self.busy:
                     raise ValueError("正在检查这个来源，请稍后再试。")
                 if data.get("scheduled") and (not row["auto"] or row["attempt"] + INTERVAL > time.time()):
-                    return _view(row)
+                    return self._view_row(row)
                 if op == "remove":
                     self._save({k: v for k, v in self.rows.items() if k != uid})
                     return dict(removed=True)
                 if op == "accept":
-                    if data.get("revision") != row["revision"] or row["error"] or not _diff(row)["changed"]:
+                    diff_now = _diff(row)
+                    if data.get("revision") != row["revision"] or row["error"] or not diff_now["changed"]:
                         raise ValueError("检查结果已变化或不可用，请重新查看后再确认。")
-                    entry = dict(time=int(time.time()), counts=_diff(row)["counts"],
+                    entry = dict(time=int(time.time()), counts=diff_now["counts"],
                                  before=row["base"]["commit"], after=row["latest"]["commit"])
+                    rule_payload = data.get("behavior_rule")
+                    if isinstance(rule_payload, dict):
+                        enriched = dict(rule_payload)
+                        enriched.setdefault("verified_commit", row["latest"]["commit"])
+                        if not enriched.get("affected_files"):
+                            enriched["affected_files"] = [c["path"] for c in diff_now["changes"]]
+                        self.record_behavior_rule(
+                            enriched,
+                            supersede_rule_id=data.get("supersede_rule_id"),
+                        )
                     row = dict(row, base=row["latest"], baseline=row["checked"], revision=uuid4().hex,
                                history=[*row["history"][-9:], entry])
                 elif op == "auto" and isinstance(data.get("enabled"), bool):
@@ -273,7 +345,7 @@ class Tracker:
                     raise ValueError("未知的追踪操作。")
                 if op != "scan":
                     self._save({**self.rows, uid: row})
-                    return _view(row)
+                    return self._view_row(row)
             self.busy.add(uid)
         try:
             try:
@@ -299,7 +371,7 @@ class Tracker:
                         or row["error"] != previous["error"]):
                     row["revision"] = uuid4().hex
                 self._save({**self.rows, uid: row})
-                return _view(row)
+                return self._view_row(row)
         finally:
             with self.lock:
                 self.busy.discard(uid)

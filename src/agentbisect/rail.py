@@ -9,13 +9,15 @@ import json
 import time
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from openjiuwen.core.foundation.llm import ToolMessage
 from openjiuwen.core.runner.callback import ContextEvents, MemoryEvents, get_callback_framework
 from openjiuwen.core.single_agent.rail.base import AgentRail, ToolCallInputs
 
+from .evolution_gate import EvolutionVerificationGate, PendingSkillChange
 from .runs import Interventions, RunStore, diff_trees, safe_json, snapshot_tree
+from .shadow_replay import ShadowDryRunLedger
 
 _ACTIVE_RUN: ContextVar[str | None] = ContextVar("agentbisect_active_run_id", default=None)
 
@@ -96,6 +98,7 @@ class AgentBisectRail(AgentRail):
         revisions: dict[str, Any] | None = None,
         external_tools_unisolated: list[str] | None = None,
         interventions: Interventions | None = None,
+        shadow_ledger: ShadowDryRunLedger | None = None,
         snapshot_files: bool = True,
         metadata: dict[str, Any] | None = None,
         incoming: dict[str, Any] | None = None,
@@ -111,6 +114,7 @@ class AgentBisectRail(AgentRail):
         self.revisions = revisions or {}
         self.external_tools_unisolated = list(external_tools_unisolated or [])
         self.interventions = interventions or Interventions()
+        self.shadow_ledger = shadow_ledger
         self.snapshot_files = snapshot_files
         self.metadata = metadata or {}
         self.incoming = incoming
@@ -123,6 +127,7 @@ class AgentBisectRail(AgentRail):
         self._error_count = 0
         self._applied: list[dict[str, Any]] = []
         self._model_t0: float | None = None
+        self._react_iteration: int = 0
         self._tool_state: dict[str, tuple[float, dict[str, str], list[str], Any]] = {}
         self._finished = False
 
@@ -194,6 +199,7 @@ class AgentBisectRail(AgentRail):
             sid = session.get_session_id() if session and hasattr(session, "get_session_id") else None
             self._error_count = 0
             self._applied = []
+            self._react_iteration = 0
             self._tool_state.clear()
             self._finished = False
             self._run_id = self.store.start_run(
@@ -251,6 +257,7 @@ class AgentBisectRail(AgentRail):
             latency_ms = round((time.perf_counter() - self._model_t0) * 1000, 2) if self._model_t0 else None
             self._model_t0 = None
             inputs = getattr(ctx, "inputs", None)
+            self._react_iteration = int(getattr(inputs, "react_iteration", self._react_iteration) or self._react_iteration)
             messages = getattr(inputs, "messages", []) or []
             tools = getattr(inputs, "tools", []) or []
             resp = getattr(inputs, "response", None)
@@ -345,6 +352,35 @@ class AgentBisectRail(AgentRail):
                     name=name,
                     actor="agentbisect",
                     payload={"phase": "skipped", "args": raw_args, "spoofed_result": spoof},
+                    reads=reads,
+                )
+                return
+
+            # 2.5. Shadow Dry-Run (short-circuit external write tool via _skip_tool_calls,
+            # log full outbound params to ShadowDryRunLedger, and return controlled receipt)
+            if self.shadow_ledger is not None and self.shadow_ledger.should_shadow(name):
+                parsed_args, _ = _parse_args(raw_args)
+                receipt = self.shadow_ledger.intercept(
+                    name,
+                    parsed_args if isinstance(parsed_args, dict) else {"raw_args": raw_args},
+                    iteration=self._react_iteration,
+                    tool_call_id=tc_id,
+                )
+                content = json.dumps(receipt, ensure_ascii=False)
+                ctx.extra.setdefault("_skip_tool_calls", {})[tc_id] = True
+                inputs.tool_result = receipt
+                inputs.tool_msg = ToolMessage(content=content, tool_call_id=tc_id)
+                self._applied.append({"type": "shadow_dry_run", "tool": name})
+                self.store.append_event(
+                    self._run_id,
+                    kind="tool",
+                    name=name,
+                    actor="agentbisect",
+                    payload={
+                        "phase": "shadow_effect",
+                        "args": raw_args,
+                        "synthetic_response": receipt,
+                    },
                     reads=reads,
                 )
                 return
@@ -461,3 +497,100 @@ class AgentBisectRail(AgentRail):
             self._record_internal_error("after_invoke", exc)
         finally:
             await self._unregister_framework_callbacks()
+
+
+class EvolutionGateRail(AgentRail):
+    """Pre-approval self-evolution gate rail (priority=88 < 89) wrapping EvolutionVerificationGate."""
+
+    priority = 88
+
+    def __init__(
+        self,
+        gate: EvolutionVerificationGate,
+        *,
+        store: RunStore | None = None,
+        run_id: str | None = None,
+        skill_write_tools: Sequence[str] | None = None,
+        default_skill_rel_path: str = "SKILL.md",
+    ):
+        super().__init__()
+        self.gate = gate
+        self.store = store
+        self.run_id = run_id
+        self.skill_write_tools = frozenset(
+            skill_write_tools or ("write_skill", "update_skill", "evolve_skill", "append_skill")
+        )
+        self.default_skill_rel_path = default_skill_rel_path
+        self.last_verdict: dict[str, Any] | None = None
+        self.history: list[dict[str, Any]] = []
+
+    def verify_pending(self, pending: PendingSkillChange) -> dict[str, Any]:
+        verdict = self.gate.verify(pending)
+        self.last_verdict = verdict
+        self.history.append(verdict)
+        return verdict
+
+    def _extract_pending(self, ctx: Any, inputs: ToolCallInputs) -> PendingSkillChange | None:
+        extra = getattr(ctx, "extra", None)
+        if isinstance(extra, dict) and isinstance(extra.get("pending_skill_change"), PendingSkillChange):
+            return extra["pending_skill_change"]
+        parsed, _ = _parse_args(inputs.tool_args)
+        if not isinstance(parsed, dict):
+            return None
+        proposed = (
+            parsed.get("proposed_content")
+            or parsed.get("content")
+            or parsed.get("experience")
+            or parsed.get("text")
+        )
+        if not isinstance(proposed, str) or not proposed.strip():
+            return None
+        skill_rel = str(
+            parsed.get("skill_rel_path")
+            or parsed.get("path")
+            or parsed.get("file_path")
+            or self.default_skill_rel_path
+        )
+        mode = str(parsed.get("mode") or "append")
+        rationale = str(parsed.get("rationale") or "")
+        return PendingSkillChange(
+            skill_rel_path=skill_rel,
+            proposed_content=proposed,
+            mode=mode,
+            rationale=rationale,
+        )
+
+    async def before_tool_call(self, ctx: Any) -> None:
+        inputs = getattr(ctx, "inputs", None)
+        if not isinstance(inputs, ToolCallInputs):
+            return
+        name = inputs.tool_name
+        extra = getattr(ctx, "extra", None)
+        has_explicit = isinstance(extra, dict) and isinstance(extra.get("pending_skill_change"), PendingSkillChange)
+        if name not in self.skill_write_tools and not has_explicit:
+            return
+        pending = self._extract_pending(ctx, inputs)
+        if pending is None:
+            return
+        verdict = self.verify_pending(pending)
+        if isinstance(extra, dict):
+            extra["evolution_gate_verdict"] = verdict
+        active_run = self.run_id or _ACTIVE_RUN.get()
+        if self.store is not None and active_run is not None:
+            try:
+                self.store.append_event(
+                    active_run,
+                    kind="system",
+                    name="evolution_gate_verdict",
+                    actor="agentbisect",
+                    payload={"tool": name, "skill_rel_path": pending.skill_rel_path, **verdict},
+                )
+            except Exception:
+                pass
+        if not verdict.get("allow_write"):
+            tc = inputs.tool_call
+            tc_id = str(getattr(tc, "id", "") or name)
+            content = json.dumps(verdict, ensure_ascii=False)
+            ctx.extra.setdefault("_skip_tool_calls", {})[tc_id] = True
+            inputs.tool_result = verdict
+            inputs.tool_msg = ToolMessage(content=content, tool_call_id=tc_id)
