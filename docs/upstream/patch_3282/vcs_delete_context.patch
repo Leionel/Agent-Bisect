@@ -1,0 +1,31 @@
+--- a/openjiuwen/core/session/vcs/models.py
++++ b/openjiuwen/core/session/vcs/models.py
+@@ -26,7 +26,7 @@ class MessageDelta(BaseModel):
+     """
+ 
+     context_id: str
+-    kind: Literal["append", "reset"]
++    kind: Literal["append", "reset", "delete"]
+     messages: list[dict] = Field(default_factory=list)
+     offload_messages: dict | None = None
+--- a/openjiuwen/core/session/vcs/delta.py
++++ b/openjiuwen/core/session/vcs/delta.py
+@@ -60,6 +60,9 @@ def diff_context(old: dict, new: dict) -> list[MessageDelta]:
+             deltas.append(
+                 MessageDelta(context_id=cid, kind="reset", messages=new_msgs, offload_messages=new_offload),
+             )
++    for cid in old:
++        if cid not in new:
++            deltas.append(MessageDelta(context_id=cid, kind="delete"))
+     return deltas
+ 
+ 
+@@ -72,6 +75,8 @@ def apply_context(ctx: dict, deltas: list[MessageDelta]) -> dict:
+                 "messages": list(delta.messages),
+                 "offload_messages": delta.offload_messages or {},
+             }
++        elif delta.kind == "delete":
++            result.pop(delta.context_id, None)
+         else:
+             entry = result.setdefault(delta.context_id, {"messages": [], "offload_messages": {}})
+             entry["messages"].extend(delta.messages)

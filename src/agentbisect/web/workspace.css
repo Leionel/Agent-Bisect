@@ -12,7 +12,8 @@
 .wb-top{height:66px;flex-shrink:0;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;padding:0 var(--pad);border-bottom:1px solid var(--edge)}
 .wb-flex,.wb-line,.wb-local,.wb-picker,.wb-context,.wb-kicker,.wb-mark,.wb-result,.wb-advisor h2,.wb-search{display:flex;align-items:center;gap:10px;min-width:0}
 .wb-picker{gap:7px;position:relative;color:var(--accent);min-width:0}
-#app .wb-picker select{padding:6px 21px 6px 0;appearance:none;border:0;font:600 16px var(--font);background:transparent;cursor:pointer;color:var(--ink);min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#app .wb-picker select{display:block;padding:6px 22px 6px 0;-webkit-appearance:none;appearance:none;border:0;box-shadow:none;font:600 16px var(--font);background:transparent;cursor:pointer;color:var(--ink);min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#app .wb-picker select::picker-icon{display:none}
 .wb-picker svg:last-child{position:absolute;right:0;pointer-events:none;color:var(--muted)}
 .wb-spaces,.wb-tabs{display:flex;align-self:stretch;gap:clamp(12px,2.5vw,44px);justify-content:center}
 .wb-spaces a,.wb-tabs a{border-radius:0;color:#536381;border-bottom:3px solid transparent;padding:2px 9px 0;font-size:16px;font-weight:550}

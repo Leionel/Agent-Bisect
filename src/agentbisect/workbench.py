@@ -23,6 +23,8 @@ from starlette.staticfiles import StaticFiles
 from .checkpoint import Store, local_path, write_json
 from .diagnose import audit_run, investigate_manifest
 from .handoff import SUITES, Office, Releases, Tickets, capture
+from .intake import draft_manifest, scan_repo
+from .investigator import InvestigationStore, run_investigation
 from .parts import inspect
 from .runner import GenericRunner, Manifest, load_callable
 from .runs import Interventions, diff_runs, _write_json
@@ -208,6 +210,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
     adapters = _discover_manifests(manifests_root, "preflight.yaml")
     archive_root = Path(root).resolve() / "preflight"
     default_env = Path(env_file) if env_file is not None else _resource(".env")
+    inv_store = InvestigationStore(sdk_store.root)
 
     def _guard_post(request):
         if _source:
@@ -690,6 +693,21 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                 result = {"path": await run_in_threadpool(pick_folder)}
             elif request.url.path == "/api/tracking":
                 result = await run_in_threadpool(tracker.action, data, registered)
+            elif request.url.path == "/api/intake":
+                uid = data.get("id")
+                if not isinstance(uid, str) or not uid:
+                    raise ValueError("请选择已追踪的本地来源。")
+                with tracker.lock:
+                    row = tracker.rows.get(uid)
+                    if row is None:
+                        raise ValueError("找不到该追踪来源，请刷新后重试。")
+                    kind = row.get("kind")
+                    target = row.get("target")
+                if kind not in ("local", "sync"):
+                    raise ValueError("远程 Git 来源请先克隆到本地再执行静态读仓。")
+                profile = await run_in_threadpool(scan_repo, target)
+                draft_yaml = draft_manifest(profile)
+                result = {"source_id": uid, "profile": profile, "draft_yaml": draft_yaml}
             else:
                 p = data.get("project")
                 projects = await run_in_threadpool(project_index)
@@ -749,6 +767,111 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
         except (ValueError, KeyError, TypeError):
             return JSONResponse({"error":"无法关联该项目与记录"},400)
 
+    async def inv_list(request):
+        project = request.query_params.get("project")
+        return JSONResponse({"investigations": inv_store.list_all(project=project)}, headers={"Cache-Control": "no-store"})
+
+    async def inv_detail(request):
+        try:
+            return JSONResponse(inv_store.load(request.path_params["inv_id"]), headers={"Cache-Control": "no-store"})
+        except (FileNotFoundError, ValueError):
+            return JSONResponse({"error": "找不到调查记录"}, 404)
+
+    async def inv_start(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            project = str(body.get("project") or "").strip()
+            question = str(body.get("question") or "").strip()
+            mode = str(body.get("mode") or "stub")
+            if mode not in ("stub", "live"):
+                raise ValueError("无效的运行模式")
+            repo_root = None
+            script_rel = body.get("script_rel")
+            source_id = body.get("source_id")
+            if source_id:
+                with tracker.lock:
+                    row = tracker.rows.get(source_id)
+                if row is None or row.get("kind") not in ("local", "sync"):
+                    raise ValueError("找不到已追踪的本地来源")
+                repo_root = row["target"]
+                project = project or row["project"]
+            elif project in manifests:
+                repo_root = str(manifests[project].path.parent)
+            if not project or not question:
+                raise ValueError("请提供项目和调查问题")
+            created = inv_store.create(
+                project,
+                question,
+                repo_root=repo_root,
+                script_rel=str(script_rel) if script_rel else None,
+                budget=body.get("budget") if isinstance(body.get("budget"), dict) else None,
+                source_id=str(source_id) if source_id else None,
+            )
+            if body.get("run_now", True):
+                async with bench.writer:
+                    loaded = await run_investigation(
+                        sdk_store.root,
+                        created["inv_id"],
+                        mode=mode,
+                        env_file=default_env,
+                        provider=body.get("provider"),
+                    )
+                return JSONResponse(loaded, headers={"Cache-Control": "no-store"})
+            return JSONResponse(inv_store.load(created["inv_id"]), headers={"Cache-Control": "no-store"})
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, 400)
+        except Exception:
+            logging.exception("Investigation failed")
+            return JSONResponse({"error": "调查执行未完成"}, 500)
+
+    async def inv_decide(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            meta = inv_store.apply_human_decision(
+                request.path_params["inv_id"],
+                str(body.get("decision") or ""),
+                rule_text=str(body.get("rule_text") or ""),
+            )
+            return JSONResponse({"meta": meta}, headers={"Cache-Control": "no-store"})
+        except (FileNotFoundError, ValueError) as exc:
+            code = 404 if isinstance(exc, FileNotFoundError) else 400
+            return JSONResponse({"error": str(exc)}, code)
+
+    async def inv_export_repro(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            raw = await request.body()
+            body = json.loads(raw) if raw.strip() else {}
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            async with bench.writer:
+                record = inv_store.export_confirmed_repro_test(
+                    request.path_params["inv_id"],
+                    hyp_id=str(body.get("hyp_id") or "").strip() or None,
+                    name=str(body.get("name") or "").strip() or None,
+                    assertions=body.get("assertions") if isinstance(body.get("assertions"), list) else None,
+                    file_overrides=body.get("file_overrides") if isinstance(body.get("file_overrides"), dict) else None,
+                    script_args=body.get("script_args") if isinstance(body.get("script_args"), list) else None,
+                    run_self_check=bool(body.get("run_self_check", True)),
+                )
+            loaded = inv_store.load(request.path_params["inv_id"])
+            return JSONResponse({"export": record, "meta": loaded["meta"]}, headers={"Cache-Control": "no-store"})
+        except (FileNotFoundError, ValueError) as exc:
+            code = 404 if isinstance(exc, FileNotFoundError) else 400
+            return JSONResponse({"error": str(exc)}, code)
+        except Exception:
+            logging.exception("Export repro test failed")
+            return JSONResponse({"error": "导出独立回归测试失败"}, 500)
+
     app = Starlette(lifespan=None if _source else lifespan, routes=[Route("/api/workspace", workspace),
                             Route("/api/labs/{kind}", start_lab, methods=["POST"]),
                             Route("/api/labs/{kind}/{uid}", read_lab),
@@ -774,7 +897,12 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                             Route("/api/sdk/runs/{run_id}/diff/{other_id}", sdk_diff),
                             Route("/api/sdk/runs/{run_id}/artifact/{stage}/{rel_path:path}", sdk_artifact),
                             Route("/api/sdk/investigate", sdk_investigate, methods=["POST"]),
-                            Route("/api/sdk/fork", sdk_fork, methods=["POST"])])
+                            Route("/api/sdk/fork", sdk_fork, methods=["POST"]),
+                            Route("/api/investigator", inv_list),
+                            Route("/api/investigator/start", inv_start, methods=["POST"]),
+                            Route("/api/investigator/{inv_id}", inv_detail),
+                            Route("/api/investigator/{inv_id}/decide", inv_decide, methods=["POST"]),
+                            Route("/api/investigator/{inv_id}/export-repro", inv_export_repro, methods=["POST"])])
     if _source:
         # Never expose a write handler or a static directory through an evidence mount.
         for route in app.routes:
@@ -782,6 +910,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
         app.routes[:] = [r for r in app.routes if r.methods and r.path != "/api/workspace"]
         return app
     app.routes.extend([Route("/api/tracking", connect, methods=["POST"]),
+                       Route("/api/intake", connect, methods=["POST"]),
                        Route("/api/folder", connect, methods=["POST"]),
                        Route("/api/assistant", connect, methods=["POST"])])
     for src in sources.values():

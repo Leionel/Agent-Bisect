@@ -55,8 +55,10 @@ function source(c,r){
     <div class="tr-files">${r.changes.map(x=>`<div><span>${change[x.kind]}</span>${esc(x.path)}</div>`).join('')}</div></details>`:''}
     <div class="tr-advice">${ic('agent',18)}<div>${tip}
     <div class="wb-flex"><button data-action="ask">讨论检查结果 ${ic('right',14)}</button>
+    ${!git?'<button class="border" data-action="intake">静态读仓 (L1)</button>':''}
     ${plan?link({p:c.p,t:'project',plan},'查看项目实验方案','branch'):''}</div>
     ${plan?'<small>项目实验使用原有样例，无法验证外部目录里的代码。</small>':''}</div></div>
+    <div class="tr-intake"></div>
     <div class="tr-dialog"></div>
     <small>比较基准 ${time(r.baseline)}　最近成功 ${time(r.checked)}</small>
     ${r.history.length?`<details><summary>已确认的变化 · ${r.history.length}</summary>${r.history.slice().reverse().map(h=>`<p>${time(h.time)}　${git?esc(head('',h.before)+' → '+head('',h.after)):counts(h.counts)}</p>`).join('')}</details>`:''}
@@ -140,6 +142,35 @@ export async function mountTracking(c){
     const card=button.closest('[data-uid]'),id=card.dataset.uid,i=rows.findIndex(r=>r.id===id),r=rows[i]
     const confirm=card.querySelector('.tr-confirm'),state=card.querySelector('.tr-state')
     const op=button.dataset.action
+    if(op==='intake'){
+      const box=card.querySelector('.tr-intake')
+      if(box.innerHTML){box.innerHTML='';button.textContent='静态读仓 (L1)';return}
+      card.inert=true
+      state.textContent='正在静态扫描仓库（不执行代码、不读取密钥）…'
+      try{
+        const {profile,draft_yaml}=await c.post('intake',{id})
+        if(!page.isConnected)return
+        const cap=profile.capabilities||{}
+        const tools=(profile.tools||[]).map(t=>`<li><code>${esc(t.name)}</code> · ${esc(t.effect)}${t.bool_params?.length?' · 布尔开关: '+esc(t.bool_params.join(', ')):''}</li>`).join('')
+        const hyps=(profile.static_hypotheses||[]).map(h=>`<li>[${esc(h.severity)}] ${esc(h.summary)} <code>${esc(h.file)}:${esc(h.line)}</code></li>`).join('')
+        const dbs=Object.entries(profile.sqlite_schemas||{}).map(([f,ts])=>`<li><code>${esc(f)}</code>: ${ts.map(x=>esc(x.table)).join(', ')}</li>`).join('')
+        const envs=(profile.env_vars||[]).map(k=>`<code>${esc(k)}</code>`).join(' ')
+        box.innerHTML=`<div class="tr-local">
+          <p><strong>L1 静态读仓结果</strong> · 分类：<code>${esc(profile.classification)}</code> · 框架：${esc((profile.frameworks||[]).join(', ')||'未识别')} · Python 文件：${esc(profile.python_files?.length||0)}</p>
+          <p>L2 零改码首跑：${cap.can_l2_zero_edit?'<strong>支持</strong>（入口：'+esc((cap.supported_entries||[]).join(', '))+'）':'<strong>受限</strong>（'+esc(cap.degradation_reason||'需手动适配')+'）'}</p>
+          ${tools?`<p>识别工具（${profile.tools.length}）：</p><ul>${tools}</ul>`:'<p>未识别到工具绑定。</p>'}
+          ${hyps?`<p>静态疑点（${profile.static_hypotheses.length}）：</p><ul>${hyps}</ul>`:''}
+          ${dbs?`<p>SQLite 表（只读）：</p><ul>${dbs}</ul>`:''}
+          ${envs?`<p>环境变量键名：${envs}</p>`:''}
+          <p>提取规则条款：${esc(profile.rules?.length||0)} 条</p>
+          <details><summary>agentbisect.yaml 草案（只读，未写入目标目录）</summary><pre>${esc(draft_yaml)}</pre></details>
+        </div>`
+        button.textContent='收起读仓'
+        state.textContent=''
+      }catch(ex){state.textContent=ex.message}
+      finally{card.inert=false}
+      return
+    }
     if(op==='ask'){
       const dialog=card.querySelector('.tr-dialog')
       if(dialog.innerHTML){dialog.innerHTML='';button.textContent='讨论检查结果';return}

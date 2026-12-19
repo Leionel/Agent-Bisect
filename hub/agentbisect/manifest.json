@@ -1,16 +1,16 @@
 {
   "id": "agentbisect",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "package_type": "mcp",
   "name": "AgentBisect",
-  "description": "本地交接复核、授权对照与回归测试导出",
+  "description": "通用 Agent 仓库静态读仓、快照差分、运行对比、容器查漏、隔离执行与独立 pytest 导出（本地 stdio MCP，7 工具）",
   "display_name": {
-    "zh": "AgentBisect 交接复核",
+    "zh": "AgentBisect 通用诊断与差分",
     "en": "AgentBisect"
   },
   "display_description": {
-    "zh": "复核工单授权与回执，导出本地回归测试。",
-    "en": "Replay ticket handoffs and export local regression checks."
+    "zh": "对白名单目录提供 7 个通用原子工具：静态读仓、文件与 SQLite 快照差分、运行对比、交付容器查漏、隔离副本试验与零依赖 pytest 导出。",
+    "en": "7 domain-agnostic MCP tools for static scanning, snapshots, run diffing, container inspection, isolated trials, and standalone pytest export."
   },
   "integration": {
     "type": "stdio-mcp",

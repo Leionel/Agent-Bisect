@@ -70,7 +70,50 @@ def main():
     diag.add_argument("--provider", choices=("scnet", "openai"))
     for sub in (runs, diag):
         sub.add_argument("--store", type=Path, default=Path("runs/workbench/sdk_store"))
+    scan_cmd = commands.add_parser("scan", help="Statically inspect a local repository (no execution)")
+    scan_cmd.add_argument("repo", type=Path)
+    scan_cmd.add_argument("--draft-yaml", action="store_true", help="Print reviewable agentbisect.yaml draft")
+    trace_cmd = commands.add_parser("trace", help="Run a trusted script in an isolated copy with AgentBisectRail")
+    trace_cmd.add_argument("repo", type=Path)
+    trace_cmd.add_argument("script")
+    trace_cmd.add_argument("--output", type=Path, required=True)
+    trace_cmd.add_argument("--project")
+    trace_cmd.add_argument("--interventions", help="JSON object matching Interventions fields")
+    trace_cmd.add_argument("--offline", action="store_true")
+    trace_cmd.add_argument("--timeout", type=int, default=120)
+    trace_cmd.add_argument("script_args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if args.command == "scan":
+        from .intake import draft_manifest, scan_repo
+        try:
+            profile = scan_repo(args.repo)
+            print(draft_manifest(profile) if args.draft_yaml else json.dumps(profile, ensure_ascii=False, indent=2))
+            return 0
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "trace":
+        from .trace import trace_script
+        try:
+            iv = json.loads(args.interventions) if args.interventions else None
+            extra = list(args.script_args or [])
+            if extra and extra[0] == "--":
+                extra = extra[1:]
+            result = trace_script(
+                args.repo,
+                args.script,
+                output_dir=args.output,
+                script_args=extra,
+                project=args.project,
+                interventions=iv,
+                timeout=args.timeout,
+                offline=args.offline,
+            )
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result["returncode"] == 0 else 1
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
     if args.command in ("runs", "diagnose"):
         from .runs import RunStore, diff_runs
         store = RunStore(args.store)
@@ -95,8 +138,12 @@ def main():
             parser.error(str(exc))
         return 0
     if args.command == "web":
-        import uvicorn
-        from .workbench import create_app
+        try:
+            import uvicorn
+            from .workbench import create_app
+        except ModuleNotFoundError as exc:
+            print(f'缺少可选依赖 {exc.name}。请运行：pip install "agentbisect[web]" 或 "agentbisect[all]"', file=sys.stderr)
+            return 1
         uvicorn.run(create_app(args.output, archive=args.run, case=args.case, worktrees=args.worktree,
                                evidence=args.evidence, manifests_root=args.manifests_root), host="127.0.0.1", port=args.port)
         return 0
@@ -119,8 +166,12 @@ def main():
         except (OSError, ValueError, SyntaxError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
-    from .checkpoint import Mismatch, Store
-    from .demo import selfcheck
+    try:
+        from .checkpoint import Mismatch, Store
+        from .demo import selfcheck
+    except ModuleNotFoundError as exc:
+        print(f'缺少可选依赖 {exc.name}。请运行：pip install "agentbisect[all]"', file=sys.stderr)
+        return 1
     try:
         if args.command == "stage":
             from .agent import configured_model

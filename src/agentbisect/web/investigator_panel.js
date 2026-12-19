@@ -1,0 +1,315 @@
+import {ic} from './icons.js'
+import {esc,mark,request} from './shared.js'
+
+const STATUS_META={
+  open:['wait','调查中'],
+  awaiting_rule:['wait','待裁决规则'],
+  awaiting_approval:['wait','待人工批准'],
+  budget_exhausted:['err','预算耗尽'],
+  completed:['pass','已完成'],
+  failed:['err','执行失败'],
+}
+
+const HYP_META={
+  pending:['wait','待证'],
+  confirmed:['pass','已证实'],
+  refuted:['fail','已证伪'],
+  missing_fact:['wait','缺事实'],
+  needs_rule:['wait','缺规则'],
+  missing_tool:['wait','缺工具'],
+}
+
+function statusPill(status){
+  const [tone,label]=STATUS_META[status]||['wait',status||'未知']
+  const mapped=tone==='pass'?'pass':tone==='err'?'fail':null
+  return mark(mapped,label)
+}
+
+function hypPill(status){
+  const [tone,label]=HYP_META[status]||['wait',status||'未知']
+  const mapped=tone==='pass'?'pass':tone==='fail'?'fail':null
+  return mark(mapped,label)
+}
+
+function pickPrimary(meta){
+  const hyps=meta.hypotheses||[]
+  const priority=['confirmed','needs_rule','missing_fact','missing_tool','pending','refuted']
+  let chosen=null
+  for(const st of priority){
+    chosen=hyps.find(h=>h.status===st)
+    if(chosen)break
+  }
+  const verdict=meta.verdict||null
+  const delivery=verdict?.delivery||null
+  const explanation=verdict?.explanation||null
+  const issue=delivery?.summary||chosen?.statement||meta.question||'尚无异常结论'
+  const evidence=explanation?.summary
+    ||(chosen?.evidence_ref?`关联运行 ${chosen.evidence_ref.slice(0,8)}${chosen.reverse_checked?' · 已反向撤销核验':''}`:null)
+    ||(meta.trials?.length?`已记录 ${meta.trials.length} 次隔离实验，待补齐反向核验`:'尚无隔离运行证据（禁止无 run_id 标已证实）')
+  const evidenceRef=chosen?.evidence_ref||meta.trials?.at(-1)?.run_id||''
+  const reverseChecked=Boolean(chosen?.reverse_checked||explanation?.reverse_checked)
+  return {issue,evidence,evidenceRef,reverseChecked,chosen,verdict}
+}
+
+function renderBudget(b={}){
+  const fmt=(u,m)=>`${u??0}/${m??'-'}`
+  return `<span class="inv-budget" title="步数 / 实验 / 模型调用">步 ${esc(fmt(b.steps_used,b.max_steps))} · 实验 ${esc(fmt(b.trials_used,b.max_trials))} · 模型 ${esc(fmt(b.llm_calls_used,b.max_llm_calls))}</span>`
+}
+
+function renderDecision(meta,readonly){
+  const pd=meta.pending_decision
+  if(!pd)return ''
+  if(readonly)return `<div class="inv-action"><strong>待人工决策</strong><p>${esc(pd.prompt||pd.reason||'需人工确认后继续。')}</p><small>只读归档不支持提交决策。</small></div>`
+  const needsRule=meta.status==='awaiting_rule'||pd.kind==='rule'||pd.kind==='needs_rule'
+  return `<form class="inv-action inv-decide" data-inv-id="${esc(meta.inv_id)}">
+    <div class="inv-action-head"><strong>需要你决定</strong>${pd.kind?`<code>${esc(pd.kind)}</code>`:''}</div>
+    <p>${esc(pd.prompt||pd.summary||'请核对当前证据后选择下一步。')}</p>
+    ${needsRule?'<label>补充规则条款（写入 RuleRef）<input name="rule_text" maxlength="400" placeholder="例如：允许在授权后追加明确列示的服务费"></label>':''}
+    <div class="wb-flex">
+      <button type="submit" class="primary" name="decision" value="${needsRule?'provide_rule':'approve'}">${ic('check',15)}${needsRule?'提交规则裁决':'批准并继续'}</button>
+      <button type="submit" class="border" name="decision" value="reject">${ic('close',15)}驳回 / 暂停</button>
+    </div>
+  </form>`
+}
+
+function renderStartForm(project,readonly){
+  if(readonly)return ''
+  return `<form class="inv-form">
+    <label>调查问题<input name="question" required maxlength="400" placeholder="例如：为什么修改输入后报告没有同步变化？"></label>
+    <div class="inv-form-row">
+      <label>模式<select name="mode"><option value="stub" selected>离线 stub（零费用）</option></select></label>
+      <label>脚本（可选，相对项目根）<input name="script_rel" maxlength="200" placeholder="例如：app.py"></label>
+    </div>
+    <div class="wb-flex">
+      <button type="submit" class="primary">${ic('branch',15)}发起离线调查</button>
+      <small>只读与隔离副本内执行；默认不调用付费模型接口。</small>
+    </div>
+  </form>`
+}
+
+function renderDetails(detail,list){
+  const meta=detail.meta
+  const hyps=meta.hypotheses||[]
+  const exportsList=meta.exports||[]
+  const tl=detail.timeline||[]
+  const hypRows=hyps.length?`<ul class="inv-hyp-list">${hyps.map(h=>`<li>
+    <div class="inv-hyp-top">${hypPill(h.status)}<code>${esc(h.hyp_id)}</code>${h.claim_minimal?'<span class="inv-tag">最小根因</span>':''}${h.reverse_checked?'<span class="inv-tag">已反向核验</span>':''}</div>
+    <p>${esc(h.statement||'')}</p>
+    ${h.prediction?`<small>预测：${esc(h.prediction)}</small>`:''}
+    ${h.evidence_ref?`<small>证据：<code>${esc(h.evidence_ref)}</code></small>`:''}
+  </li>`).join('')}</ul>`:'<p class="inv-empty">暂无假设记录。</p>'
+
+  const expRows=exportsList.length?`<ul class="inv-hyp-list">${exportsList.map(ex=>`<li>
+    <div class="inv-hyp-top">${mark(ex.self_check?.passed?'pass':ex.self_check?.ran?'fail':null,ex.self_check?.passed?'空目录自检通过':ex.self_check?.ran?'自检未通过':'未自检')}<code>${esc(ex.name)}</code><span class="inv-tag">零依赖 pytest</span></div>
+    <small>假设：<code>${esc(ex.hyp_id)}</code> · 证据：<code>${esc(String(ex.evidence_ref||'').slice(0,8))}</code></small>
+    <small>文件：<code>${esc(ex.test_file)}</code></small>
+  </li>`).join('')}</ul>`:''
+
+  const tlRows=tl.length?`<ol class="inv-tl">${tl.map(ev=>`<li>
+    <div class="inv-tl-head"><code>#${esc(ev.seq)}</code><strong>${esc(ev.kind)}</strong><span>${esc(ev.actor||'')}</span><time>${esc(String(ev.utc||'').slice(11,19))}</time></div>
+    ${ev.payload?`<pre>${esc(typeof ev.payload==='string'?ev.payload:JSON.stringify(ev.payload,null,2))}</pre>`:''}
+  </li>`).join('')}</ol>`:'<p class="inv-empty">暂无事件记录。</p>'
+
+  const histRows=list.length>1?`<ul class="inv-hist">${list.map(row=>`<li>
+    <button type="button" class="inv-hist-btn ${row.inv_id===meta.inv_id?'active':''}" data-pick-inv="${esc(row.inv_id)}">
+      <code>${esc(row.inv_id.slice(0,8))}</code>
+      <span>${esc(row.question)}</span>
+      ${statusPill(row.status)}
+    </button>
+  </li>`).join('')}</ul>`:''
+
+  const suspects=meta.intake_brief?.drift_suspects||[]
+  const driftRows=suspects.length?`<ul class="inv-hyp-list">${suspects.map(s=>`<li>
+    <div class="inv-hyp-top">${mark(s.severity==='high'?'fail':null,s.severity||'medium')}<code>${esc(s.kind)}</code><span class="inv-tag">${esc(s.suggested_operator||'')}</span></div>
+    <p>${esc(s.summary||'')}</p>
+    <small>位置：<code>${esc(s.file)}:L${esc(s.line)}</code> · 符号：<code>${esc(s.symbol||'')}</code></small>
+    ${s.suggested_experiment?`<small>建议实验：${esc(s.suggested_experiment)}</small>`:''}
+  </li>`).join('')}</ul>`:''
+
+  return `<div class="inv-folds">
+    ${driftRows?`<details><summary>L1 静态漂移疑点（${suspects.length}）</summary>${driftRows}</details>`:''}
+    <details><summary>假设账本（${hyps.length}）</summary>${hypRows}</details>
+    ${expRows?`<details open><summary>已导出回归测试（${exportsList.length}）</summary>${expRows}</details>`:''}
+    <details><summary>事件时间线（${tl.length}）</summary>${tlRows}</details>
+    ${histRows?`<details><summary>历史调查单（${list.length}）</summary>${histRows}</details>`:''}
+  </div>`
+}
+
+export async function mountInvestigatorPanel(container,c){
+  const readonly=Boolean(c.prefix)
+  const project=c.project?.sample?c.project.sample:c.p
+  const prefix=c.prefix||''
+  let activeId=c.q?.inv||''
+  let showNew=false
+  let list=[]
+  let detail=null
+
+  container.innerHTML=`<section class="inv-card" aria-label="持久化调查单 (L3)"><div class="inv-head"><h2>${ic('agent',18)}调查单（L3）</h2><span class="inv-status">正在读取…</span></div></section>`
+
+  const setNotice=msg=>{
+    const el=container.querySelector('.inv-note')
+    if(el)el.textContent=msg||''
+  }
+
+  async function loadList(){
+    const data=await request(`${prefix}/api/investigator?project=${encodeURIComponent(project)}`)
+    list=Array.isArray(data?.investigations)?data.investigations:[]
+    if(!activeId&&list.length)activeId=list[0].inv_id
+    if(activeId&&list.length&&!list.some(x=>x.inv_id===activeId))activeId=list[0].inv_id
+    if(activeId){
+      detail=await request(`${prefix}/api/investigator/${encodeURIComponent(activeId)}`)
+    }else detail=null
+  }
+
+  function draw(error=''){
+    if(!container.isConnected)return
+    if(!detail){
+      container.innerHTML=`<section class="inv-card" aria-label="持久化调查单 (L3)">
+        <div class="inv-head">
+          <div class="wb-flex"><h2>${ic('agent',18)}调查单（L3）</h2><span class="inv-tag">持久化 · 刷新不丢</span></div>
+          <div class="wb-flex"><button type="button" class="border" data-inv-op="refresh">${ic('refresh',14)}刷新</button></div>
+        </div>
+        ${error?`<p class="inv-err" role="alert">${esc(error)}</p>`:''}
+        <p class="inv-empty">当前项目还没有持久化调查单。发起后，假设账本、隔离运行证据与人工裁决都会保存在本地 JSONL。</p>
+        ${renderStartForm(project,readonly)}
+        <p class="inv-note" role="status"></p>
+      </section>`
+      bind()
+      return
+    }
+
+    const meta=detail.meta
+    const {issue,evidence,evidenceRef,reverseChecked}=pickPrimary(meta)
+    const hasConfirmed=(meta.hypotheses||[]).some(h=>h.status==='confirmed')
+    const decisionBlock=renderDecision(meta,readonly)
+    const actionArea=decisionBlock||(showNew?renderStartForm(project,readonly):
+      `<div class="inv-action inv-action-idle">
+        <strong>可决定动作</strong>
+        <p>${readonly?'当前为只读归档视图。':hasConfirmed?'已证实假设可直接导出零依赖回归 pytest，或补充新的离线调查。':'可补充新的离线反事实调查，或展开下方假设账本核对每条结论。'}</p>
+        ${readonly?'':`<div class="wb-flex">${hasConfirmed?`<button type="button" class="primary" data-inv-op="export-repro">${ic('check',14)}导出独立 pytest</button>`:''}<button type="button" class="border" data-inv-op="toggle-new">${ic('plus',14)}发起新调查</button></div>`}
+      </div>`)
+
+    container.innerHTML=`<section class="inv-card" aria-label="持久化调查单 (L3)">
+      <div class="inv-head">
+        <div class="wb-flex">
+          <h2>${ic('agent',18)}调查单（L3）</h2>
+          ${statusPill(meta.status)}
+          <code title="${esc(meta.inv_id)}">${esc(meta.inv_id.slice(0,8))}</code>
+        </div>
+        <div class="wb-flex">
+          ${renderBudget(meta.budget)}
+          <button type="button" class="border" data-inv-op="refresh">${ic('refresh',14)}刷新</button>
+          ${readonly?'':`<button type="button" class="border" data-inv-op="toggle-new">${ic(showNew?'close':'plus',14)}${showNew?'收起表单':'新调查'}</button>`}
+        </div>
+      </div>
+      ${error?`<p class="inv-err" role="alert">${esc(error)}</p>`:''}
+      <div class="inv-summary">
+        <div class="inv-cell">
+          <small>1 · 当前异常 / 焦点</small>
+          <p>${esc(issue)}</p>
+        </div>
+        <div class="inv-cell">
+          <small>2 · 核心证据</small>
+          <p>${esc(evidence)}</p>
+          ${evidenceRef||reverseChecked?`<div class="inv-meta">${evidenceRef?`<code>run ${esc(evidenceRef.slice(0,8))}</code>`:''}${reverseChecked?'<span class="inv-tag">已反向撤销核验</span>':''}</div>`:''}
+        </div>
+        <div class="inv-cell inv-cell-action">
+          <small>3 · 下一步决策</small>
+          ${actionArea}
+        </div>
+      </div>
+      ${showNew&&decisionBlock?renderStartForm(project,readonly):''}
+      ${renderDetails(detail,list)}
+      <p class="inv-note" role="status"></p>
+    </section>`
+    bind()
+  }
+
+  function bind(){
+    container.querySelectorAll('[data-inv-op]').forEach(btn=>{
+      btn.onclick=async()=>{
+        const op=btn.dataset.invOp
+        if(op==='toggle-new'){showNew=!showNew;draw();return}
+        if(op==='refresh'){
+          btn.disabled=true
+          setNotice('正在刷新调查单…')
+          try{await loadList();draw()}
+          catch(ex){draw(ex.message)}
+        }
+        if(op==='export-repro'&&detail?.meta?.inv_id){
+          btn.disabled=true
+          setNotice('正在导出独立回归 pytest 并执行空目录自检…')
+          try{
+            await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/export-repro`,{})
+            await loadList()
+            draw()
+            c.say?.('已导出零依赖回归 pytest')
+          }catch(ex){btn.disabled=false;setNotice(ex.message)}
+        }
+      }
+    })
+    container.querySelectorAll('[data-pick-inv]').forEach(btn=>{
+      btn.onclick=async()=>{
+        activeId=btn.dataset.pickInv
+        showNew=false
+        c.update?.({inv:activeId})
+        try{
+          detail=await request(`${prefix}/api/investigator/${encodeURIComponent(activeId)}`)
+          draw()
+        }catch(ex){draw(ex.message)}
+      }
+    })
+    const startForm=container.querySelector('.inv-form')
+    if(startForm){
+      startForm.onsubmit=async e=>{
+        e.preventDefault()
+        const fd=new FormData(startForm)
+        const question=String(fd.get('question')||'').trim()
+        const scriptRel=String(fd.get('script_rel')||'').trim()
+        if(!question){setNotice('请输入调查问题。');return}
+        startForm.inert=true
+        setNotice('正在创建并执行离线调查（stub）…')
+        try{
+          const created=await request('/api/investigator/start',{
+            project,
+            question,
+            mode:'stub',
+            ...(scriptRel?{script_rel:scriptRel}:{}),
+          })
+          activeId=created?.meta?.inv_id||activeId
+          c.update?.({inv:activeId})
+          showNew=false
+          await loadList()
+          draw()
+          c.say?.('离线调查单已持久化保存')
+        }catch(ex){
+          startForm.inert=false
+          setNotice(ex.message)
+        }
+      }
+    }
+    const decideForm=container.querySelector('.inv-decide')
+    if(decideForm){
+      decideForm.onsubmit=async e=>{
+        e.preventDefault()
+        const decision=e.submitter?.value||'approve'
+        const ruleText=String(decideForm.elements.rule_text?.value||'').trim()
+        const invId=decideForm.dataset.invId
+        decideForm.inert=true
+        setNotice('正在提交裁决…')
+        try{
+          await request(`/api/investigator/${encodeURIComponent(invId)}/decide`,{decision,rule_text:ruleText})
+          await loadList()
+          draw()
+          c.say?.('已记录人工裁决')
+        }catch(ex){
+          decideForm.inert=false
+          setNotice(ex.message)
+        }
+      }
+    }
+  }
+
+  try{await loadList();draw()}
+  catch(ex){draw(ex.message)}
+}

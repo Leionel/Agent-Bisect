@@ -249,6 +249,32 @@ mcp:
 
 程序先用失去回执的受控分支复现重复记录，再向 SkillEvolutionRail 显式请求审批。对于待审的正文追加，程序只在隔离副本中展示经验，与原有账本技能一起交给模型选择策略。两次选择分别用十个分支复跑。检查 `staged.json`、`paired.json` 和 `report.json`。请求只在运行期间存在于 Rail 内存，存档用于审阅，不能凭存档直接批准。其他变更类型停止自动预览。
 
+## Python SDK 轻量安装与快速快照差分（无需 openJiuwen）
+
+从 `0.7.0` 起，核心包（`snapshot_tree`、`diff_trees`、`snapshot_sqlite`、`diff_sqlite`、`scan_repo`、`draft_manifest`、`RunStore`、`RuleRef`、`build_verdict`）为纯 Python 3.12 标准库，可直接安装；按需追加可选依赖：`agentbisect[mcp]`、`agentbisect[web]`、`agentbisect[office]`、`agentbisect[openjiuwen]` 或完整版 `agentbisect[all]`。
+
+```python
+from pathlib import Path
+from agentbisect.sdk import diff_sqlite, diff_trees, scan_repo, snapshot_sqlite, snapshot_tree
+
+root = Path("path/to/your-agent")
+profile = scan_repo(root)  # 静态扫描框架/工具副作用/疑点（不执行代码、不读 .env）
+before_files = snapshot_tree(root)
+before_db = snapshot_sqlite(root / "library.db")
+
+# ...照常运行你的 Agent 或脚本...
+
+print(diff_trees(before_files, snapshot_tree(root)))
+print(diff_sqlite(before_db, snapshot_sqlite(root / "library.db")))
+```
+
+命令行也可直接零冷导入使用：
+
+```powershell
+agentbisect scan path/to/your-agent --draft-yaml
+agentbisect trace path/to/your-agent main.py --output runs/trace-01 --offline
+```
+
 ## 从安装包复验
 
 ```powershell

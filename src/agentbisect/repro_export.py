@@ -1,0 +1,253 @@
+"""Pure-stdlib standalone reproduction pytest exporter shared by MCP and L3 Investigator."""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from .trace import _copy_isolated, _is_link, _is_secret_name
+
+TEST_NAME_RE = re.compile(r"^[a-z0-9_]{1,48}$")
+ALLOWED_ASSERTION_KINDS = frozenset({
+    "returncode",
+    "stdout_contains",
+    "stdout_not_contains",
+    "file_exists",
+    "file_contains",
+    "file_not_contains",
+    "file_changed",
+})
+
+
+def validate_rel_override(rel: str) -> str:
+    p = Path(rel)
+    if p.is_absolute() or ".." in p.parts or not rel.strip():
+        raise ValueError(f"Invalid override relative path: {rel!r}")
+    if _is_secret_name(p.name):
+        raise ValueError(f"Refusing secret override file: {rel!r}")
+    return p.as_posix()
+
+
+def validate_repo_script(repo: Path, script_rel: str) -> tuple[str, Path]:
+    raw = Path(script_rel)
+    if raw.is_absolute() or ".." in raw.parts or not script_rel.strip():
+        raise ValueError(f"Invalid script_rel: {script_rel!r}")
+    candidate = repo / raw
+    if _is_link(candidate):
+        raise ValueError("Refusing symlink script")
+    resolved = candidate.resolve()
+    if not resolved.is_relative_to(repo) or not resolved.is_file():
+        raise ValueError(f"Script not found inside repo: {script_rel!r}")
+    if _is_secret_name(resolved.name):
+        raise ValueError("Refusing secret file as script")
+    return resolved.relative_to(repo).as_posix(), resolved
+
+
+def render_standalone_pytest(
+    *,
+    name: str,
+    script_rel: str,
+    script_args: list[str],
+    file_overrides: dict[str, str],
+    assertions: list[dict[str, Any]],
+) -> str:
+    return f'''"""Standalone reproduction test exported by AgentBisect (zero AgentBisect imports)."""
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+FIXTURE_DIR = Path(__file__).resolve().parent / "fixture"
+SCRIPT_REL = {script_rel!r}
+SCRIPT_ARGS = {script_args!r}
+FILE_OVERRIDES = {file_overrides!r}
+ASSERTIONS = {assertions!r}
+
+
+def _copy_fixture(dst: Path) -> None:
+    shutil.copytree(FIXTURE_DIR, dst, dirs_exist_ok=True)
+
+
+def _run_case(ws: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(ws / SCRIPT_REL), *SCRIPT_ARGS],
+        cwd=str(ws),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+    )
+
+
+def test_{name}(tmp_path: Path) -> None:
+    ws = tmp_path / "case"
+    _copy_fixture(ws)
+    before_bytes = {{}}
+    for item in ASSERTIONS:
+        if item.get("kind") == "file_changed":
+            target = ws / str(item["path"])
+            before_bytes[str(item["path"])] = target.read_bytes() if target.is_file() else None
+    for rel, content in FILE_OVERRIDES.items():
+        dest = ws / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
+    proc = _run_case(ws)
+    stdout = (proc.stdout or "") + "\\n" + (proc.stderr or "")
+    for item in ASSERTIONS:
+        kind = item.get("kind")
+        if kind == "returncode":
+            assert proc.returncode == int(item["equals"]), f"returncode {{proc.returncode}} != {{item['equals']}}: {{stdout}}"
+        elif kind == "stdout_contains":
+            assert str(item["text"]) in stdout, f"missing stdout text {{item['text']!r}}: {{stdout}}"
+        elif kind == "stdout_not_contains":
+            assert str(item["text"]) not in stdout, f"unexpected stdout text {{item['text']!r}}: {{stdout}}"
+        elif kind == "file_exists":
+            p = ws / str(item["path"])
+            want = bool(item.get("equals", True))
+            assert p.is_file() is want, f"file_exists({{p.name}}) expected {{want}}"
+        elif kind == "file_contains":
+            p = ws / str(item["path"])
+            text = p.read_text(encoding="utf-8", errors="replace")
+            assert str(item["text"]) in text, f"missing {{item['text']!r}} in {{item['path']}}"
+        elif kind == "file_not_contains":
+            p = ws / str(item["path"])
+            text = p.read_text(encoding="utf-8", errors="replace")
+            assert str(item["text"]) not in text, f"unexpected {{item['text']!r}} in {{item['path']}}"
+        elif kind == "file_changed":
+            rel = str(item["path"])
+            p = ws / rel
+            after = p.read_bytes() if p.is_file() else None
+            want = bool(item.get("equals", True))
+            assert (after != before_bytes.get(rel)) is want, f"file_changed({{rel}}) expected {{want}}"
+        else:
+            raise AssertionError(f"Unsupported assertion kind: {{kind}}")
+'''
+
+
+def _normalize_assertion(item: Any) -> dict[str, Any]:
+    if not isinstance(item, dict) or item.get("kind") not in ALLOWED_ASSERTION_KINDS:
+        raise ValueError(f"Unsupported assertion: {item!r}")
+    kind = str(item["kind"])
+    out: dict[str, Any] = {"kind": kind}
+    if kind == "returncode":
+        raw = item.get("equals", item.get("value", item.get("expected")))
+        if raw is None:
+            raise ValueError(f"returncode assertion requires 'equals': {item!r}")
+        out["equals"] = int(raw)
+    elif kind in {"stdout_contains", "stdout_not_contains"}:
+        raw = item.get("text", item.get("value", item.get("expected", item.get("substring"))))
+        if raw is None:
+            raise ValueError(f"{kind} assertion requires 'text': {item!r}")
+        out["text"] = str(raw)
+    elif kind in {"file_contains", "file_not_contains"}:
+        path = item.get("path", item.get("file"))
+        raw = item.get("text", item.get("value", item.get("expected", item.get("substring"))))
+        if not path or raw is None:
+            raise ValueError(f"{kind} assertion requires 'path' and 'text': {item!r}")
+        out["path"] = str(path)
+        out["text"] = str(raw)
+    elif kind in {"file_exists", "file_changed"}:
+        path = item.get("path", item.get("file"))
+        if not path:
+            raise ValueError(f"{kind} assertion requires 'path': {item!r}")
+        out["path"] = str(path)
+        raw = item.get("equals", item.get("value", item.get("expected", True)))
+        out["equals"] = bool(raw)
+    return out
+
+
+def export_repro_test_package(
+    *,
+    name: str,
+    repo_path: Path | str,
+    script_rel: str,
+    assertions: list[dict[str, Any]],
+    output_dir: Path | str,
+    file_overrides: dict[str, str] | None = None,
+    script_args: list[str] | None = None,
+    run_self_check: bool = True,
+) -> dict[str, Any]:
+    """Export a standalone zero-AgentBisect-import pytest package and optionally self-check it."""
+    if not TEST_NAME_RE.fullmatch(name):
+        raise ValueError(f"Invalid test name {name!r}; must match ^[a-z0-9_]{{1,48}}$")
+    if not assertions or not isinstance(assertions, list):
+        raise ValueError("assertions must be a non-empty list")
+    norm_asserts = [_normalize_assertion(item) for item in assertions]
+
+    target = Path(repo_path).resolve()
+    if not target.is_dir():
+        raise ValueError(f"Repository directory does not exist: {repo_path}")
+    rel_script, _ = validate_repo_script(target, script_rel)
+    norm_overrides = {validate_rel_override(k): str(v) for k, v in (file_overrides or {}).items()}
+    args_list = [str(a) for a in (script_args or [])]
+
+    out_dir = Path(output_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    fixture_dir = out_dir / "fixture"
+    if fixture_dir.exists():
+        shutil.rmtree(fixture_dir)
+    _copy_isolated(target, fixture_dir)
+
+    test_file = out_dir / f"test_{name}.py"
+    source = render_standalone_pytest(
+        name=name,
+        script_rel=rel_script,
+        script_args=args_list,
+        file_overrides=norm_overrides,
+        assertions=norm_asserts,
+    )
+    assert "import agentbisect" not in source and "from agentbisect" not in source
+    test_file.write_text(source, encoding="utf-8")
+
+    self_check: dict[str, Any] = {"ran": False, "returncode": None, "passed": False, "output": ""}
+    if run_self_check:
+        with tempfile.TemporaryDirectory(prefix="ab_repro_empty_") as empty_cwd:
+            clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "pytest",
+                    str(test_file),
+                    "--rootdir",
+                    str(test_file.parent),
+                    "--noconftest",
+                    "-o",
+                    f"cache_dir={Path(empty_cwd) / '.pytest_cache'}",
+                    "-q",
+                ],
+                cwd=empty_cwd,
+                env=clean_env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=120,
+            )
+            self_check = {
+                "ran": True,
+                "returncode": proc.returncode,
+                "passed": proc.returncode == 0,
+                "output": ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[:2000],
+            }
+
+    return {
+        "name": name,
+        "test_file": str(test_file),
+        "fixture_dir": str(fixture_dir),
+        "zero_agentbisect_import": True,
+        "script_rel": rel_script,
+        "script_args": args_list,
+        "assertions": norm_asserts,
+        "self_check": self_check,
+    }

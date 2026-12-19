@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from .checks import evidence, update_watch, export_regression
+from .checks import RuleRef, build_verdict, evidence, export_regression, update_watch
 from .runner import GenericRunner, Manifest
 from .runs import Interventions, RunStore, diff_runs, _write_json
 
@@ -318,6 +318,7 @@ async def investigate_manifest(
     trials: list[dict[str, Any]] = []
     findings: list[dict[str, Any]] = list(base_audit["findings"])
     advices: list[dict[str, Any]] = []
+    counterfactuals: list[dict[str, Any]] = []
 
     state_check = evidence(fact=False)
     if not cands["input_files"]:
@@ -534,6 +535,41 @@ async def investigate_manifest(
     if protected == "fail":
         findings.append(dict(kind="non_interference", severity="high",
                              headline="同输入复跑稳定，但替换受保护字段后报告发生变化"))
+        if status in ("no_signal", "inconclusive"):
+            status = "confirmed_unmitigated"
+    rule_refs: list[dict[str, Any]] = []
+    if getattr(manifest, "description", ""):
+        rule_refs.append(
+            RuleRef(
+                rule_id=f"{manifest.project}:description",
+                text=str(manifest.description),
+                source=str(manifest.path),
+                version="1",
+                scope="project",
+                verifier="manifest_description",
+            ).to_dict()
+        )
+    for spec in manifest.watches:
+        req = str(spec.get("requirement") or "").strip()
+        if req:
+            targets = spec.get("target_checks") or []
+            rule_refs.append(
+                RuleRef(
+                    rule_id=f"{manifest.project}:{spec.get('id', 'watch')}",
+                    text=req,
+                    source=str(manifest.path),
+                    version="1",
+                    scope="watch",
+                    verifier=",".join(str(t) for t in targets) if targets else "manual",
+                ).to_dict()
+            )
+    verdict = build_verdict(
+        checks=checks,
+        findings=findings,
+        counterfactuals=counterfactuals,
+        rule_refs=rule_refs,
+        has_reverse_check=False,
+    )
     diag_dir = store.root / "diagnoses"
     diag_dir.mkdir(parents=True, exist_ok=True)
     report: dict[str, Any] = {
@@ -545,6 +581,7 @@ async def investigate_manifest(
         "manifest": str(manifest.path),
         "mode": mode,
         "status": status,
+        "verdict": verdict,
         "baseline_run_id": base["run_id"],
         "candidates": {k: cands[k] for k in ("input_files", "report_files", "state_files", "bool_toggles")},
         "trials": trials,

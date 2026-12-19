@@ -6,6 +6,7 @@ import {projects as samples} from './model.js'
 import {mountRelay} from './relay.js'
 import {mountPreflight} from './preflight.js'
 import {mountSdkView} from './sdk_view.js'
+import {mountInvestigatorPanel} from './investigator_panel.js'
 import {drawDiagnosis,verify,illustration} from './investigation.js'
 import {esc,url,link,button,when,roles,labels,checks,operations,mark,route,recordPath,request} from './shared.js'
 
@@ -164,8 +165,10 @@ function section(c){
 }
 function browse(c){
   const {main,q,p,project,t,list,investigations,r,latest}=c
-  main.innerHTML=`<div class="wb-page">${section(c)}</div>`
+  main.innerHTML=`<div class="wb-page">${section(c)}${t==='debug'&&!project.standalone?'<div class="inv-dock"></div>':''}</div>`
   initHome(c)
+  const dock=main.querySelector('.inv-dock')
+  if(dock)mountInvestigatorPanel(dock,c)
   const input=main.querySelector('input[type=search]')
   if(input){
     const rows=(q.view==='runs'?list.filter(x=>['run','legacy'].includes(x.kind)):investigations).filter(x=>!q.old||x.kind===q.old)
@@ -316,6 +319,12 @@ async function render(c,driver){
   el.textContent='正在读取 '+(r?title(r):project.title)+'…'
   const k=r?.kind||q.new
   if(k==='review'||k==='memory')return mountLab(el,c,k)
+  if(t==='debug'&&!project.standalone){
+    const dock=document.createElement('div')
+    dock.className='inv-dock'
+    main.append(dock)
+    mountInvestigatorPanel(dock,c)
+  }
   if(t==='debug'&&k==='relay')return mountRelay(el,c)
   if(t==='debug'&&k==='preflight')return mountPreflight(el,c.say,c)
   const data=await c.get(recordPath(r))

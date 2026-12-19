@@ -1,0 +1,211 @@
+"""Isolated zero-code-edit runner for openJiuwen scripts (pure stdlib parent)."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Sequence
+from uuid import uuid4
+
+from .runs import RunStore, diff_sqlite, diff_trees, snapshot_sqlite, snapshot_tree
+
+_SKIP_DIRS = frozenset({
+    ".git",
+    ".hg",
+    ".svn",
+    ".venv",
+    "venv",
+    "node_modules",
+    "__pycache__",
+    ".pytest_cache",
+    "dist",
+    "build",
+})
+_SECRET_NAME_RE = re.compile(
+    r"(^\.env($|\.))|(\.(pem|key|p12|pfx|crt)$)|(^id_rsa)|(^id_ed25519)|secret|credential",
+    re.IGNORECASE,
+)
+_SECRET_ENV_RE = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)", re.IGNORECASE)
+_SQLITE_SUFFIXES = frozenset({".db", ".sqlite", ".sqlite3"})
+
+
+def _is_link(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    if hasattr(path, "is_junction"):
+        try:
+            return bool(path.is_junction())
+        except OSError:
+            return False
+    return False
+
+
+def _is_secret_name(name: str) -> bool:
+    if name.lower() in {".env.example", ".env.sample", ".env.template"}:
+        return False
+    return bool(_SECRET_NAME_RE.search(name))
+
+
+def _copy_isolated(src: Path, dst: Path) -> None:
+    dst.mkdir(parents=True, exist_ok=False)
+    for dirpath, dirnames, filenames in os.walk(src):
+        cur = Path(dirpath)
+        rel_dir = cur.relative_to(src)
+        dirnames[:] = [
+            d for d in sorted(dirnames)
+            if d not in _SKIP_DIRS and not _is_link(cur / d)
+        ]
+        out_dir = dst / rel_dir
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for fname in sorted(filenames):
+            fp = cur / fname
+            if _is_link(fp) or _is_secret_name(fname):
+                continue
+            shutil.copy2(fp, out_dir / fname)
+
+
+def _snapshot_all_sqlite(ws: Path) -> dict[str, dict[str, Any]]:
+    snaps: dict[str, dict[str, Any]] = {}
+    for dirpath, dirnames, filenames in os.walk(ws):
+        cur = Path(dirpath)
+        dirnames[:] = [d for d in sorted(dirnames) if d not in _SKIP_DIRS and not _is_link(cur / d)]
+        for fname in sorted(filenames):
+            fp = cur / fname
+            if _is_link(fp) or fp.suffix.lower() not in _SQLITE_SUFFIXES:
+                continue
+            rel = fp.relative_to(ws).as_posix()
+            try:
+                snaps[rel] = snapshot_sqlite(fp)
+            except (OSError, ValueError):
+                continue
+    return snaps
+
+
+def trace_script(
+    repo_path: Path | str,
+    script_rel: str,
+    *,
+    output_dir: Path | str,
+    script_args: Sequence[str] = (),
+    project: str | None = None,
+    interventions: dict[str, Any] | None = None,
+    attach_rail: bool = True,
+    timeout: int = 120,
+    offline: bool = False,
+) -> dict[str, Any]:
+    """Copy a trusted local repository, inject AgentBisectRail via PYTHONPATH, and run one script."""
+    repo = Path(repo_path).resolve()
+    if not repo.exists() or not repo.is_dir():
+        raise ValueError(f"Repository directory does not exist: {repo_path}")
+
+    script_candidate = repo / script_rel
+    if _is_link(script_candidate):
+        raise ValueError("Refusing symlink script")
+    script_resolved = script_candidate.resolve()
+    if not script_resolved.is_relative_to(repo) or not script_resolved.is_file():
+        raise ValueError(f"Script must be a regular file inside repository: {script_rel}")
+    rel_posix = script_resolved.relative_to(repo).as_posix()
+
+    out_root = Path(output_dir).resolve()
+    store_dir = out_root / "runs_store"
+    trial_id = uuid4().hex[:12]
+    ws = out_root / "workspaces" / trial_id
+    ws.parent.mkdir(parents=True, exist_ok=True)
+    _copy_isolated(repo, ws)
+
+    isolated_script = ws / rel_posix
+    before_files = snapshot_tree(ws)
+    before_dbs = _snapshot_all_sqlite(ws)
+
+    store = RunStore(store_dir)
+    prior_ids = {r["run_id"] for r in store.list_runs()}
+
+    inject_dir = Path(__file__).resolve().parent / "inject"
+    pkg_parent = Path(__file__).resolve().parents[1]
+    existing_pp = os.environ.get("PYTHONPATH", "")
+    pp_parts = [str(inject_dir), str(pkg_parent), str(ws)]
+    if existing_pp:
+        pp_parts.append(existing_pp)
+
+    env = os.environ.copy()
+    if offline:
+        for k in list(env.keys()):
+            if _SECRET_ENV_RE.search(k):
+                env.pop(k, None)
+        env["AGENTBISECT_OFFLINE"] = "1"
+    env["PYTHONPATH"] = os.pathsep.join(pp_parts)
+    if attach_rail or interventions is not None:
+        env["AGENTBISECT_TRACE_DIR"] = str(store_dir)
+    else:
+        env.pop("AGENTBISECT_TRACE_DIR", None)
+    env["AGENTBISECT_WORKSPACE"] = str(ws)
+    env["AGENTBISECT_PROJECT"] = project or repo.name
+    env["AGENTBISECT_SHIM_TAG"] = trial_id
+    if interventions is not None:
+        env["AGENTBISECT_INTERVENTIONS_JSON"] = json.dumps(interventions, ensure_ascii=False)
+    else:
+        env.pop("AGENTBISECT_INTERVENTIONS_JSON", None)
+
+    cmd = [sys.executable, "-X", "utf8", str(isolated_script), *list(script_args)]
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(ws),
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+        rc = proc.returncode
+        stdout = proc.stdout
+        stderr = proc.stderr
+    except subprocess.TimeoutExpired as exc:
+        rc = -1
+        stdout = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+        stderr = f"trace timed out after {timeout}s"
+
+    after_files = snapshot_tree(ws)
+    after_dbs = _snapshot_all_sqlite(ws)
+    sqlite_diff: dict[str, Any] = {}
+    for db_rel in sorted(before_dbs.keys() | after_dbs.keys()):
+        d = diff_sqlite(before_dbs.get(db_rel, {}), after_dbs.get(db_rel, {}))
+        if d["changed"]:
+            sqlite_diff[db_rel] = d
+
+    new_runs = [
+        store.load_run(r["run_id"])["meta"]
+        for r in store.list_runs()
+        if r["run_id"] not in prior_ids
+    ]
+    return {
+        "trial_id": trial_id,
+        "project": project or repo.name,
+        "script": rel_posix,
+        "returncode": rc,
+        "stdout": stdout[-4000:],
+        "stderr": stderr[-4000:],
+        "workspace": str(ws),
+        "store_dir": str(store_dir),
+        "run_ids": [r["run_id"] for r in new_runs],
+        "runs": [
+            {
+                "run_id": r["run_id"],
+                "agent_id": r.get("agent_id"),
+                "status": r.get("status"),
+                "error_count": r.get("error_count", 0),
+                "event_count": r.get("event_count", 0),
+                "interventions_applied": r.get("interventions_applied", []),
+            }
+            for r in new_runs
+        ],
+        "file_diff": diff_trees(before_files, after_files),
+        "sqlite_diff": sqlite_diff,
+    }

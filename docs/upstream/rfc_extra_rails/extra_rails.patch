@@ -1,0 +1,48 @@
+--- a/openjiuwen/harness/factory.py
++++ b/openjiuwen/harness/factory.py
+@@ -86,6 +86,43 @@ def _append_env_online_training_rail(
+     if rail is None:
+         return rails
+     return [*rails, rail]
++
++
++def _append_env_extra_rails(
++    rails: list[AgentRail],
++    trajectory_span_processor: TrajectorySpanProcessor | None = None,
++) -> list[AgentRail]:
++    """Append env-configured external AgentRail factories via OPENJIUWEN_EXTRA_RAILS.
++
++    Accepts a comma-separated list of `pkg.module:factory` specifications resolved
++    with the existing `openjiuwen.harness.manifest.introspect.resolve_factory` helper.
++    Deduplicates by rail class and degrades invalid entries to warnings.
++    """
++    raw = getenv("OPENJIUWEN_EXTRA_RAILS", "").strip()
++    if not raw:
++        return rails
++
++    from openjiuwen.harness.manifest.introspect import resolve_factory
++
++    result = list(rails)
++    seen_types = {type(r) for r in result}
++    for spec in (part.strip() for part in raw.split(",")):
++        if not spec:
++            continue
++        try:
++            factory = resolve_factory(spec)
++            rail = factory()
++        except Exception as exc:
++            logger.warning("Failed to load extra rail '%s': %s", spec, exc)
++            continue
++        if rail is None:
++            continue
++        if not isinstance(rail, AgentRail):
++            logger.warning("Extra rail factory '%s' returned %s (expected AgentRail)", spec, type(rail).__name__)
++            continue
++        if type(rail) in seen_types:
++            continue
++        seen_types.add(type(rail))
++        result.append(rail)
++    return result
+ 
+ 
+ def create_deep_agent(

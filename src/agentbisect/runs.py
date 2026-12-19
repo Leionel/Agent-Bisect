@@ -10,6 +10,8 @@ import json
 import os
 import re
 import shutil
+import sqlite3
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -447,3 +449,119 @@ def diff_runs(store: RunStore, left_id: str, right_id: str) -> dict[str, Any]:
         "right_tool_calls": rt,
         "first_divergence": first_div,
     }
+
+
+_MAX_SQLITE_SNAPSHOT_BYTES = 8 * 1024 * 1024
+
+
+def snapshot_sqlite(db_path: Path | str, *, max_rows_per_table: int = 200) -> dict[str, Any]:
+    """Read-only schema, row-count, hash, and bounded row snapshot for a SQLite file."""
+    path = Path(db_path)
+    _ensure_regular(path)
+    resolved = path.resolve()
+    if not resolved.exists() or not resolved.is_file():
+        raise ValueError(f"SQLite file does not exist: {db_path}")
+    if resolved.stat().st_size > _MAX_SQLITE_SNAPSHOT_BYTES:
+        raise ValueError(f"SQLite file exceeds snapshot limit: {path.name}")
+
+    uri = resolved.as_uri() + "?mode=ro"
+    tables: dict[str, Any] = {}
+    con = sqlite3.connect(uri, uri=True, timeout=2.0)
+    try:
+        rows_meta = con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        ).fetchall()
+        for (tbl_name,) in rows_meta:
+            quoted = '"' + str(tbl_name).replace('"', '""') + '"'
+            col_rows = con.execute(f"PRAGMA table_info({quoted})").fetchall()
+            columns = [str(c[1]) for c in col_rows]
+            count = int(con.execute(f"SELECT COUNT(*) FROM {quoted}").fetchone()[0])
+            hasher = hashlib.sha256()
+            canon_rows: list[str] = []
+            truncated = count > max_rows_per_table
+            cursor = con.execute(f"SELECT * FROM {quoted}")
+            if not truncated:
+                for row in cursor:
+                    rec = json.dumps(safe_json(list(row)), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                    canon_rows.append(rec)
+                canon_rows.sort()
+                for rec in canon_rows:
+                    hasher.update(rec.encode("utf-8"))
+                    hasher.update(b"\n")
+            else:
+                hashed_rows: list[str] = []
+                for row in cursor:
+                    rec = json.dumps(safe_json(list(row)), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                    hashed_rows.append(rec)
+                hashed_rows.sort()
+                for rec in hashed_rows:
+                    hasher.update(rec.encode("utf-8"))
+                    hasher.update(b"\n")
+            tables[str(tbl_name)] = {
+                "columns": columns,
+                "row_count": count,
+                "sha256": hasher.hexdigest(),
+                "rows_truncated": truncated,
+                "rows": canon_rows if not truncated else None,
+            }
+    finally:
+        con.close()
+    return {"path": str(resolved), "tables": tables}
+
+
+def diff_sqlite(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    """Compare two snapshot_sqlite() records by table hash and bounded row multisets."""
+    bt = (before or {}).get("tables") or {}
+    at = (after or {}).get("tables") or {}
+    all_names = sorted(bt.keys() | at.keys())
+    table_diffs: dict[str, Any] = {}
+    any_changed = False
+
+    for name in all_names:
+        b = bt.get(name)
+        a = at.get(name)
+        if b is None:
+            any_changed = True
+            table_diffs[name] = {
+                "status": "added",
+                "changed": True,
+                "row_count_before": 0,
+                "row_count_after": a["row_count"],
+                "added_rows": (a.get("rows") or [])[:50] if not a.get("rows_truncated") else [],
+                "removed_rows": [],
+                "rows_truncated": bool(a.get("rows_truncated")),
+            }
+            continue
+        if a is None:
+            any_changed = True
+            table_diffs[name] = {
+                "status": "removed",
+                "changed": True,
+                "row_count_before": b["row_count"],
+                "row_count_after": 0,
+                "added_rows": [],
+                "removed_rows": (b.get("rows") or [])[:50] if not b.get("rows_truncated") else [],
+                "rows_truncated": bool(b.get("rows_truncated")),
+            }
+            continue
+        changed = (b.get("sha256") != a.get("sha256")) or (b.get("columns") != a.get("columns"))
+        if changed:
+            any_changed = True
+        truncated = bool(b.get("rows_truncated") or a.get("rows_truncated"))
+        added_rows: list[str] = []
+        removed_rows: list[str] = []
+        if changed and not truncated:
+            bc = Counter(b.get("rows") or [])
+            ac = Counter(a.get("rows") or [])
+            added_rows = list((ac - bc).elements())[:50]
+            removed_rows = list((bc - ac).elements())[:50]
+        table_diffs[name] = {
+            "status": "modified" if changed else "unchanged",
+            "changed": changed,
+            "row_count_before": b["row_count"],
+            "row_count_after": a["row_count"],
+            "added_rows": added_rows,
+            "removed_rows": removed_rows,
+            "rows_truncated": truncated,
+        }
+    return {"changed": any_changed, "tables": table_diffs}

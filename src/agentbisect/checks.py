@@ -1,9 +1,117 @@
-"""Persist individual check outcomes and project-scoped Watch histories."""
+"""Persist individual check outcomes, RuleRef metadata, and three-axis Verdict."""
+from __future__ import annotations
+
 import hashlib
 import json
+from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 from .runs import _write_json
+
+RULE_STATUSES = frozenset({"active", "missing", "conflict", "superseded"})
+
+
+@dataclass
+class RuleRef:
+    """Structured provenance for a single business rule or requirement."""
+
+    rule_id: str
+    text: str
+    source: str
+    version: str = ""
+    scope: str = ""
+    verifier: str = ""
+    status: str = "active"
+
+    def __post_init__(self) -> None:
+        if self.status not in RULE_STATUSES:
+            raise ValueError(f"Unsupported RuleRef status: {self.status!r}")
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def classify_rule(
+    rule_ref: RuleRef | None,
+    *,
+    conflicting_sources: list[dict[str, Any]] | None = None,
+) -> str:
+    """Classify a candidate requirement into explicit, missing, or conflict."""
+    if conflicting_sources:
+        return "conflict"
+    if rule_ref is None or rule_ref.status == "missing" or not str(rule_ref.text).strip():
+        return "missing"
+    if rule_ref.status == "conflict":
+        return "conflict"
+    return "explicit"
+
+
+def build_verdict(
+    *,
+    checks: dict[str, str],
+    findings: list[dict[str, Any]],
+    counterfactuals: list[dict[str, Any]],
+    rule_refs: list[dict[str, Any]] | None = None,
+    has_reverse_check: bool = False,
+) -> dict[str, Any]:
+    """Build a three-axis verdict separating delivery, explanation, and release."""
+    values = list(checks.values())
+    reasons: list[str] = []
+
+    if not values:
+        delivery = "inconclusive"
+        reasons.append("no checks recorded")
+    elif any(v in ("fail", "error") for v in values):
+        delivery = "fail"
+        failed = [k for k, v in checks.items() if v in ("fail", "error")]
+        reasons.append(f"failed checks: {', '.join(failed)}")
+    elif any(v == "needs_rule_decision" for v in values):
+        delivery = "needs_rule"
+        pending = [k for k, v in checks.items() if v == "needs_rule_decision"]
+        reasons.append(f"rule decision required: {', '.join(pending)}")
+    elif any(v in ("abstained_missing_fact", "missing_tool_capability") for v in values):
+        delivery = "inconclusive"
+        missing = [k for k, v in checks.items() if v in ("abstained_missing_fact", "missing_tool_capability")]
+        reasons.append(f"missing evidence or capability: {', '.join(missing)}")
+    elif all(v == "pass" for v in values):
+        delivery = "pass"
+        reasons.append("all recorded checks passed")
+    else:
+        delivery = "inconclusive"
+        reasons.append("unrecognized check states present")
+
+    matched_cf = any(bool(cf.get("matches_clean_control")) for cf in counterfactuals)
+    if matched_cf:
+        explanation = "confirmed_minimal" if has_reverse_check else "verified_trigger"
+        reasons.append(
+            "counterfactual matched clean control with reverse check"
+            if has_reverse_check
+            else "counterfactual matched clean control (reverse check not yet recorded)"
+        )
+    elif delivery == "fail":
+        explanation = "observed_unexplained"
+        if findings:
+            reasons.append(f"recorded {len(findings)} finding(s) without verified mitigation")
+    elif delivery == "pass":
+        explanation = "none"
+    else:
+        explanation = "pending_evidence"
+
+    if delivery == "fail":
+        release = "block"
+    elif delivery in ("needs_rule", "inconclusive"):
+        release = "hold"
+    else:
+        release = "allow"
+
+    return {
+        "delivery": delivery,
+        "explanation": explanation,
+        "release": release,
+        "reasons": reasons,
+        "rule_refs": list(rule_refs or []),
+    }
 
 
 def evidence(*, fact=True, rule=True, capability=True, passed=True):

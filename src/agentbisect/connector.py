@@ -3,6 +3,8 @@ import argparse
 import hashlib
 import json
 import os
+import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -16,6 +18,476 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, ConfigDict, Field
 from . import sandbox as sb
+from .artifacts import compare_containers, inspect_container
+from .intake import draft_manifest, scan_repo
+from .repro_export import export_repro_test_package
+from .runs import RunStore, diff_runs, diff_sqlite, diff_trees, snapshot_sqlite, snapshot_tree
+from .trace import _copy_isolated, trace_script
+
+_SNAPSHOT_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_RUN_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_TEST_NAME_RE = re.compile(r"^[a-z0-9_]{1,48}$")
+_CONTAINER_EXTS = frozenset({".pptx", ".xlsx", ".docx", ".zip"})
+_SKIP_DIRS = frozenset({
+    ".git", ".hg", ".svn", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache", "dist", "build",
+})
+_SECRET_NAME_RE = re.compile(
+    r"(^\.env($|\.))|(\.(pem|key|p12|pfx|crt)$)|(^id_rsa)|(^id_ed25519)|secret|credential",
+    re.IGNORECASE,
+)
+_SQLITE_SUFFIXES = frozenset({".db", ".sqlite", ".sqlite3"})
+
+
+def _is_link(path: Path) -> bool:
+    if path.is_symlink():
+        return True
+    if hasattr(path, "is_junction"):
+        try:
+            return bool(path.is_junction())
+        except OSError:
+            return False
+    return False
+
+
+def _is_secret_name(name: str) -> bool:
+    if name.lower() in {".env.example", ".env.sample", ".env.template"}:
+        return False
+    return bool(_SECRET_NAME_RE.search(name))
+
+
+def _resolve_allowed(target_str: str, allowed_roots: list[Path], *, expect_dir: bool = True) -> Path:
+    if not allowed_roots:
+        raise ValueError("No --allow-root configured; refusing filesystem access")
+    raw = Path(target_str)
+    if ".." in raw.parts:
+        raise ValueError("Parent traversal ('..') is not permitted")
+    if _is_link(raw):
+        raise ValueError("Symlinks and junctions are not permitted")
+    if _is_secret_name(raw.name):
+        raise ValueError("Secret credential files are excluded")
+    resolved = raw.resolve()
+    if not any(resolved.is_relative_to(root) for root in allowed_roots):
+        raise ValueError("Path is outside allowed roots")
+    if expect_dir:
+        if not resolved.exists() or not resolved.is_dir():
+            raise ValueError(f"Directory does not exist: {target_str}")
+    else:
+        if not resolved.exists() or not resolved.is_file():
+            raise ValueError(f"File does not exist: {target_str}")
+    return resolved
+
+
+def _validate_rel_override(rel: str) -> str:
+    p = Path(rel)
+    if not rel or p.is_absolute() or ".." in p.parts:
+        raise ValueError(f"Invalid relative path: {rel}")
+    if any(_is_secret_name(part) for part in p.parts):
+        raise ValueError(f"Secret filename not permitted: {rel}")
+    return p.as_posix()
+
+
+def _validate_repo_script(repo: Path, script_rel: str) -> tuple[str, Path]:
+    rel_norm = _validate_rel_override(script_rel)
+    cand = repo / rel_norm
+    if _is_link(cand):
+        raise ValueError(f"Symlink script not permitted: {script_rel}")
+    resolved = cand.resolve()
+    if not resolved.is_relative_to(repo) or not resolved.is_file() or resolved.suffix.lower() != ".py":
+        raise ValueError(f"Script must be a .py file inside repository: {script_rel}")
+    return resolved.relative_to(repo).as_posix(), resolved
+
+
+def _apply_file_overrides(ws: Path, overrides: dict[str, str] | None) -> list[str]:
+    applied: list[str] = []
+    if not overrides:
+        return applied
+    for rel, content in overrides.items():
+        if not isinstance(content, str):
+            raise ValueError(f"Override content for {rel} must be a string")
+        norm = _validate_rel_override(rel)
+        dest = ws / norm
+        if _is_link(dest):
+            raise ValueError(f"Refusing to overwrite symlink: {rel}")
+        resolved = dest.resolve()
+        if not resolved.is_relative_to(ws.resolve()):
+            raise ValueError(f"Override path escapes workspace: {rel}")
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+        resolved.write_text(content, encoding="utf-8")
+        applied.append(norm)
+    return sorted(applied)
+
+
+def _render_standalone_pytest(
+    *,
+    name: str,
+    script_rel: str,
+    script_args: list[str],
+    file_overrides: dict[str, str],
+    assertions: list[dict],
+) -> str:
+    return f'''"""Standalone reproduction test exported by AgentBisect (zero AgentBisect imports)."""
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+FIXTURE_DIR = Path(__file__).resolve().parent / "fixture"
+SCRIPT_REL = {script_rel!r}
+SCRIPT_ARGS = {script_args!r}
+FILE_OVERRIDES = {file_overrides!r}
+ASSERTIONS = {assertions!r}
+
+
+def _copy_fixture(dst: Path) -> None:
+    shutil.copytree(FIXTURE_DIR, dst, dirs_exist_ok=True)
+
+
+def _run_case(ws: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(ws / SCRIPT_REL), *SCRIPT_ARGS],
+        cwd=str(ws),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+    )
+
+
+def test_{name}(tmp_path: Path) -> None:
+    ws = tmp_path / "case"
+    _copy_fixture(ws)
+    before_bytes = {{}}
+    for item in ASSERTIONS:
+        if item.get("kind") == "file_changed":
+            target = ws / str(item["path"])
+            before_bytes[str(item["path"])] = target.read_bytes() if target.is_file() else None
+    for rel, content in FILE_OVERRIDES.items():
+        dest = ws / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
+    proc = _run_case(ws)
+    stdout = (proc.stdout or "") + "\\n" + (proc.stderr or "")
+    for item in ASSERTIONS:
+        kind = item.get("kind")
+        if kind == "returncode":
+            assert proc.returncode == int(item["equals"]), f"returncode {{proc.returncode}} != {{item['equals']}}: {{stdout}}"
+        elif kind == "stdout_contains":
+            assert str(item["text"]) in stdout, f"missing stdout text {{item['text']!r}}: {{stdout}}"
+        elif kind == "stdout_not_contains":
+            assert str(item["text"]) not in stdout, f"unexpected stdout text {{item['text']!r}}: {{stdout}}"
+        elif kind == "file_exists":
+            p = ws / str(item["path"])
+            want = bool(item.get("equals", True))
+            assert p.is_file() is want, f"file_exists({{p.name}}) expected {{want}}"
+        elif kind == "file_contains":
+            p = ws / str(item["path"])
+            text = p.read_text(encoding="utf-8", errors="replace")
+            assert str(item["text"]) in text, f"missing {{item['text']!r}} in {{item['path']}}"
+        elif kind == "file_not_contains":
+            p = ws / str(item["path"])
+            text = p.read_text(encoding="utf-8", errors="replace")
+            assert str(item["text"]) not in text, f"unexpected {{item['text']!r}} in {{item['path']}}"
+        elif kind == "file_changed":
+            rel = str(item["path"])
+            p = ws / rel
+            after = p.read_bytes() if p.is_file() else None
+            want = bool(item.get("equals", True))
+            assert (after != before_bytes.get(rel)) is want, f"file_changed({{rel}}) expected {{want}}"
+        else:
+            raise AssertionError(f"Unsupported assertion kind: {{kind}}")
+'''
+
+
+def _discover_sqlite_files(ws: Path, explicit: list[str] | None = None) -> list[tuple[str, Path]]:
+    found: list[tuple[str, Path]] = []
+    if explicit is not None:
+        for rel in explicit:
+            p_raw = Path(rel)
+            if p_raw.is_absolute() or ".." in p_raw.parts:
+                raise ValueError(f"Invalid sqlite relative path: {rel}")
+            cand = ws / rel
+            if _is_link(cand):
+                raise ValueError(f"Refusing symlink sqlite file: {rel}")
+            resolved = cand.resolve()
+            if not resolved.is_relative_to(ws) or not resolved.is_file():
+                raise ValueError(f"SQLite file not found inside workspace: {rel}")
+            found.append((resolved.relative_to(ws).as_posix(), resolved))
+        return found
+    for dirpath, dirnames, filenames in os.walk(ws):
+        cur = Path(dirpath)
+        dirnames[:] = [d for d in sorted(dirnames) if d not in _SKIP_DIRS and not _is_link(cur / d)]
+        for fname in sorted(filenames):
+            fp = cur / fname
+            if _is_link(fp) or fp.suffix.lower() not in _SQLITE_SUFFIXES:
+                continue
+            found.append((fp.relative_to(ws).as_posix(), fp))
+    return found
+
+
+def server(output, *, allow_roots=None, universal=False, include_demo_tools=False):
+    root = output.resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    snap_dir = root / "snapshots"
+    allowed = [Path(p).resolve() for p in (allow_roots or [])]
+    use_universal = bool(universal or allowed)
+    register_demo = bool(include_demo_tools or not use_universal)
+    app = FastMCP("agentbisect", log_level="ERROR")
+
+    if use_universal:
+        @app.tool()
+        def scan_agent_repo(repo_path: str) -> str:
+            """Statically inspect a local Python/openJiuwen repository inside --allow-root without executing code."""
+            target = _resolve_allowed(repo_path, allowed, expect_dir=True)
+            profile = scan_repo(target)
+            return json.dumps({"profile": profile, "draft_yaml": draft_manifest(profile)}, ensure_ascii=False)
+
+        @app.tool()
+        def snapshot_workspace(path: str, label: str = "", sqlite_files: list[str] | None = None) -> str:
+            """Capture SHA-256 file hashes and read-only SQLite table snapshots inside --allow-root."""
+            target = _resolve_allowed(path, allowed, expect_dir=True)
+            files = snapshot_tree(target)
+            sqlite_snaps: dict[str, dict] = {}
+            for rel, db_path in _discover_sqlite_files(target, sqlite_files):
+                try:
+                    sqlite_snaps[rel] = snapshot_sqlite(db_path)
+                except (OSError, ValueError, sqlite3.Error):
+                    continue
+            snap_id = uuid4().hex
+            snap_dir.mkdir(parents=True, exist_ok=True)
+            record = {
+                "snapshot_id": snap_id,
+                "label": label[:120],
+                "path": str(target),
+                "files": files,
+                "sqlite": sqlite_snaps,
+            }
+            (snap_dir / f"{snap_id}.json").write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+            return json.dumps({
+                "snapshot_id": snap_id,
+                "label": record["label"],
+                "path": record["path"],
+                "file_count": len(files),
+                "sqlite_tables": {rel: sorted((d.get("tables") or {}).keys()) for rel, d in sqlite_snaps.items()},
+            }, ensure_ascii=False)
+
+        @app.tool()
+        def diff_snapshots(before_id: str, after_id: str) -> str:
+            """Compare two previously captured workspace snapshots (files and SQLite rows)."""
+            for sid in (before_id, after_id):
+                if not _SNAPSHOT_ID_RE.fullmatch(sid):
+                    raise ValueError(f"Invalid snapshot_id: {sid}")
+            bp = snap_dir / f"{before_id}.json"
+            ap = snap_dir / f"{after_id}.json"
+            if not bp.is_file() or not ap.is_file():
+                raise ValueError("Snapshot not found")
+            before = json.loads(bp.read_text(encoding="utf-8"))
+            after = json.loads(ap.read_text(encoding="utf-8"))
+            bsq = before.get("sqlite") or {}
+            asq = after.get("sqlite") or {}
+            sqlite_diff = {}
+            for rel in sorted(bsq.keys() | asq.keys()):
+                sqlite_diff[rel] = diff_sqlite(bsq.get(rel, {}), asq.get(rel, {}))
+            return json.dumps({
+                "before_id": before_id,
+                "after_id": after_id,
+                "files": diff_trees(before.get("files") or {}, after.get("files") or {}),
+                "sqlite": sqlite_diff,
+            }, ensure_ascii=False)
+
+        @app.tool()
+        def compare_runs(left_run_id: str, right_run_id: str, store_dir: str = "") -> str:
+            """Compare two recorded runs using the same RunStore diff_runs logic as the workbench."""
+            for rid in (left_run_id, right_run_id):
+                if not _RUN_ID_RE.fullmatch(rid):
+                    raise ValueError(f"Invalid run_id: {rid}")
+            if store_dir:
+                target_store = _resolve_allowed(store_dir, allowed, expect_dir=True)
+            else:
+                target_store = root / "runs_store"
+            return json.dumps(diff_runs(RunStore(target_store), left_run_id, right_run_id), ensure_ascii=False)
+
+        @app.tool()
+        def inspect_container_artifact(
+            file_path: str,
+            other_path: str = "",
+            forbidden_patterns: list[str] | None = None,
+        ) -> str:
+            """Inspect a nested .pptx/.xlsx/.docx/.zip artifact inside --allow-root, optionally diffing two versions."""
+            target = _resolve_allowed(file_path, allowed, expect_dir=False)
+            if target.suffix.lower() not in _CONTAINER_EXTS:
+                raise ValueError(f"Unsupported container type: {target.suffix}")
+            result = inspect_container(target, forbidden_patterns=forbidden_patterns)
+            if other_path:
+                other = _resolve_allowed(other_path, allowed, expect_dir=False)
+                if other.suffix.lower() not in _CONTAINER_EXTS:
+                    raise ValueError(f"Unsupported container type: {other.suffix}")
+                result["comparison"] = compare_containers(target, other)
+            return json.dumps(result, ensure_ascii=False)
+
+        @app.tool()
+        def run_isolated_trial(
+            repo_path: str,
+            script_rel: str,
+            confirm: bool = False,
+            script_args: list[str] | None = None,
+            file_overrides: dict[str, str] | None = None,
+            tool_arg_overrides: dict[str, dict] | None = None,
+            block_tools: dict[str, str] | None = None,
+            attach_rail: bool = False,
+            offline: bool = True,
+            timeout_s: int = 120,
+        ) -> str:
+            """Run a repository script inside an isolated temp copy with optional AgentBisectRail. Defaults to confirm=false (plan only)."""
+            target = _resolve_allowed(repo_path, allowed, expect_dir=True)
+            rel_script, _ = _validate_repo_script(target, script_rel)
+            if timeout_s < 1 or timeout_s > 600:
+                raise ValueError("timeout_s must be between 1 and 600")
+            norm_overrides = {_validate_rel_override(k): v for k, v in (file_overrides or {}).items()}
+            args_list = [str(a) for a in (script_args or [])]
+            interventions: dict = {}
+            if tool_arg_overrides:
+                interventions["tool_arg_overrides"] = tool_arg_overrides
+            if block_tools:
+                interventions["block_tools"] = block_tools
+            effective_attach = bool(attach_rail or interventions)
+            plan = {
+                "repo_path": str(target),
+                "script_rel": rel_script,
+                "script_args": args_list,
+                "file_overrides": sorted(norm_overrides.keys()),
+                "interventions": interventions,
+                "attach_rail": effective_attach,
+                "offline": bool(offline),
+                "timeout_s": int(timeout_s),
+                "writes_original_repo": False,
+            }
+            if not confirm:
+                return json.dumps({
+                    "status": "plan_only",
+                    "confirmed": False,
+                    "plan": plan,
+                    "message": "默认仅返回执行计划；确认隔离执行请设置 confirm=true",
+                }, ensure_ascii=False)
+
+            staged_root = root / "mcp_trials"
+            staged_root.mkdir(parents=True, exist_ok=True)
+            staged_repo = staged_root / f"stage_{uuid4().hex[:12]}"
+            _copy_isolated(target, staged_repo)
+            try:
+                applied = _apply_file_overrides(staged_repo, norm_overrides)
+                res = trace_script(
+                    staged_repo,
+                    rel_script,
+                    output_dir=root,
+                    script_args=args_list,
+                    interventions=interventions or None,
+                    attach_rail=effective_attach,
+                    timeout=int(timeout_s),
+                    offline=bool(offline),
+                )
+            finally:
+                shutil.rmtree(staged_repo, ignore_errors=True)
+            return json.dumps({
+                "status": "executed",
+                "confirmed": True,
+                "store_dir": res.get("store_dir"),
+                "run_id": (res.get("run_ids") or [None])[0],
+                "run_ids": res.get("run_ids") or [],
+                "returncode": res.get("returncode"),
+                "stdout": res.get("stdout", "")[:4000],
+                "stderr": res.get("stderr", "")[:4000],
+                "file_overrides_applied": applied,
+                "interventions_applied": [
+                    r.get("interventions_applied", []) for r in (res.get("runs") or [])
+                ],
+                "file_diff": res.get("file_diff"),
+                "sqlite_diff": res.get("sqlite_diff"),
+                "writes_original_repo": False,
+            }, ensure_ascii=False)
+
+        @app.tool()
+        def export_repro_test(
+            name: str,
+            repo_path: str,
+            script_rel: str,
+            assertions: list[dict],
+            file_overrides: dict[str, str] | None = None,
+            script_args: list[str] | None = None,
+            output_dir: str = "",
+            run_self_check: bool = True,
+        ) -> str:
+            """Export a standalone zero-AgentBisect-import pytest reproduction package and optionally self-check it in an empty cwd."""
+            target = _resolve_allowed(repo_path, allowed, expect_dir=True)
+            if output_dir:
+                out_raw = Path(output_dir)
+                if ".." in out_raw.parts or _is_link(out_raw):
+                    raise ValueError("Invalid output_dir")
+                out_dir = out_raw.resolve()
+                if not any(out_dir.is_relative_to(r) for r in allowed):
+                    raise ValueError("output_dir is outside allowed roots")
+                out_dir.mkdir(parents=True, exist_ok=True)
+            else:
+                out_dir = root / "exported_tests" / name
+                if out_dir.exists():
+                    shutil.rmtree(out_dir)
+                out_dir.mkdir(parents=True, exist_ok=True)
+
+            exported = export_repro_test_package(
+                name=name,
+                repo_path=target,
+                script_rel=script_rel,
+                assertions=assertions,
+                output_dir=out_dir,
+                file_overrides=file_overrides,
+                script_args=script_args,
+                run_self_check=run_self_check,
+            )
+            return json.dumps({
+                "name": exported["name"],
+                "test_file": exported["test_file"],
+                "fixture_dir": exported["fixture_dir"],
+                "zero_agentbisect_import": exported["zero_agentbisect_import"],
+                "self_check": exported["self_check"],
+            }, ensure_ascii=False)
+
+    if register_demo:
+        @app.tool()
+        def inspect_receipts(rows: list[Receipt] = Field(min_length=1, max_length=64)) -> str:
+            """Classify sanitized authorization observations. Null committed means unknown. Never writes."""
+            return json.dumps(assess(rows))
+
+        @app.tool()
+        def replay_ticket(case: Literal["before","after","second","revoke","late_revoke","allowed",
+                                        "repeat","unavailable","offline_before","race"]) -> str:
+            """Reproduce a synthetic handoff locally and read actual SQLite effects for four policies."""
+            return json.dumps(dict(source="synthetic", trials=[
+                probe(case,p) for p in ("retry","skip","by_text","verified")]))
+
+        @app.tool()
+        def export_regression() -> str:
+            """Run all three local synthetic suites, test the exported draft and save a fresh ZIP. No external writes."""
+            return json.dumps(reproduce(root))
+
+    return app
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", type=Path, default=Path.home() / ".agentbisect" / "runs")
+    parser.add_argument("--allow-root", action="append", default=[], help="Allowlist directory for universal MCP tools (repeatable)")
+    parser.add_argument("--universal", action="store_true", help="Enable universal repository/snapshot MCP tools")
+    parser.add_argument("--include-demo-tools", action="store_true", help="Also register legacy synthetic demo tools")
+    args = parser.parse_args()
+    server(
+        args.output,
+        allow_roots=args.allow_root,
+        universal=args.universal,
+        include_demo_tools=args.include_demo_tools,
+    ).run(transport="stdio")
 
 
 class Receipt(BaseModel):
@@ -89,37 +561,6 @@ def reproduce(root):
                 sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
                 approval=contract["approval"], regression="passed",
                 decisions={n:p["decisions"] for n,p in contract["projects"].items()})
-
-
-def server(output):
-    root = output.resolve()
-    root.mkdir(parents=True, exist_ok=True)
-    app = FastMCP("agentbisect", log_level="ERROR")
-
-    @app.tool()
-    def inspect_receipts(rows: list[Receipt] = Field(min_length=1, max_length=64)) -> str:
-        """Classify sanitized authorization observations. Null committed means unknown. Never writes."""
-        return json.dumps(assess(rows))
-
-    @app.tool()
-    def replay_ticket(case: Literal["before","after","second","revoke","late_revoke","allowed",
-                                    "repeat","unavailable","offline_before","race"]) -> str:
-        """Reproduce a synthetic handoff locally and read actual SQLite effects for four policies."""
-        return json.dumps(dict(source="synthetic", trials=[
-            probe(case,p) for p in ("retry","skip","by_text","verified")]))
-
-    @app.tool()
-    def export_regression() -> str:
-        """Run all three local synthetic suites, test the exported draft and save a fresh ZIP. No external writes."""
-        return json.dumps(reproduce(root))
-
-    return app
-
-
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--output",type=Path,default=Path.home()/".agentbisect"/"runs")
-    server(parser.parse_args().output).run(transport="stdio")
 
 
 if __name__ == "__main__":

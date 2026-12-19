@@ -12,6 +12,7 @@ const strokes={
   check:'M4 12l5 5L20 6',close:'M5 5l14 14M19 5 5 19',minus:'M5 12h14',plus:'M5 12h14M12 5v14',
   compare:'M3 4h18v16H3zM12 4v16',swap:'M3 7h17l-4-4m5 14H4l4 4',
   log:'M2 12h5l3-8 4 16 3-8h5',arrow:'M3 12h18l-6-6m6 6-6 6',
+  refresh:'M21 12a9 9 0 1 1-2.64-6.36L21 8M21 3v5h-5',
   settings:'M3 7h4m5 0h9M3 17h10m5 0h3M12 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
   shield:'M12 2q4 3 8 3v7q0 6-8 10-8-4-8-10V5q4 0 8-3m-4 9 3 3 5-5',
   mail:'M2 5h20v14H2zM2 5l10 8L22 5',clip:'M8 5H4v16h16V5h-4M9 3h6v4H9zM8 12h8m-8 4h6',
