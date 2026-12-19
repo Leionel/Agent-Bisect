@@ -73,7 +73,7 @@
 .ag-trace summary{font-weight:600;cursor:pointer}
 .ag-trace li{padding-left:0}
 .ag-trace li div{font-size:13px;color:#506481;margin:3px 0 0 24px}
-.ag-trace li a{color:#1a408e;font-weight:550;font-size:14px;padding:0;text-align:left}
+.ag-trace li a{color:#1a408e;font-weight:500;font-size:14px;padding:0;text-align:left}
 .ag-trace a svg{color:#008461}
 .ag-reply{display:flex;align-items:start;gap:9px;margin:13px 0}
 .ag-reply .ag-mark{width:25px;height:25px;border-radius:8px}

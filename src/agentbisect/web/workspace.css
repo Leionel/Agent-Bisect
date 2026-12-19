@@ -16,14 +16,14 @@
 #app .wb-picker select::picker-icon{display:none}
 .wb-picker svg:last-child{position:absolute;right:0;pointer-events:none;color:var(--muted)}
 .wb-spaces,.wb-tabs{display:flex;align-self:stretch;gap:clamp(12px,2.5vw,44px);justify-content:center}
-.wb-spaces a,.wb-tabs a{border-radius:0;color:#536381;border-bottom:3px solid transparent;padding:2px 9px 0;font-size:16px;font-weight:550}
-.wb-spaces .selected,.wb-tabs .active{color:var(--accent);border-color:var(--accent)}
+.wb-spaces a,.wb-tabs a{border-radius:0;color:#536381;border-bottom:3px solid transparent;padding:2px 9px 0;font-size:15px;font-weight:500}
+.wb-spaces .selected,.wb-tabs .active{color:var(--accent);border-color:var(--accent);font-weight:600}
 .wb-local{justify-self:end;color:var(--muted);font-size:13px}
 .wb-local i{width:7px;height:7px;border-radius:50%;background:#1ab892;box-shadow:0 0 0 4px #e9f9f5}
 #wb-shade{display:none}
-#wb-main{flex:1;scrollbar-width:thin;scrollbar-color:#bdc9df transparent;overflow:auto;outline:none;overflow-wrap:anywhere;font-size:15px}
-#wb-main h1{font-size:clamp(23px,2vw,32px);letter-spacing:-.025em}
-#wb-main h2{font-size:19px;font-weight:650}
+#wb-main{flex:1;scrollbar-width:thin;scrollbar-color:#bdc9df transparent;overflow:auto;outline:none;overflow-wrap:anywhere;font-size:14.5px}
+#wb-main h1{font-size:clamp(22px,1.85vw,28px);letter-spacing:0;font-weight:600}
+#wb-main h2{font-size:18px;font-weight:600;letter-spacing:0}
 #wb-main h3{font-size:16px}
 #wb-main small{display:block;color:var(--muted);font-size:12px}
 #wb-main p{line-height:1.78;font-size:14px}
@@ -34,13 +34,13 @@
 .wb-line>a:not(.primary,.border),.wb-page a:not([class]),.wb-run{color:var(--accent);font-size:14px}
 .wb-page>.wb-line:not(:first-child),.wb-page h2:not(:first-child){margin-top:30px}
 .wb-page>.wb-flex,.wb-rule>.wb-flex,.wb-page>details,.wb-page .wb-rule,.wb-page .wb-scroll{margin:20px 0}
-.wb-mark{display:inline-flex;font-size:13px;gap:5px;flex-shrink:0;white-space:nowrap;border-radius:6px;background:#edf2fa;color:#516581;font-weight:550;padding:4px 9px}
+.wb-mark{display:inline-flex;font-size:13px;gap:5px;flex-shrink:0;white-space:nowrap;border-radius:6px;background:#edf2fa;color:#516581;font-weight:500;padding:4px 9px}
 .wb-mark svg{stroke-width:2.25}
 .wb-mark.ok{color:#08795e;background:#e3f7f0}
 .wb-mark.err{color:#bf3c46;background:#ffeded}
 .wb-cover{margin-top:24px;background:linear-gradient(103deg,#f0f5ff 0%,#f7faff 48%,#e7f0ff);border:1px solid #ceddfa;border-radius:16px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(260px,1fr);align-items:center;padding:24px 3.2%;box-shadow:0 2px 5px #305ef509}
 .wb-kicker{font-weight:600;color:#2452db;font-size:14px}
-#wb-main .wb-cover h2{font-size:clamp(21px,1.72vw,28px);margin:13px 0 4px;letter-spacing:-.025em}
+#wb-main .wb-cover h2{font-size:clamp(20px,1.65vw,26px);margin:13px 0 4px;letter-spacing:0}
 .wb-cover p{margin-top:0}
 .wb-cover .wb-flex{margin-top:23px}
 .wb-cover .border{background:#fff;border-color:#cfdaf0}
@@ -57,7 +57,7 @@
 .wb-rule.focus{border-color:#7ca3fc}
 .wb-setup{max-width:800px}
 .wb-setup h1{margin-top:18px}
-.wb-setup label,.wb-fork label{display:block;margin:20px 0 6px;font-weight:550}
+.wb-setup label,.wb-fork label{display:block;margin:20px 0 6px;font-weight:500}
 .wb-setup input,.wb-setup select,.wb-fork textarea{display:block;margin-top:12px;width:100%;font:15px var(--mono);border:1px solid #cad5e8;background:white;padding:12px;border-radius:8px}
 .wb-fork textarea{resize:vertical;font-size:13px;margin:8px 0 14px}
 .wb-fork textarea:disabled{background:var(--side)}
@@ -100,7 +100,7 @@
 .wb-evidence select{padding:3px 8px;border:0;background:transparent}
 .wb-diff{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--edge);border-radius:10px;overflow:hidden;font-size:13px}
 .wb-diff>div+div{border-left:1px solid var(--edge)}
-.wb-diff h4{margin:0;background:var(--side);padding:9px 14px;color:#465873;font-weight:550}
+.wb-diff h4{margin:0;background:var(--side);padding:9px 14px;color:#465873;font-weight:500}
 .wb-diff pre{margin:0;padding:10px 0;border:none;background:white;font:12px/1.8 var(--mono)}
 .wb-diff span{display:block;padding-right:6px;padding-left:33px;min-height:1.8em}
 .wb-diff i{font-style:normal;display:inline-block;width:25px;margin-left:-25px;color:#8595ad;user-select:none}
@@ -122,7 +122,7 @@
 .wb-scroll{overflow:auto}
 .wb-matrix{width:100%;min-width:590px;border-collapse:collapse;text-align:left;font-size:14px}
 .wb-matrix th,.wb-matrix td{padding:14px 12px;border-bottom:1px solid var(--edge)}
-.wb-matrix th{font-weight:550}
+.wb-matrix th{font-weight:500}
 .wb-matrix thead th{background:#f4f7fd;color:#566a8a}
 .wb-matrix a{padding:4px 0;color:#2451be;font-size:14px}
 .wb-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:38px;margin-top:28px}
@@ -187,7 +187,7 @@
 #wb-main .wb-table a:hover strong{color:#2556df}
 .wb-side nav .wb-entry{font-size:13px}
 .wb-side nav .wb-entry small{font-weight:400}
-.wb-flow .wb-node strong,#wb-art text{font-family:"Segoe UI",BisectSans,sans-serif;font-variant-numeric:tabular-nums}
+.wb-flow .wb-node strong,#wb-art text{font-family:var(--font);font-variant-numeric:tabular-nums}
 .wb-lab .wb-flow{flex:1 0 auto;max-height:430px}
 .wb-flex .wb-picker{max-width:100%}
 @media(max-width:620px){

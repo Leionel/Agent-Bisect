@@ -373,24 +373,62 @@ async function action(key){
     case 'record':return dialog('本次运行',`<h3>${config.title} · ${scenario[0]}</h3><p>${d.created.slice(0,19).replace('T',' ')}</p>${rules()}${link('experiment.json','下载原始记录','border')}<details><summary>技术详情 · 检查点与会话</summary>${codes({id:d.id,checkpoint:d.checkpoint,parent:d.parent,branches:Object.fromEntries(Object.entries(d.trials).map(([p,t])=>[p,t.session]))})}</details>`)
     case 'experiments':{
       const available=await request('experiments')
-      const names={selfcheck:'检查点自检',investigate:'归档排查',compete:'候选评审'}
-      dialog('实验工具',Object.entries(names).map(([key,label])=>
-        `<h3>${label} · ${key}</h3>${available[key]?btn('experiment:'+key,label,'运行','border'):
-        '<p>启动 web 时添加 '+(key==='investigate'?'--run 归档目录':'--case 案例文件 --worktree 甲 --worktree 乙')+'</p>'}`).join('')+
-        '<div id="experiment-result"></div>')
+      const specs=[
+        {key:'selfcheck',label:'检查点自检',desc:'验证离线检查点恢复与确定性分支基线，无需模型调用。',hint:'agentbisect selfcheck'},
+        {key:'investigate',label:'归档排查',desc:'对历史运行归档做离线反事实复查与根因核验。',hint:'agentbisect web --run <归档目录>'},
+        {key:'compete',label:'候选评审',desc:'对多份候选补丁工作树执行四关对抗门禁评审。',hint:'agentbisect web --case <案例文件> --worktree 甲 --worktree 乙'},
+      ]
+      const cards=specs.map(s=>`<div class="exp-card">
+        <div class="exp-head"><strong>${s.label}</strong><code>${s.key}</code><span class="exp-badge ${available[s.key]?'ok':''}">${available[s.key]?'可直接运行':'需启动参数'}</span></div>
+        <p>${s.desc}</p>
+        ${available[s.key]
+          ? btn('experiment:'+s.key,s.label,'运行','primary')
+          : `<div class="exp-cmd"><code>${esc(s.hint)}</code><button type="button" class="border" data-do="copycmd:${esc(s.hint)}">复制</button></div>`}
+      </div>`).join('')
+      const extra=`<div class="exp-card">
+        <div class="exp-head"><strong>行为记忆账本</strong><code>memory</code><span class="exp-badge ok">实时只读</span></div>
+        <p>查看当前工作台已沉淀的活跃规矩与被替代历史边。</p>
+        ${btn('memlist','查看规则本','查看规则本','border')}
+      </div>
+      <details class="exp-cli">
+        <summary>常用零冷启动 CLI 命令</summary>
+        ${[
+          ['环境自检','agentbisect doctor'],
+          ['30 秒离线演示','agentbisect quickstart --output runs/qs-demo'],
+          ['Fail-Closed 门禁','agentbisect ci-gate . --sarif runs/gate.sarif --pr-md runs/gate_pr.md'],
+        ].map(([t,cmd])=>`<div class="exp-cmd"><span>${t}</span><code>${esc(cmd)}</code><button type="button" class="border" data-do="copycmd:${esc(cmd)}">复制</button></div>`).join('')}
+      </details>`
+      dialog('实验工具',cards+extra+'<div id="experiment-result"></div>')
       return
     }
     case 'experiment':{
       const result=panel.querySelector('#experiment-result')
       const buttons=panel.querySelectorAll('[data-do^="experiment:"]')
       buttons.forEach(el=>el.disabled=true)
-      result.textContent='离线复跑中…'
+      result.innerHTML='<p class="inv-note">离线复跑中…</p>'
       try{
         const data=await request('experiments/'+a,{method:'POST',headers:{'X-AgentBisect':'workbench'}})
-        result.innerHTML=codes(data.result)+`<a href="${esc(data.report)}" download>下载原始报告</a>`
-      }catch(err){result.textContent=err.message}
+        result.innerHTML=codes(data.result)+`<a class="border" href="${esc(data.report)}" download>下载原始报告</a>`
+      }catch(err){result.innerHTML=`<p class="inv-err">${esc(err.message)}</p>`}
       finally{buttons.forEach(el=>el.disabled=false)}
       return
+    }
+    case 'memlist':{
+      const result=panel.querySelector('#experiment-result')
+      result.innerHTML='<p class="inv-note">正在读取行为记忆…</p>'
+      try{
+        const data=await request('memory?include_superseded=1')
+        const rows=data.rules||[]
+        result.innerHTML=rows.length
+          ? `<ul class="inv-hyp-list">${rows.map(r=>`<li><div class="inv-hyp-top"><span class="exp-badge ${r.status==='active'?'ok':''}">${r.status==='active'?'生效中':'已被替代'}</span><code>${esc(r.rule_id)}</code></div><p>${esc(r.summary)}</p></li>`).join('')}</ul>`
+          : '<p class="inv-empty">当前规则本为空，可在「安心模式」或追踪页新增规矩。</p>'
+      }catch(err){result.innerHTML=`<p class="inv-err">${esc(err.message)}</p>`}
+      return
+    }
+    case 'copycmd':{
+      const cmd=key.slice('copycmd:'.length)
+      await navigator.clipboard.writeText(cmd)
+      return say('已复制命令')
     }
     case 'condition':return conditions()
     case 'policy':if(context.prefix)return say('只读归档，请在项目中新建实验');return conditions(a)

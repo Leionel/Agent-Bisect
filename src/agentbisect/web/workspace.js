@@ -132,10 +132,33 @@ function section(c){
   const view=q.view, verifying=t==='verify'
   const home={p,t:'project'}
   const close=link(home,'项目概览','back')
-  if(view==='about')return `<h1>项目与数据源</h1><h2>${esc(project.title)}</h2><p>${esc(project.description||project.sample||p)}</p>
-    <p>浏览只读取已有记录。本地实验在独立工作区执行，归档只读。保存用例会在本地记录对应的来源和编号。</p>
-    ${c.index.sources.map(src=>`<div class="wb-rule"><b>${esc(src.label)}</b>　${src.records.filter(x=>projectKey(x)===p).length} 条相关记录 · ${src.prefix?'只读':'可写'}<small>${src.id} ${src.skipped?' · 跳过 '+src.skipped+' 条损坏记录':''}</small></div>`).join('')}
-    ${sourceLink(c)}<h2>接入本地记录</h2><p>启动时用 --evidence 指定可信工作台或 RunStore 目录。用 --manifests-root 指定项目清单目录。</p><pre>agentbisect web --output ./work --evidence ./prior</pre>${close}`
+  if(view==='about'){
+    const caps=(project.capabilities||[]).map(k=>`<span class="inv-tag">${esc(actionName(k))}</span>`).join('')
+    const watchesCount=(project.watches||[]).length
+    const cliRows=[
+      ['接入本地归档与清单','agentbisect web --output ./work --evidence ./prior --manifests-root ./manifests'],
+      ['环境自检（零密钥输出）','agentbisect doctor'],
+      ['30 秒离线演示与证据包','agentbisect quickstart --output runs/qs-demo'],
+      ['Fail-Closed CI 发布门禁','agentbisect ci-gate . --sarif runs/gate.sarif --pr-md runs/gate_pr.md'],
+    ]
+    return `<div class="wb-line"><h1>项目与数据源</h1><div class="wb-flex">${sourceLink(c)}${close}</div></div>
+    <section class="about-card">
+      <div class="about-head"><div><h2>${esc(project.title)}</h2><p>${esc(project.description||project.sample||p)}</p></div><div class="about-stats"><span><b>${list.length}</b>条记录</span><span><b>${watchesCount}</b>项关注要求</span><span><b>${c.index.sources.length}</b>个数据源</span></div></div>
+      ${caps?`<div class="wb-flex">${caps}</div>`:''}
+      <p class="about-note">安全边界：浏览只读取本地记录；所有反事实实验都在隔离副本中执行，归档目录只读，不会主动外传本地文件或密钥。</p>
+    </section>
+    <div class="about-live-grid">
+      <div class="about-mini" id="about-tracking-stat"><strong>文件与仓库追踪</strong><p>正在读取追踪来源…</p>${sourceLink(c)}</div>
+      <div class="about-mini" id="about-memory-stat"><strong>行为记忆规则本</strong><p>正在读取已沉淀规矩…</p><button type="button" class="border" data-about-safe>打开安心模式规则本</button></div>
+      <div class="about-mini"><strong>openJiuwen 生态插件</strong><p>已内置 <code>agentbisect-flight-recorder</code> 与 <code>FlightEvolutionGateRail (priority=88)</code>，支持离线回归卡点与 <code>EVOLUTION_GATE=0</code> 熔断开关。</p></div>
+    </div>
+    <section class="about-section"><h2>当前接入的数据源</h2>
+      ${c.index.sources.map(src=>`<div class="about-source"><div><b>${esc(src.label)}</b><span class="exp-badge ${src.prefix?'':'ok'}">${src.prefix?'只读归档':'可写工作区'}</span></div><div class="about-source-meta"><span>${src.records.filter(x=>projectKey(x)===p).length} 条相关记录</span><code>${esc(src.id)}</code>${src.skipped?`<span>跳过 ${src.skipped} 条损坏记录</span>`:''}</div></div>`).join('')}
+    </section>
+    <section class="about-section"><h2>常用本地 CLI 命令</h2>
+      <div class="about-cli-list">${cliRows.map(([label,cmd])=>`<div class="about-cli-row"><span>${label}</span><code>${esc(cmd)}</code><button type="button" class="border" data-copy-cli="${esc(cmd)}">复制</button></div>`).join('')}</div>
+    </section>`
+  }
   if(view==='watches'){
     const watches=project.watches||[]
     return `<h1>关注的要求</h1>${watches.map(w=>`<div class="wb-rule ${q.watch===w.id?'focus':''}"><h3>${esc(w.requirement)}</h3>
@@ -188,6 +211,24 @@ function browse(c){
   const art=main.querySelector('#wb-art'), target=r||latest
   if(art)art.innerHTML=illustration()
   if(art&&target?.kind==='diag')request(target.src.prefix+'/api/'+recordPath(target)).then(data=>art.innerHTML=illustration(data)).catch(()=>{})
+  if(q.view==='about'){
+    main.querySelectorAll('[data-copy-cli]').forEach(btn=>{
+      btn.onclick=async()=>{await navigator.clipboard.writeText(btn.dataset.copyCli||'');c.say('已复制命令')}
+    })
+    main.querySelector('[data-about-safe]')?.addEventListener('click',()=>{setUiMode('safe');c.reload()})
+    request('/api/tracking').then(d=>{
+      const el=main.querySelector('#about-tracking-stat p')
+      if(!el)return
+      const n=(d.sources||[]).length
+      el.textContent=n?`已接入 ${n} 个本地目录或仓库来源，支持漂移扫描与规则召回。`:'尚未添加追踪目录，可点击下方按钮添加本地文件夹或 Git 仓库。'
+    }).catch(()=>{})
+    request('/api/memory?include_superseded=1').then(d=>{
+      const el=main.querySelector('#about-memory-stat p')
+      if(!el)return
+      const rows=d.rules||[], active=rows.filter(x=>x.status==='active').length, sup=rows.length-active
+      el.textContent=rows.length?`当前生效 ${active} 条规矩${sup?`，另有 ${sup} 条历史替代记录`:''}。`:'规则本还是空的，可在安心模式里用模板快速添加。'
+    }).catch(()=>{})
+  }
 }
 function form(c){
   const {project,q,main,p}=c
@@ -314,7 +355,12 @@ function scope(c){
 }
 async function render(c,driver){
   const {q,t,main,r,project,p}=c
-  if(getUiMode()==='safe')return mountSafeMode(c,()=>{setUiMode('pro');c.reload()})
+  if(getUiMode()==='safe')return mountSafeMode(c,(target)=>{
+    setUiMode('pro')
+    if(target==='tracking')location.hash=url({p,t:'project',view:'tracking'})
+    else if(target==='debug')location.hash=url({p,t:'debug'})
+    else c.reload()
+  })
   if(c.index.tracking&&c.index.projects[p]&&(project.standalone&&q.view!=='about'||t==='project'&&q.view==='tracking'))return mountTracking(c)
   if(t==='project'||(!r&&!q.new))return browse(c)
   if(!r&&!project.capabilities.includes(q.new))throw Error('当前项目不支持这项操作')
