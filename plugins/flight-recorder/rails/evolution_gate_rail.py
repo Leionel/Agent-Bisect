@@ -26,26 +26,40 @@ def _is_enabled() -> bool:
 
 
 def _default_safety_eval(sandbox_dir: Path, pending: PendingSkillChange) -> dict[str, Any]:
-    """Default zero-API evaluator when no domain eval_fn is supplied.
-
-    Checks that the proposed skill write is non-empty and contains no secret/PII
-    leaks. Returns a conservative baseline/candidate score pair so callers with
-    real regression suites can override ``eval_fn``.
-    """
+    """Default zero-API evaluator when no script/cases regression suite is supplied."""
     text = pending.proposed_content or ""
     findings = scan_for_secrets(text)
     if findings:
         return {
-            "passed": False,
-            "score": 0.0,
+            "decision": "reject",
+            "allow_write": False,
             "reason": f"secret_detected:{findings[0]}",
             "findings": findings,
         }
+    if not text.strip():
+        return {
+            "decision": "reject",
+            "allow_write": False,
+            "reason": "empty_skill_content",
+        }
     return {
-        "passed": bool(text.strip()),
-        "score": 1.0 if text.strip() else 0.0,
-        "reason": "ok" if text.strip() else "empty_skill_content",
+        "decision": "approve",
+        "allow_write": True,
+        "reason": "default_safety_checks_passed",
     }
+
+
+class _CallableGateAdapter:
+    """Adapter exposing `.verify(pending)` for custom or default safety evaluators."""
+
+    priority = 88
+
+    def __init__(self, workspace: Path, eval_fn: Callable[[Path, PendingSkillChange], dict[str, Any]]) -> None:
+        self.workspace = workspace
+        self._eval_fn = eval_fn
+
+    def verify(self, pending: PendingSkillChange) -> dict[str, Any]:
+        return self._eval_fn(self.workspace, pending)
 
 
 class FlightEvolutionGateRail(DeepAgentRail):
@@ -57,19 +71,21 @@ class FlightEvolutionGateRail(DeepAgentRail):
         self,
         workspace: Path | str | None = None,
         *,
+        script_rel: str | None = None,
+        cases: list[dict[str, Any]] | None = None,
         store_dir: Path | str | None = None,
         eval_fn: Callable[[Path, PendingSkillChange], dict[str, Any]] | None = None,
-        min_gain: float = 0.0,
         skill_write_tools: Sequence[str] | None = None,
         default_skill_rel_path: str = "SKILL.md",
     ) -> None:
         super().__init__()
         env_ws = os.environ.get("EVOLUTION_GATE_WORKSPACE")
         self._workspace = Path(workspace or env_ws or Path.cwd()).resolve()
+        self._script_rel = script_rel
+        self._cases = list(cases or [])
         env_dir = os.environ.get("FLIGHT_RECORDER_DIR")
         self._store_dir = Path(store_dir or env_dir or (Path.home() / ".agentbisect" / "flight-recorder"))
         self._eval_fn = eval_fn or _default_safety_eval
-        self._min_gain = min_gain
         self._skill_write_tools = skill_write_tools
         self._default_skill_rel_path = default_skill_rel_path
         self._inner: EvolutionGateRail | None = None
@@ -86,11 +102,14 @@ class FlightEvolutionGateRail(DeepAgentRail):
         if not _is_enabled():
             return None
         if self._inner is None:
-            gate = EvolutionVerificationGate(
-                self._workspace,
-                eval_fn=self._eval_fn,
-                min_gain=self._min_gain,
-            )
+            if self._script_rel and self._cases:
+                gate: Any = EvolutionVerificationGate(
+                    self._workspace,
+                    self._script_rel,
+                    self._cases,
+                )
+            else:
+                gate = _CallableGateAdapter(self._workspace, self._eval_fn)
             store = RunStore(self._store_dir)
             self._inner = EvolutionGateRail(
                 gate,

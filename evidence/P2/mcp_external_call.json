@@ -1,0 +1,61 @@
+{
+  "generated_at": "2026-12-19T15:15:36.878542+00:00",
+  "mcp_external_call": {
+    "mode": "agentbisect-mcp --universal --allow-root <EXTERNAL_DIR>",
+    "tools_verified": 7,
+    "tool_results": {
+      "1_scan_agent_repo": {
+        "ok": true,
+        "keys": [
+          "draft_yaml",
+          "profile"
+        ]
+      },
+      "2_snapshot_workspace": {
+        "before_id": "681d50fd50704295b3b63c07f57f98f7",
+        "after_id": "6cf0f21c4f144768a372b65182aa5fd5"
+      },
+      "3_diff_snapshots": {
+        "changed": [
+          "before_id",
+          "after_id",
+          "files",
+          "sqlite"
+        ]
+      },
+      "4_inspect_container_artifact": {
+        "entries": 0
+      },
+      "5_run_isolated_trial": {
+        "plan_only_default": "plan_only",
+        "executed_status": "executed",
+        "returncode": 0
+      },
+      "6_compare_runs": {
+        "status": "ok",
+        "keys": [
+          "first_divergence",
+          "input_files",
+          "left_output",
+          "left_run_id",
+          "left_tool_calls",
+          "output_changed",
+          "output_files",
+          "revision_changes",
+          "right_output",
+          "right_run_id"
+        ]
+      },
+      "7_export_repro_test": {
+        "self_check_passed": true,
+        "keys": [
+          "fixture_dir",
+          "name",
+          "self_check",
+          "test_file",
+          "zero_agentbisect_import"
+        ]
+      }
+    }
+  }
+}

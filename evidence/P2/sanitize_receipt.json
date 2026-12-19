@@ -1,0 +1,23 @@
+{
+  "generated_at": "2026-12-19T15:15:36.878542+00:00",
+  "audited_dir": "evidence/P2",
+  "redaction_counts": {
+    "blind_summary.json": {
+      "total_redactions": 0,
+      "by_rule": {},
+      "clean_verified": true
+    },
+    "evolution_gate_e2e.json": {
+      "total_redactions": 0,
+      "by_rule": {},
+      "clean_verified": true
+    },
+    "mcp_external_call.json": {
+      "total_redactions": 0,
+      "by_rule": {},
+      "clean_verified": true
+    }
+  },
+  "residual_high_risk_hits": {},
+  "clean": true
+}

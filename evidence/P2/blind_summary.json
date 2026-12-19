@@ -1,0 +1,62 @@
+{
+  "generated_at": "2026-12-19T15:15:36.878542+00:00",
+  "blind_repos": {
+    "repo_a_state_drift": {
+      "zero_agentbisect_imports": true,
+      "commits_total": 5,
+      "drift_suspects_count": 1,
+      "recommended_operators_count": 1,
+      "bisect_status": "found",
+      "bisect_steps": 4,
+      "first_bad_commit_matched": true,
+      "ci_gate_release": "allow",
+      "bundle_html": "evidence/P2/blind_incident.html"
+    },
+    "repo_b_flaky_and_shadow": {
+      "zero_agentbisect_imports": true,
+      "drift_suspects_count": 0,
+      "calibration": {
+        "trials": 3,
+        "passes": 2,
+        "k": 2,
+        "pass_rate": 0.6667,
+        "pass_pow_k": 0.3333,
+        "wilson_ci_95": [
+          0.2077,
+          0.9385
+        ],
+        "stability": "flaky"
+      },
+      "verdict_under_flaky": {
+        "delivery": "pass",
+        "explanation": "pending_evidence",
+        "release": "hold",
+        "reasons": [
+          "all recorded checks passed",
+          "non-deterministic flaky trials detected; holding release until stabilized"
+        ],
+        "rule_refs": [],
+        "stability": "flaky"
+      },
+      "shadow_intercepted_count": 2,
+      "real_external_writes": 0
+    },
+    "repo_c_clean_control": {
+      "zero_agentbisect_imports": true,
+      "drift_suspects_count": 0,
+      "false_positives": 0,
+      "calibration_k3": {
+        "trials": 3,
+        "passes": 3,
+        "k": 3,
+        "pass_rate": 1.0,
+        "pass_pow_k": 1.0,
+        "wilson_ci_95": [
+          0.4385,
+          1.0
+        ],
+        "stability": "stable_pass"
+      }
+    }
+  }
+}

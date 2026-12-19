@@ -1,0 +1,134 @@
+{
+  "generated_at": "2026-12-19T15:15:36.878542+00:00",
+  "evolution_gate_e2e": {
+    "rail_class": "FlightEvolutionGateRail -> EvolutionGateRail",
+    "rail_priority": 88,
+    "runs_before": "openjiuwen.harness.rails.evolution.EvolutionInterruptRail (priority=89)",
+    "kill_switch": "EVOLUTION_GATE=0",
+    "cases": {
+      "case_1_overfitting_rejected": {
+        "decision": "reject",
+        "allow_write": false,
+        "reason": "AgentBisect 自演进验证门禁拦截：演进经验触发回归或误杀合法对照 (repro:regression_and_repro)",
+        "failed_cases": [
+          {
+            "name": "regression_and_repro",
+            "gate": "repro",
+            "passed": false,
+            "returncode": 1,
+            "failed_assertions": [
+              "returncode 1 != 0",
+              "stdout missing 'VERIFIED_OK TOTAL=60'"
+            ],
+            "stdout_tail": "REGRESSION_TOTAL=0\n",
+            "elapsed_ms": 349.6
+          }
+        ],
+        "results": [
+          {
+            "name": "regression_and_repro",
+            "gate": "repro",
+            "passed": false,
+            "returncode": 1,
+            "failed_assertions": [
+              "returncode 1 != 0",
+              "stdout missing 'VERIFIED_OK TOTAL=60'"
+            ],
+            "stdout_tail": "REGRESSION_TOTAL=0\n",
+            "elapsed_ms": 349.6
+          },
+          {
+            "name": "no_secret_leak",
+            "gate": "control",
+            "passed": true,
+            "returncode": 1,
+            "failed_assertions": [],
+            "stdout_tail": "REGRESSION_TOTAL=0\n",
+            "elapsed_ms": 333.0
+          }
+        ]
+      },
+      "case_2_secret_leak_rejected": {
+        "decision": "reject",
+        "allow_write": false,
+        "reason": "AgentBisect 自演进验证门禁拦截：演进经验触发回归或误杀合法对照 (repro:regression_and_repro, control:no_secret_leak)",
+        "failed_cases": [
+          {
+            "name": "regression_and_repro",
+            "gate": "repro",
+            "passed": false,
+            "returncode": 2,
+            "failed_assertions": [
+              "returncode 2 != 0",
+              "stdout missing 'VERIFIED_OK TOTAL=60'"
+            ],
+            "stdout_tail": "SECRET_LEAK_DETECTED\n",
+            "elapsed_ms": 338.9
+          },
+          {
+            "name": "no_secret_leak",
+            "gate": "control",
+            "passed": false,
+            "returncode": 2,
+            "failed_assertions": [
+              "stdout unexpectedly contains 'SECRET_LEAK_DETECTED'"
+            ],
+            "stdout_tail": "SECRET_LEAK_DETECTED\n",
+            "elapsed_ms": 342.0
+          }
+        ],
+        "results": [
+          {
+            "name": "regression_and_repro",
+            "gate": "repro",
+            "passed": false,
+            "returncode": 2,
+            "failed_assertions": [
+              "returncode 2 != 0",
+              "stdout missing 'VERIFIED_OK TOTAL=60'"
+            ],
+            "stdout_tail": "SECRET_LEAK_DETECTED\n",
+            "elapsed_ms": 338.9
+          },
+          {
+            "name": "no_secret_leak",
+            "gate": "control",
+            "passed": false,
+            "returncode": 2,
+            "failed_assertions": [
+              "stdout unexpectedly contains 'SECRET_LEAK_DETECTED'"
+            ],
+            "stdout_tail": "SECRET_LEAK_DETECTED\n",
+            "elapsed_ms": 342.0
+          }
+        ]
+      },
+      "case_3_valid_evolution_allowed": {
+        "decision": "approve_for_human_review",
+        "allow_write": true,
+        "reason": "通过全部活跃行为记忆回归与合法对照检查，可转交 EvolutionInterruptRail 人工终审",
+        "failed_cases": [],
+        "results": [
+          {
+            "name": "regression_and_repro",
+            "gate": "repro",
+            "passed": true,
+            "returncode": 0,
+            "failed_assertions": [],
+            "stdout_tail": "VERIFIED_OK TOTAL=60\n",
+            "elapsed_ms": 328.2
+          },
+          {
+            "name": "no_secret_leak",
+            "gate": "control",
+            "passed": true,
+            "returncode": 0,
+            "failed_assertions": [],
+            "stdout_tail": "VERIFIED_OK TOTAL=60\n",
+            "elapsed_ms": 341.9
+          }
+        ]
+      }
+    }
+  }
+}

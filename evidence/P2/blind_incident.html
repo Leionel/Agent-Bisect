@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AgentBisect Incident Bundle</title>
+<style>
+:root{--bg:#f7f8fa;--card:#fff;--ink:#161922;--muted:#5c6475;--edge:#dfe3ec;--accent:#1255ef;--ok:#0f7a43;--bad:#c62828;--hold:#b26a00}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:980px;margin:0 auto;display:grid;gap:16px}
+header{background:#0f1930;color:#eef3ff;padding:20px 24px;border-radius:12px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
+header h1{margin:0;font-size:20px}
+header small{color:#a9b8d9}
+.card{background:var(--card);border:1px solid var(--edge);border-radius:12px;padding:18px 20px}
+.card h2{margin:0 0 10px;font-size:16px}
+.shadow-card{border-left:4px solid var(--ok)}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.kv{background:var(--bg);padding:12px;border-radius:8px;border:1px solid var(--edge)}
+.kv span{display:block;font-size:12px;color:var(--muted)}
+.kv strong{font-size:15px}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:#e8eefc;color:var(--accent)}
+.pill.pass,.pill.confirmed,.pill.allow{background:#e4f6ec;color:var(--ok)}
+.pill.fail,.pill.refuted,.pill.block{background:#fdeaea;color:var(--bad)}
+.pill.hold,.pill.pending,.pill.needs_rule,.pill.missing_fact{background:#fff4df;color:var(--hold)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--edge);vertical-align:top}
+th{color:var(--muted);font-weight:600}
+.strip{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.dot{padding:4px 10px;border-radius:6px;font-family:monospace;font-size:12px;font-weight:600}
+.dot.pass{background:#e4f6ec;color:var(--ok)}
+.dot.fail{background:#fdeaea;color:var(--bad)}
+pre{background:#f4f6fa;padding:12px;border-radius:8px;overflow:auto;max-height:360px;font-size:12px}
+.ok{color:var(--ok)}
+.muted{color:var(--muted)}
+footer{font-size:12px;color:var(--muted);text-align:center;padding:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>AgentBisect Incident Bundle</h1>
+      <small>AgentBisect 离线自包含事故证据包 · 生成时间 2026-12-19 15:15:45 UTC · 自动脱敏 0 处</small>
+    </div>
+    <span class="pill pass">发布建议：allow</span>
+  </header>
+
+  <section class="card">
+    <h2>三轴确定性裁决</h2>
+    <div class="grid3">
+      <div class="kv"><span>交付检查 (Delivery)</span><strong>pass</strong></div>
+      <div class="kv"><span>根因解释 (Explanation)</span><strong>none</strong></div>
+      <div class="kv"><span>发布建议 (Release)</span><strong>allow</strong></div>
+    </div>
+  </section>
+
+  
+  <section class='card'><h2>二分定位轨迹（O(log N)）</h2><p>状态：<code>found</code> · 罪魁祸首：<strong><code>09a8fbfbcf8ea96addd961546e98aa68cbc3e226</code></strong></p><div class='strip'><span class='dot pass' title='4940a951fb6ae0349a41ac8be2ad49da410759c0'>4940a95</span><span class='dot fail' title='b825fa261238130f36cddd31d6ac5920aef3b488'>b825fa2</span><span class='dot fail' title='09a8fbfbcf8ea96addd961546e98aa68cbc3e226'>09a8fbf</span><span class='dot pass' title='6ba2ed81553e46e60636ae6e396604583ab74c55'>6ba2ed8</span></div></section>
+  
+
+  <section class="card">
+    <h2>假设账本</h2>
+    <table>
+      <thead><tr><th>编号</th><th>状态</th><th>假设陈述</th><th>隔离运行证据</th></tr></thead>
+      <tbody><tr><td colspan='4' class='muted'>暂无假设记录</td></tr></tbody>
+    </table>
+  </section>
+
+  
+
+  <section class="card">
+    <details>
+      <summary>原始结构化 JSON（已脱敏，离线可审）</summary>
+      <pre id="raw-json"></pre>
+    </details>
+  </section>
+  <footer>由 AgentBisect 纯标准库导出 · 零服务端与外部网络依赖</footer>
+</div>
+<script id="bundle-data" type="application/json">{
+  "bundle": {
+    "inv_id": "blind_repo_a_state_drift",
+    "title": "Blind Repo A · State Drift & O(log N) Git Bisect",
+    "status": "confirmed",
+    "verdict": {
+      "delivery": "pass",
+      "explanation": "none",
+      "release": "allow",
+      "reasons": [
+        "all recorded checks passed"
+      ],
+      "rule_refs": []
+    },
+    "drift_suspects": [
+      {
+        "id": "agent.py:L1:drift:weak_cache",
+        "kind": "weak_cache_key_drift",
+        "severity": "medium",
+        "file": "agent.py",
+        "line": 1,
+        "symbol": "cache/state",
+        "rule_id": "",
+        "rule_text": "",
+        "summary": "agent.py 读写持久化状态/缓存（cache/state）但未见内容哈希（hashlib/sha256）或 mtime/size 新鲜度校验，存在过期状态复用或静默覆盖风险",
+        "suggested_operator": "op_cold_vs_warm_state",
+        "suggested_experiment": "分别以干净状态与预置旧状态（cache/state）运行隔离实验，对比输出与落盘状态差异"
+      }
+    ],
+    "recommended_operators": [
+      {
+        "op_id": "op-cold-vs-warm",
+        "kind": "cold_vs_warm_state",
+        "target": "README.md, SKILL.md",
+        "rationale": "Repository persists local state/cache files; compare retained vs clean state.",
+        "expected_invariant": "Final delivery output on updated input must match clean-state control.",
+        "params": {
+          "state_paths": [
+            "README.md",
+            "SKILL.md"
+          ],
+          "modes": [
+            "warm_retained",
+            "cold_clean"
+          ]
+        },
+        "priority": 10,
+        "source_suspect_id": ""
+      }
+    ],
+    "bisect_result": {
+      "status": "found",
+      "reason": "",
+      "first_bad_commit": "09a8fbfbcf8ea96addd961546e98aa68cbc3e226",
+      "parent_good_commit": "6ba2ed81553e46e60636ae6e396604583ab74c55",
+      "commit_subject": "c3: add filename-only cache (introduces stale state bug)",
+      "changed_files": [
+        "agent.py"
+      ],
+      "change_categories": [
+        "tool_code"
+      ],
+      "diff": "diff --git a/agent.py b/agent.py\nindex 610dcbb..8b9284f 100644\n--- a/agent.py\n+++ b/agent.py\n@@ -1,7 +1,13 @@\n import json, sys\n from pathlib import Path\n-def run(csv_path, cache_dir='cache'):\n+def run(csv_path, cache_dir='cache', reuse_cache=True):\n+    cdir = Path(cache_dir); cdir.mkdir(exist_ok=True)\n+    key = cdir / (Path(csv_path).name + '.json')\n+    if reuse_cache and key.exists():\n+        return json.loads(key.read_text())\n     total = sum(int(x) for x in Path(csv_path).read_text().split() if x.isdigit())\n-    return {'total': total}\n+    out = {'total': total}\n+    key.write_text(json.dumps(out))\n+    return out\n if __name__ == '__main__':\n     print(json.dumps(run(sys.argv[1])))\n",
+      "total_commits_in_range": 5,
+      "binary_search_probes": 2,
+      "theoretical_max_probes": 2,
+      "probes": [
+        {
+          "phase": "boundary_good",
+          "index": 0,
+          "commit": "4940a951fb6ae0349a41ac8be2ad49da410759c0",
+          "passed": true,
+          "detail": "",
+          "elapsed_ms": 896.6
+        },
+        {
+          "phase": "boundary_bad",
+          "index": 4,
+          "commit": "b825fa261238130f36cddd31d6ac5920aef3b488",
+          "passed": false,
+          "detail": "",
+          "elapsed_ms": 985.6
+        },
+        {
+          "phase": "bisect",
+          "index": 2,
+          "commit": "09a8fbfbcf8ea96addd961546e98aa68cbc3e226",
+          "passed": false,
+          "detail": "",
+          "elapsed_ms": 857.8
+        },
+        {
+          "phase": "bisect",
+          "index": 1,
+          "commit": "6ba2ed81553e46e60636ae6e396604583ab74c55",
+          "passed": true,
+          "detail": "",
+          "elapsed_ms": 847.7
+        }
+      ]
+    }
+  },
+  "redaction_receipt": {
+    "total_redactions": 0,
+    "by_rule": {},
+    "clean_verified": true
+  }
+}</script>
+<script>
+const el = document.getElementById("raw-json");
+if (el) el.textContent = document.getElementById("bundle-data").textContent;
+</script>
+</body>
+</html>
