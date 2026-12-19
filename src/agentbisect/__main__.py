@@ -82,7 +82,123 @@ def main():
     trace_cmd.add_argument("--offline", action="store_true")
     trace_cmd.add_argument("--timeout", type=int, default=120)
     trace_cmd.add_argument("script_args", nargs=argparse.REMAINDER)
+
+    bisect_cmd = commands.add_parser("bisect", help="O(log N) Git commit bisect on an isolated repository copy")
+    bisect_cmd.add_argument("repo", type=Path)
+    bisect_cmd.add_argument("--good", required=True, help="Known-good commit ref")
+    bisect_cmd.add_argument("--bad", default="HEAD", help="Known-bad commit ref")
+    bisect_cmd.add_argument("--pytest", dest="pytest_file", type=Path, required=True, help="Standalone pytest file")
+
+    mem_cmd = commands.add_parser("memory", help="Inspect or recall cross-version behavioral memory rules")
+    mem_cmd.add_argument("action", choices=("list", "recall"))
+    mem_cmd.add_argument("--store", type=Path, default=Path("runs/workbench"))
+    mem_cmd.add_argument("--changed", nargs="*", default=[])
+    mem_cmd.add_argument("--query", default="")
+    mem_cmd.add_argument("--include-superseded", action="store_true")
+
+    gate_cmd = commands.add_parser("ci-gate", help="Run Fail-Closed AgentBisect CI Gate (SARIF 2.1.0 + PR Markdown)")
+    gate_cmd.add_argument("repo", type=Path)
+    gate_cmd.add_argument("--memory-root", type=Path)
+    gate_cmd.add_argument("--changed", nargs="*")
+    gate_cmd.add_argument("--repro", type=Path, action="append", default=[])
+    gate_cmd.add_argument("--sarif", type=Path)
+    gate_cmd.add_argument("--markdown", type=Path)
+
+    bundle_cmd = commands.add_parser("bundle", help="Export a self-contained offline HTML incident bundle")
+    bundle_cmd.add_argument("source", type=Path, help="JSON payload file (e.g. investigation meta)")
+    bundle_cmd.add_argument("--output", type=Path, required=True)
+    bundle_cmd.add_argument("--title", default="AgentBisect Incident Bundle")
+    bundle_cmd.add_argument("--no-sanitize", action="store_true")
+
+    san_cmd = commands.add_parser("sanitize", help="Redact secrets, emails, and host paths with an audit receipt")
+    san_cmd.add_argument("target", type=Path)
+    san_cmd.add_argument("--output", type=Path)
+    san_cmd.add_argument("--in-place", action="store_true")
+    san_cmd.add_argument("--receipt", type=Path)
+
+    doc_cmd = commands.add_parser("doctor", help="Check local Python/Git/optional dependencies without reading secrets")
+    doc_cmd.add_argument("--port", type=int, default=8765)
+
+    qs_cmd = commands.add_parser("quickstart", help="Run a 30-second offline walkthrough and generate an HTML bundle")
+    qs_cmd.add_argument("--output", type=Path)
+
     args = parser.parse_args()
+    if args.command == "doctor":
+        from .ci_gate import run_doctor
+        print(json.dumps(run_doctor(port=args.port), ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "quickstart":
+        from .ci_gate import run_quickstart
+        print(json.dumps(run_quickstart(args.output), ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "sanitize":
+        from .sanitize import sanitize_path
+        try:
+            rec = sanitize_path(
+                args.target,
+                output_dir=args.output,
+                in_place=args.in_place,
+                receipt_path=args.receipt,
+            )
+            print(json.dumps(rec, ensure_ascii=False, indent=2))
+            return 0 if rec["clean_verified"] else 1
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "bundle":
+        from .bundle import export_html_bundle
+        try:
+            payload = json.loads(args.source.read_text(encoding="utf-8"))
+            info = export_html_bundle(
+                payload,
+                args.output,
+                title=args.title,
+                sanitize=not args.no_sanitize,
+            )
+            print(json.dumps(info, ensure_ascii=False, indent=2))
+            return 0
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "memory":
+        from .behavior_memory import BehaviorMemoryStore
+        store = BehaviorMemoryStore(args.store)
+        if args.action == "list":
+            rows = store.list_rules(include_superseded=args.include_superseded)
+        else:
+            rows = store.recall(
+                changed_files=args.changed,
+                query=args.query,
+                include_superseded=args.include_superseded,
+            )
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "ci-gate":
+        from .ci_gate import run_ci_gate
+        try:
+            res = run_ci_gate(
+                args.repo,
+                memory_root=args.memory_root,
+                changed_files=args.changed,
+                repro_tests=args.repro,
+                sarif_out=args.sarif,
+                md_out=args.markdown,
+            )
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return int(res["exit_code"])
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "bisect":
+        from .bisect_git import bisect_commits, make_pytest_predicate
+        try:
+            pred = make_pytest_predicate(args.pytest_file)
+            res = bisect_commits(args.repo, args.good, args.bad, pred)
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0 if res.get("status") == "found" else 2
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
     if args.command == "scan":
         from .intake import draft_manifest, scan_repo
         try:

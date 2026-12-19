@@ -53,12 +53,15 @@ function source(c,r){
     ${r.commit||r.headChanged?`<code>${r.headChanged?esc(head(r.priorBranch,r.previous))+' → ':''}${esc(head(r.branch,r.commit))}</code>`:''}
     ${n?`<details open><summary>${counts(r.counts)}${n>r.changes.length?' · 显示前 200 项':''}</summary>
     <div class="tr-files">${r.changes.map(x=>`<div><span>${change[x.kind]}</span>${esc(x.path)}</div>`).join('')}</div></details>`:''}
+    ${r.impacted_rules?.length?`<div class="tr-rules"><strong>命中历史行为记忆（${r.impacted_rules.length} 条）</strong><ul>${r.impacted_rules.map(rule=>`<li><span class="inv-tag">${esc(rule.status||'active')}</span> <code>${esc(rule.rule_id)}</code> ${esc(rule.summary||'')}</li>`).join('')}</ul></div>`:''}
     <div class="tr-advice">${ic('agent',18)}<div>${tip}
     <div class="wb-flex"><button data-action="ask">讨论检查结果 ${ic('right',14)}</button>
     ${!git?'<button class="border" data-action="intake">静态读仓 (L1)</button>':''}
+    ${!git?'<button class="border" data-action="cigate">CI 门禁预检</button>':''}
     ${plan?link({p:c.p,t:'project',plan},'查看项目实验方案','branch'):''}</div>
     ${plan?'<small>项目实验使用原有样例，无法验证外部目录里的代码。</small>':''}</div></div>
     <div class="tr-intake"></div>
+    <div class="tr-cigate"></div>
     <div class="tr-dialog"></div>
     <small>比较基准 ${time(r.baseline)}　最近成功 ${time(r.checked)}</small>
     ${r.history.length?`<details><summary>已确认的变化 · ${r.history.length}</summary>${r.history.slice().reverse().map(h=>`<p>${time(h.time)}　${git?esc(head('',h.before)+' → '+head('',h.after)):counts(h.counts)}</p>`).join('')}</details>`:''}
@@ -153,12 +156,16 @@ export async function mountTracking(c){
         const cap=profile.capabilities||{}
         const tools=(profile.tools||[]).map(t=>`<li><code>${esc(t.name)}</code> · ${esc(t.effect)}${t.bool_params?.length?' · 布尔开关: '+esc(t.bool_params.join(', ')):''}</li>`).join('')
         const hyps=(profile.static_hypotheses||[]).map(h=>`<li>[${esc(h.severity)}] ${esc(h.summary)} <code>${esc(h.file)}:${esc(h.line)}</code></li>`).join('')
+        const drifts=(profile.drift_suspects||[]).map(d=>`<li>[${esc(d.severity||'medium')}] <code>${esc(d.kind)}</code> ${esc(d.summary)} <code>${esc(d.file)}:L${esc(d.line)}</code></li>`).join('')
+        const ops=(profile.recommended_operators||[]).map(o=>`<li><code>${esc(o.kind)}</code> · ${esc(o.target)} — ${esc(o.rationale)}</li>`).join('')
         const dbs=Object.entries(profile.sqlite_schemas||{}).map(([f,ts])=>`<li><code>${esc(f)}</code>: ${ts.map(x=>esc(x.table)).join(', ')}</li>`).join('')
         const envs=(profile.env_vars||[]).map(k=>`<code>${esc(k)}</code>`).join(' ')
         box.innerHTML=`<div class="tr-local">
           <p><strong>L1 静态读仓结果</strong> · 分类：<code>${esc(profile.classification)}</code> · 框架：${esc((profile.frameworks||[]).join(', ')||'未识别')} · Python 文件：${esc(profile.python_files?.length||0)}</p>
           <p>L2 零改码首跑：${cap.can_l2_zero_edit?'<strong>支持</strong>（入口：'+esc((cap.supported_entries||[]).join(', '))+'）':'<strong>受限</strong>（'+esc(cap.degradation_reason||'需手动适配')+'）'}</p>
           ${tools?`<p>识别工具（${profile.tools.length}）：</p><ul>${tools}</ul>`:'<p>未识别到工具绑定。</p>'}
+          ${drifts?`<p>Spec-vs-Code 漂移疑点（${profile.drift_suspects.length}）：</p><ul>${drifts}</ul>`:''}
+          ${ops?`<p>推荐反事实算子（${profile.recommended_operators.length}）：</p><ul>${ops}</ul>`:''}
           ${hyps?`<p>静态疑点（${profile.static_hypotheses.length}）：</p><ul>${hyps}</ul>`:''}
           ${dbs?`<p>SQLite 表（只读）：</p><ul>${dbs}</ul>`:''}
           ${envs?`<p>环境变量键名：${envs}</p>`:''}
@@ -166,6 +173,26 @@ export async function mountTracking(c){
           <details><summary>agentbisect.yaml 草案（只读，未写入目标目录）</summary><pre>${esc(draft_yaml)}</pre></details>
         </div>`
         button.textContent='收起读仓'
+        state.textContent=''
+      }catch(ex){state.textContent=ex.message}
+      finally{card.inert=false}
+      return
+    }
+    if(op==='cigate'){
+      const box=card.querySelector('.tr-cigate')
+      if(box.innerHTML){box.innerHTML='';button.textContent='CI 门禁预检';return}
+      card.inert=true
+      state.textContent='正在执行 Fail-Closed CI 门禁预检…'
+      try{
+        const {report}=await c.post('ci-gate',{id})
+        if(!page.isConnected)return
+        const v=report.verdict||{}
+        const relLabel=v.release==='allow'?'放行 (allow)':v.release==='block'?'阻断 (block)':'待定 (hold)'
+        box.innerHTML=`<div class="tr-local">
+          <p><strong>CI 门禁结论：${esc(relLabel)}</strong> · 探针数 <code>${esc(report.executed_probes)}</code> · 漂移疑点 <code>${esc(report.drift_suspects?.length||0)}</code> · 命中规则 <code>${esc(report.impacted_rules?.length||0)}</code></p>
+          <details><summary>查看 PR 评论 Markdown</summary><pre>${esc(report.markdown||'')}</pre></details>
+        </div>`
+        button.textContent='收起门禁'
         state.textContent=''
       }catch(ex){state.textContent=ex.message}
       finally{card.inert=false}

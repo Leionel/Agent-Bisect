@@ -115,6 +115,47 @@
 .inv-empty{color:#526987;font-size:13.5px;margin:8px 0}
 .inv-err{color:#a92f21;font-size:13.5px;background:#fff4f2;border:1px solid #f4c6c0;padding:8px 11px;border-radius:8px;margin:8px 0}
 .inv-note:not(:empty){margin:8px 0 0;font-size:13px;color:#1b438f}
+.inv-live-guard{padding:10px 12px;border-radius:8px;background:#fff8eb;border:1px solid #f0d7a3}
+.inv-check{display:flex!important;align-items:flex-start;gap:8px;font-weight:450!important;line-height:1.5;cursor:pointer}
+#app .inv-check input{width:auto!important;margin-top:3px!important;flex:none}
+.tr-rules{margin:12px 0;padding:10px 14px;border-radius:10px;background:#fff9ec;border:1px solid #eed69f;font-size:13.5px;color:#5c4311}
+.tr-rules ul{margin:6px 0 0 18px;padding:0}
+.tr-rules li{margin:4px 0}
+.tr-cigate:not(:empty){margin:10px 0;padding:12px 14px;border-radius:10px;background:#f5f9ff;border:1px solid #cddcf4}
+.tr-cigate pre{margin:8px 0 0;padding:10px 12px;background:#fff;border:1px solid #d3def0;border-radius:8px;overflow:auto;max-height:240px;font:12px/1.55 var(--mono)}
+.wb-mode-switch{display:inline-flex;gap:2px;padding:3px;border-radius:8px;border:1px solid #d0def5;background:#eef3fc}
+#app .wb-mode-switch button{padding:4px 10px;border-radius:6px;font-size:12.5px;color:#4a6185;background:transparent;border:0;cursor:pointer;white-space:nowrap}
+#app .wb-mode-switch button[aria-pressed=true]{background:#fff;color:#154bce;font-weight:600;box-shadow:0 1px 3px #173b7d22}
+.safe-page{max-width:1100px}
+.safe-sub{color:#526987;font-size:14.5px;margin:6px 0 18px}
+.safe-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-bottom:18px}
+.safe-card{background:#fff;border:1px solid #d3def0;border-radius:14px;padding:20px;box-shadow:0 2px 10px #173b7d0a}
+.safe-card-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.safe-card-head>div{flex:1;min-width:0}
+#wb-main .safe-card-head h2{margin:0 0 2px;font-size:17px}
+.safe-card-head small{color:#576d8a;font-size:13px;line-height:1.5;display:block}
+.safe-ico{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:#eef4ff;color:#1c52dc;flex:none}
+.safe-drop{border:2px dashed #b9cdef;border-radius:12px;padding:22px 16px;text-align:center;background:#f8fbff;transition:border-color .15s,background .15s}
+.safe-drop.drag{border-color:#1c52dc;background:#eaf1ff}
+.safe-drop p{margin:0 0 6px;font-size:14px;color:#274066}
+.safe-paste{margin-top:12px;font-size:13.5px}
+.safe-paste summary{cursor:pointer;color:#1b438f;font-weight:550}
+.safe-text-form{margin-top:8px;display:flex;flex-direction:column;gap:8px}
+.safe-text-form textarea{width:100%;padding:9px 11px;border:1px solid #c6d4ea;border-radius:8px;font:13.5px/1.6 var(--font);resize:vertical}
+.safe-rule-form{display:flex;flex-direction:column;gap:10px;margin-bottom:14px;padding:12px;border-radius:10px;background:#f6f9ff;border:1px solid #dce6f6}
+.safe-rule-form label{display:block;font-size:13px;font-weight:550;color:#334a6b}
+#app .safe-rule-form input{display:block;width:100%;margin-top:5px;padding:8px 11px;border-radius:8px;border:1px solid #c6d4ea;background:#fff;font:14px/1.4 var(--font)}
+.safe-light{margin-top:14px;padding:14px;border-radius:10px;border:1px solid #d3def0}
+.safe-light-green{background:#eefaf2;border-color:#a5deb8}
+.safe-light-yellow{background:#fff9ea;border-color:#efd28c}
+.safe-light-red{background:#fff2f0;border-color:#f0b6ad}
+.safe-findings{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.safe-findings li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px}
+.safe-light pre{margin:8px 0 0;padding:10px;background:#fff;border:1px solid #d9e3f2;border-radius:8px;overflow:auto;max-height:180px;font:12px/1.55 var(--mono)}
+.safe-dryrun .safe-card-head{margin-bottom:0;flex-wrap:wrap}
+@media(max-width:780px){
+ .safe-grid{grid-template-columns:minmax(0,1fr)}
+}
 @media(max-width:680px){
  .tr-add,.tr-source{padding:16px}.tr-row label:has([name=ref]){flex:auto}
  .tr-intake:not(:empty){padding:12px}.tr-intake pre{max-height:220px;font-size:12px}

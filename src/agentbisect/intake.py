@@ -1023,7 +1023,7 @@ def scan_repo(repo_path: Path | str) -> dict[str, Any]:
         dedup_state_paths,
     )
 
-    return {
+    profile: dict[str, Any] = {
         "schema": SCHEMA_VERSION,
         "repo_name": root.name,
         "repo_root": str(root),
@@ -1051,6 +1051,10 @@ def scan_repo(repo_path: Path | str) -> dict[str, Any]:
             "degradation_reason": degradation_reason,
         },
     }
+    from .operators import plan_operators_from_profile
+
+    profile["recommended_operators"] = plan_operators_from_profile(profile)
+    return profile
 
 
 def _yaml_scalar(value: str) -> str:

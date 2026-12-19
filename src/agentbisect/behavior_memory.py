@@ -280,9 +280,11 @@ class BehaviorMemoryStore:
                 pass
             finally:
                 con.close()
-        elif tokens:
+        if tokens:
             low_tokens = {t.lower() for t in tokens}
             for rid, r in by_id.items():
+                if rid in fts_scores:
+                    continue
                 hay = f"{r['summary']} {r['body']} {' '.join(r['affected_files'])} {' '.join(r['affected_tools'])}".lower()
                 hits = sum(1 for t in low_tokens if t in hay)
                 if hits:

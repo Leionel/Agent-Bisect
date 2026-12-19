@@ -47,6 +47,100 @@ def classify_rule(
     return "explicit"
 
 
+import math
+
+
+def calibrate_trials(outcomes: list[bool], *, k: int = 2) -> dict[str, Any]:
+    """Compute τ-bench unbiased pass^k consistency, Wilson 95% CI, and stability state.
+
+    pass^k = C(c, k) / C(n, k) measures the probability that k independent trials
+    all succeed, distinguishing worst-case consistency from optimistic pass@k.
+    """
+    vals = [bool(x) for x in outcomes]
+    n = len(vals)
+    c = sum(1 for x in vals if x)
+    kk = max(1, int(k))
+
+    if n == 0:
+        return {
+            "trials": 0,
+            "passes": 0,
+            "k": kk,
+            "pass_rate": None,
+            "pass_pow_k": None,
+            "wilson_ci_95": [0.0, 1.0],
+            "stability": "insufficient",
+        }
+
+    p = c / n
+    z = 1.959963984540054
+    denom = 1.0 + (z * z) / n
+    center = (p + (z * z) / (2.0 * n)) / denom
+    margin = (z * math.sqrt((p * (1.0 - p) + (z * z) / (4.0 * n)) / n)) / denom
+    ci_low = round(max(0.0, center - margin), 4)
+    ci_high = round(min(1.0, center + margin), 4)
+
+    pass_pow_k: float | None = None
+    if n >= kk:
+        pass_pow_k = round(math.comb(c, kk) / math.comb(n, kk), 4)
+
+    if 0 < c < n:
+        stability = "flaky"
+    elif n < kk:
+        stability = "insufficient"
+    elif c == n:
+        stability = "stable_pass"
+    else:
+        stability = "stable_fail"
+
+    return {
+        "trials": n,
+        "passes": c,
+        "k": kk,
+        "pass_rate": round(p, 4),
+        "pass_pow_k": pass_pow_k,
+        "wilson_ci_95": [ci_low, ci_high],
+        "stability": stability,
+    }
+
+
+def detect_tool_loop(events: list[dict[str, Any]], *, threshold: int = 3) -> dict[str, Any]:
+    """Detect repeated identical tool calls (tool_name + args hash) indicating a retry loop."""
+    streak = 0
+    last_sig = None
+    max_streak = 0
+    loop_tool = None
+    tool_calls = 0
+
+    for ev in events or []:
+        if ev.get("kind") != "tool":
+            continue
+        payload = ev.get("payload") or {}
+        if payload.get("phase") not in {None, "before", "call", "after", "shadow_effect"}:
+            continue
+        tname = str(payload.get("tool_name") or payload.get("name") or "")
+        if not tname:
+            continue
+        tool_calls += 1
+        raw_args = payload.get("tool_args", payload.get("args", {}))
+        sig = (tname, hashlib.sha256(json.dumps(raw_args, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16])
+        if sig == last_sig:
+            streak += 1
+        else:
+            last_sig = sig
+            streak = 1
+        if streak > max_streak:
+            max_streak = streak
+            loop_tool = tname
+
+    return {
+        "tool_calls": tool_calls,
+        "max_consecutive_identical": max_streak,
+        "loop_detected": max_streak >= max(2, int(threshold)),
+        "loop_tool": loop_tool if max_streak >= max(2, int(threshold)) else None,
+    }
+
+
 def build_verdict(
     *,
     checks: dict[str, str],
@@ -54,6 +148,7 @@ def build_verdict(
     counterfactuals: list[dict[str, Any]],
     rule_refs: list[dict[str, Any]] | None = None,
     has_reverse_check: bool = False,
+    stability: str | None = None,
 ) -> dict[str, Any]:
     """Build a three-axis verdict separating delivery, explanation, and release."""
     values = list(checks.values())
@@ -105,13 +200,23 @@ def build_verdict(
     else:
         release = "allow"
 
-    return {
+    if stability == "flaky":
+        if explanation in ("confirmed_minimal", "verified_trigger", "none"):
+            explanation = "pending_evidence"
+        if release == "allow":
+            release = "hold"
+        reasons.append("non-deterministic flaky trials detected; holding release until stabilized")
+
+    out = {
         "delivery": delivery,
         "explanation": explanation,
         "release": release,
         "reasons": reasons,
         "rule_refs": list(rule_refs or []),
     }
+    if stability is not None:
+        out["stability"] = stability
+    return out
 
 
 def evidence(*, fact=True, rule=True, capability=True, passed=True):

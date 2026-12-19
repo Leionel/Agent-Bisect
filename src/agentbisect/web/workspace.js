@@ -7,9 +7,13 @@ import {mountRelay} from './relay.js'
 import {mountPreflight} from './preflight.js'
 import {mountSdkView} from './sdk_view.js'
 import {mountInvestigatorPanel} from './investigator_panel.js'
+import {mountSafeMode} from './safe_mode.js'
 import {drawDiagnosis,verify,illustration} from './investigation.js'
 import {esc,url,link,button,when,roles,labels,checks,operations,mark,route,recordPath,request} from './shared.js'
 
+const UI_MODE_KEY='ab_ui_mode'
+const getUiMode=()=>{try{return localStorage.getItem(UI_MODE_KEY)==='safe'?'safe':'pro'}catch{return 'pro'}}
+const setUiMode=m=>{try{localStorage.setItem(UI_MODE_KEY,m)}catch{}}
 const root=document.querySelector('#app')
 const spaces={project:['layers','项目'],debug:['branch','调试'],verify:['shield','验证']}
 const views={graph:['branch','分支实验'],trace:['log','执行轨迹'],files:['layers','交付物拆解'],compare:['compare','分支对照']}
@@ -118,7 +122,7 @@ function nav(c){
       <div class="wb-flex"><button class="hamburger" aria-label="展开侧栏">${ic('menu')}</button>
       <label class="wb-picker">${ic(project.icon||'box',20)}<select aria-label="切换项目">${[...projects].map(([id,obj])=>`<option value="${esc(id)}" ${p===id?'selected':''}>${esc(obj.title)}</option>`).join('')}</select>${ic('down',15)}</label></div>
       <div class="wb-spaces">${Object.entries(spaces).filter(([k])=>!project.standalone||k==='project').map(([key,[i,l]])=>item(links[key],i,l,t===key)).join('')}</div>
-      <div class="wb-tools"><span class="wb-local"><i></i>本地工作台</span><button class="ag-toggle" hidden>${ic("agent",17)}诊断 Agent</button></div></div><main id="wb-main" tabindex="-1"></main></div>`
+      <div class="wb-tools"><div class="wb-mode-switch" role="group" aria-label="界面模式"><button type="button" data-ui-mode="safe" aria-pressed="${getUiMode()==='safe'}">安心模式</button><button type="button" data-ui-mode="pro" aria-pressed="${getUiMode()==='pro'}">专业模式</button></div><span class="wb-local"><i></i>本地工作台</span><button class="ag-toggle" hidden>${ic("agent",17)}诊断 Agent</button></div></div><main id="wb-main" tabindex="-1"></main></div>`
 }
 function newActions(c){
   return c.project.capabilities.map((k,i)=>link(c.create(k),c.project.capabilities.length===1?'新建调查':'新建'+actionName(k),'plus',i?'border':'primary')).join('')
@@ -310,6 +314,7 @@ function scope(c){
 }
 async function render(c,driver){
   const {q,t,main,r,project,p}=c
+  if(getUiMode()==='safe')return mountSafeMode(c,()=>{setUiMode('pro');c.reload()})
   if(c.index.tracking&&c.index.projects[p]&&(project.standalone&&q.view!=='about'||t==='project'&&q.view==='tracking'))return mountTracking(c)
   if(t==='project'||(!r&&!q.new))return browse(c)
   if(!r&&!project.capabilities.includes(q.new))throw Error('当前项目不支持这项操作')
@@ -363,6 +368,7 @@ export function startWorkspace(driver){
       c.reload=()=>{cache=null;launch()}
       document.title=spaces[c.t][1]+' · '+c.project.title+' | AgentBisect'
       root.querySelector('.wb-picker select').onchange=e=>location.hash=url({p:e.target.value,t:'project'})
+      root.querySelectorAll('[data-ui-mode]').forEach(btn=>{btn.onclick=()=>{const m=btn.dataset.uiMode;if(m!==getUiMode()){setUiMode(m);launch()}}})
       root.querySelector('.hamburger').onclick=()=>root.classList.toggle('menu')
       root.querySelector('#wb-shade').onclick=()=>root.classList.remove('menu')
       scope(c);c.update({})

@@ -99,6 +99,18 @@
         "en": "Wraps AgentBisectRail to persist run.json, events.jsonl and file diffs without mutating agent outputs.",
         "zh": "封装 AgentBisectRail，在零改码、零业务副作用前提下持久化 run.json、events.jsonl 与工作区差分。"
       }
+    },
+    {
+      "file": "rails/evolution_gate_rail.py",
+      "class": "FlightEvolutionGateRail",
+      "display_name": {
+        "en": "Evolution Gate Rail",
+        "zh": "自进化沙箱门禁 Rail"
+      },
+      "display_description": {
+        "en": "Runs at priority 88 ahead of EvolutionInterruptRail to verify proposed SKILL.md writes in an isolated sandbox before approval (disable with EVOLUTION_GATE=0).",
+        "zh": "以 priority=88 抢先于 EvolutionInterruptRail 拦截 SKILL.md 写入并在隔离沙箱中验证，支持 EVOLUTION_GATE=0 一键关闭。"
+      }
     }
   ]
 }

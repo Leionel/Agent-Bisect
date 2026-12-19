@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import shutil
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
@@ -20,14 +21,19 @@ from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 from starlette.staticfiles import StaticFiles
 
+from .behavior_memory import BehaviorMemoryStore, BehaviorRule
+from .bundle import render_incident_html
 from .checkpoint import Store, local_path, write_json
+from .ci_gate import run_ci_gate
 from .diagnose import audit_run, investigate_manifest
 from .handoff import SUITES, Office, Releases, Tickets, capture
 from .intake import draft_manifest, scan_repo
 from .investigator import InvestigationStore, run_investigation
+from .operators import execute_artifact_deep_scan
 from .parts import inspect
 from .runner import GenericRunner, Manifest, load_callable
 from .runs import Interventions, diff_runs, _write_json
+from .sanitize import sanitize_text, scan_for_secrets
 from .workspace import Source, experiment, frozen_workspace, input_preview
 from . import assistant
 from .tracking import Tracker, INTERVAL
@@ -872,6 +878,266 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             logging.exception("Export repro test failed")
             return JSONResponse({"error": "导出独立回归测试失败"}, 500)
 
+    mem_store = BehaviorMemoryStore(root)
+
+    async def inv_bundle(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            raw = await request.body()
+            body = json.loads(raw) if raw.strip() else {}
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            inv_id = request.path_params["inv_id"]
+            loaded = inv_store.load(inv_id)
+            meta = loaded.get("meta") or {}
+            repro_code = ""
+            for ex in reversed(meta.get("exports") or []):
+                tf = ex.get("test_file")
+                if tf and Path(tf).is_file():
+                    repro_code = Path(tf).read_text(encoding="utf-8", errors="replace")
+                    break
+            payload = dict(loaded)
+            if repro_code:
+                payload["repro_test_code"] = repro_code
+            redact = bool(body.get("redact", True))
+            html_str, receipt = render_incident_html(
+                payload,
+                title=f"AgentBisect · {meta.get('project') or 'Incident'} ({inv_id[:8]})",
+                sanitize=redact,
+                workspace_root=meta.get("repo_root") or root,
+            )
+            out_dir = inv_store._dir(inv_id)
+            bundle_path = None
+            if out_dir.is_dir():
+                bp = out_dir / "bundle.html"
+                bp.write_text(html_str, encoding="utf-8")
+                _write_json(out_dir / "redaction_receipt.json", receipt)
+                bundle_path = str(bp)
+            return JSONResponse(
+                {
+                    "inv_id": inv_id,
+                    "filename": f"agentbisect-{inv_id[:8]}.html",
+                    "bundle_path": bundle_path,
+                    "html": html_str,
+                    "redaction_receipt": receipt,
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            code = 404 if isinstance(exc, FileNotFoundError) else 400
+            return JSONResponse({"error": str(exc)}, code)
+        except Exception:
+            logging.exception("Export HTML bundle failed")
+            return JSONResponse({"error": "导出离线证据页失败"}, 500)
+
+    async def api_memory(request):
+        if request.method == "GET":
+            q = (request.query_params.get("q") or "").strip()
+            include_sup = request.query_params.get("include_superseded", "1").lower() not in ("0", "false", "no")
+            if q:
+                rules = mem_store.recall(query=q, include_superseded=include_sup, limit=50)
+            else:
+                rules = mem_store.list_rules(include_superseded=include_sup)
+            return JSONResponse({"rules": rules, "total": len(rules)}, headers={"Cache-Control": "no-store"})
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            action = str(body.get("action") or "add").strip()
+            if action == "supersede":
+                old_id = str(body.get("old_rule_id") or "").strip()
+                if not old_id:
+                    raise ValueError("请提供被替代的规则编号")
+                new_id = str(body.get("rule_id") or f"rule-{uuid4().hex[:8]}").strip()
+                new_rule = BehaviorRule(
+                    rule_id=new_id,
+                    summary=str(body.get("summary") or "").strip(),
+                    affected_files=[str(x).strip() for x in (body.get("affected_files") or []) if str(x).strip()],
+                    affected_tools=[str(x).strip() for x in (body.get("affected_tools") or []) if str(x).strip()],
+                    repro_test=str(body.get("repro_test") or "").strip(),
+                    verified_commit=str(body.get("verified_commit") or "").strip(),
+                    body=str(body.get("body") or "").strip(),
+                )
+                async with bench.writer:
+                    res = mem_store.supersede(old_id, new_rule)
+                return JSONResponse(res, headers={"Cache-Control": "no-store"})
+            if action == "add":
+                rule_id = str(body.get("rule_id") or f"rule-{uuid4().hex[:8]}").strip()
+                rule = BehaviorRule(
+                    rule_id=rule_id,
+                    summary=str(body.get("summary") or "").strip(),
+                    affected_files=[str(x).strip() for x in (body.get("affected_files") or []) if str(x).strip()],
+                    affected_tools=[str(x).strip() for x in (body.get("affected_tools") or []) if str(x).strip()],
+                    repro_test=str(body.get("repro_test") or "").strip(),
+                    verified_commit=str(body.get("verified_commit") or "").strip(),
+                    body=str(body.get("body") or "").strip(),
+                )
+                async with bench.writer:
+                    saved = mem_store.save(rule)
+                return JSONResponse({"rule": saved}, headers={"Cache-Control": "no-store"})
+            raise ValueError(f"不支持的操作: {action}")
+        except (FileNotFoundError, ValueError) as exc:
+            code = 404 if isinstance(exc, FileNotFoundError) else 400
+            return JSONResponse({"error": str(exc)}, code)
+
+    async def api_checkup(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            raw_ctype = request.headers.get("content-type") or ""
+            ctype = raw_ctype.lower()
+            filename = "document.txt"
+            raw_bytes: bytes = b""
+            if "multipart/form-data" in ctype:
+                from email.parser import BytesParser
+                from email.policy import default as email_policy
+                raw_body = await request.body()
+                if len(raw_body) > 17 * 1024 * 1024:
+                    return JSONResponse({"error": "文件超过 16 MB 限制"}, 413)
+                msg = BytesParser(policy=email_policy).parsebytes(
+                    f"Content-Type: {raw_ctype}\r\nMIME-Version: 1.0\r\n\r\n".encode("latin-1", errors="ignore") + raw_body
+                )
+                found_part = None
+                if msg.is_multipart():
+                    for part in msg.iter_parts():
+                        if part.get_param("name", header="content-disposition") == "file" or part.get_filename():
+                            found_part = part
+                            break
+                if found_part is None:
+                    raise ValueError("请上传需要体检的文件")
+                filename = Path(found_part.get_filename() or "upload.bin").name
+                raw_bytes = found_part.get_payload(decode=True) or b""
+            else:
+                body = await request.json()
+                if not isinstance(body, dict):
+                    raise ValueError("请求格式无效")
+                filename = Path(str(body.get("filename") or "snippet.txt")).name
+                if "content" in body:
+                    raw_bytes = str(body.get("content") or "").encode("utf-8")
+                else:
+                    raise ValueError("请提供文件内容或上传文件")
+            if len(raw_bytes) > 16 * 1024 * 1024:
+                return JSONResponse({"error": "文件超过 16 MB 限制"}, 413)
+
+            ext = Path(filename).suffix.lower()
+            findings: list[dict] = []
+            container_report = None
+            secret_hits: list[dict] = []
+            sanitized_preview = ""
+
+            if ext in {".pptx", ".xlsx", ".docx", ".zip"}:
+                with tempfile.TemporaryDirectory(prefix="ab_checkup_") as td:
+                    fp = Path(td) / filename
+                    fp.write_bytes(raw_bytes)
+                    scan = await run_in_threadpool(execute_artifact_deep_scan, fp)
+                    container_report = scan.get("report") or {}
+                    for hs in container_report.get("hidden_sheets") or []:
+                        findings.append({
+                            "kind": "hidden_sheet",
+                            "severity": "high",
+                            "label": "发现隐藏工作表",
+                            "detail": f"表格中存在隐藏工作表：{hs}",
+                        })
+                    for cm in container_report.get("comments") or []:
+                        findings.append({
+                            "kind": "comment",
+                            "severity": "medium",
+                            "label": "发现内部批注/备注",
+                            "detail": str(cm)[:160],
+                        })
+                    for emb in container_report.get("embedded_files") or []:
+                        findings.append({
+                            "kind": "embedded_file",
+                            "severity": "medium",
+                            "label": "发现嵌套附件",
+                            "detail": f"文件内部嵌入了：{emb}",
+                        })
+                    # Also scan zip text/xml members for secrets
+                    try:
+                        with ZipFile(fp, "r") as zf:
+                            text_chunks = []
+                            for member in zf.namelist()[:60]:
+                                if member.lower().endswith((".xml", ".txt", ".csv", ".json", ".rels")):
+                                    data = zf.read(member)[:200_000]
+                                    text_chunks.append(data.decode("utf-8", errors="ignore"))
+                            joined = "\n".join(text_chunks)
+                            secret_hits = scan_for_secrets(joined)
+                    except Exception:
+                        pass
+            else:
+                text = raw_bytes.decode("utf-8", errors="replace")
+                secret_hits = scan_for_secrets(text)
+                if secret_hits:
+                    clean_txt, _ = sanitize_text(text[:2000])
+                    sanitized_preview = clean_txt[:600]
+
+            for rule_name in secret_hits:
+                findings.append({
+                    "kind": f"secret:{rule_name}",
+                    "severity": "high",
+                    "label": "疑似包含敏感信息/密钥",
+                    "detail": f"检测到 {rule_name} 敏感模式（已自动打码，不展示原文）",
+                })
+
+            has_high = any(f["severity"] == "high" for f in findings)
+            if has_high:
+                status = "red"
+                headline = f"不建议直接外发：发现 {len(findings)} 处高风险隐私或隐藏内容"
+            elif findings:
+                status = "yellow"
+                headline = f"建议复核后再发：发现 {len(findings)} 处批注或嵌套内容"
+            else:
+                status = "green"
+                headline = "体检通过：未发现隐藏工作表、内部批注或敏感密钥"
+
+            return JSONResponse(
+                {
+                    "filename": filename,
+                    "size_bytes": len(raw_bytes),
+                    "status": status,
+                    "headline": headline,
+                    "findings": findings,
+                    "container_report": container_report,
+                    "sanitized_preview": sanitized_preview,
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, 400)
+        except Exception:
+            logging.exception("Checkup failed")
+            return JSONResponse({"error": "文件体检失败，请确认文件未损坏"}, 500)
+
+    async def api_ci_gate(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            target_path = None
+            source_id = body.get("id")
+            if source_id and tracker is not None:
+                with tracker.lock:
+                    row = tracker.rows.get(str(source_id))
+                if row is None or row.get("kind") not in ("local", "sync"):
+                    raise ValueError("找不到已追踪的本地目录")
+                target_path = Path(row["target"])
+            elif body.get("project") in manifests:
+                target_path = manifests[body["project"]].path.parent
+            else:
+                raise ValueError("请指定已追踪的本地来源或项目")
+            report = await run_in_threadpool(run_ci_gate, target_path, memory_root=root)
+            return JSONResponse({"source_id": source_id, "report": report}, headers={"Cache-Control": "no-store"})
+        except (FileNotFoundError, ValueError) as exc:
+            return JSONResponse({"error": str(exc)}, 400)
+        except Exception:
+            logging.exception("CI Gate failed")
+            return JSONResponse({"error": "CI 门禁检查未完成"}, 500)
+
     app = Starlette(lifespan=None if _source else lifespan, routes=[Route("/api/workspace", workspace),
                             Route("/api/labs/{kind}", start_lab, methods=["POST"]),
                             Route("/api/labs/{kind}/{uid}", read_lab),
@@ -902,7 +1168,11 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                             Route("/api/investigator/start", inv_start, methods=["POST"]),
                             Route("/api/investigator/{inv_id}", inv_detail),
                             Route("/api/investigator/{inv_id}/decide", inv_decide, methods=["POST"]),
-                            Route("/api/investigator/{inv_id}/export-repro", inv_export_repro, methods=["POST"])])
+                            Route("/api/investigator/{inv_id}/export-repro", inv_export_repro, methods=["POST"]),
+                            Route("/api/investigator/{inv_id}/bundle", inv_bundle, methods=["POST"]),
+                            Route("/api/memory", api_memory, methods=["GET", "POST"]),
+                            Route("/api/checkup", api_checkup, methods=["POST"]),
+                            Route("/api/ci-gate", api_ci_gate, methods=["POST"])])
     if _source:
         # Never expose a write handler or a static directory through an evidence mount.
         for route in app.routes:

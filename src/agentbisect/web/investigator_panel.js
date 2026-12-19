@@ -77,12 +77,18 @@ function renderStartForm(project,readonly){
   return `<form class="inv-form">
     <label>调查问题<input name="question" required maxlength="400" placeholder="例如：为什么修改输入后报告没有同步变化？"></label>
     <div class="inv-form-row">
-      <label>模式<select name="mode"><option value="stub" selected>离线 stub（零费用）</option></select></label>
+      <label>模式<select name="mode"><option value="stub" selected>离线 stub（零费用）</option><option value="live">真实模型 live（需确认预算）</option></select></label>
       <label>脚本（可选，相对项目根）<input name="script_rel" maxlength="200" placeholder="例如：app.py"></label>
     </div>
+    <div class="inv-live-guard" hidden>
+      <div class="inv-form-row">
+        <label>最大模型调用次数<input name="max_llm_calls" type="number" min="1" max="20" value="4"></label>
+        <label class="inv-check"><input type="checkbox" name="confirm_live"> 我确认将当前问题与隔离摘要发往已配置的模型接口（可能产生费用）</label>
+      </div>
+    </div>
     <div class="wb-flex">
-      <button type="submit" class="primary">${ic('branch',15)}发起离线调查</button>
-      <small>只读与隔离副本内执行；默认不调用付费模型接口。</small>
+      <button type="submit" class="primary">${ic('branch',15)}发起调查</button>
+      <small>只读与隔离副本内执行；默认离线 stub 不调用付费模型接口。</small>
     </div>
   </form>`
 }
@@ -126,8 +132,18 @@ function renderDetails(detail,list){
     ${s.suggested_experiment?`<small>建议实验：${esc(s.suggested_experiment)}</small>`:''}
   </li>`).join('')}</ul>`:''
 
+  const shadowEvents=meta.shadow_events||[]
+  const shadowRows=shadowEvents.length?`<ul class="inv-hyp-list">${shadowEvents.map(ev=>`<li>
+    <div class="inv-hyp-top">${mark(ev.blocked?'fail':'pass',ev.blocked?'已拦截高风险副作用':'影子放行')}<code>${esc(ev.tool_name||ev.tool||'tool')}</code></div>
+    <small>${esc(ev.reason||ev.summary||'')}</small>
+  </li>`).join('')}</ul>`:''
+  const bisectRes=meta.bisect_result||null
+  const bisectBox=bisectRes?`<div class="tr-local"><p>状态：<code>${esc(bisectRes.status)}</code> · 首个回归提交：<code>${esc(bisectRes.first_bad||'-')}</code> · 测试步数：${esc(bisectRes.steps?.length||0)}</p></div>`:''
+
   return `<div class="inv-folds">
     ${driftRows?`<details><summary>L1 静态漂移疑点（${suspects.length}）</summary>${driftRows}</details>`:''}
+    ${shadowRows?`<details><summary>Shadow 影子预演记录（${shadowEvents.length}）</summary>${shadowRows}</details>`:''}
+    ${bisectBox?`<details><summary>Commit Bisect 定位结果</summary>${bisectBox}</details>`:''}
     <details><summary>假设账本（${hyps.length}）</summary>${hypRows}</details>
     ${expRows?`<details open><summary>已导出回归测试（${exportsList.length}）</summary>${expRows}</details>`:''}
     <details><summary>事件时间线（${tl.length}）</summary>${tlRows}</details>
@@ -185,8 +201,8 @@ export async function mountInvestigatorPanel(container,c){
     const actionArea=decisionBlock||(showNew?renderStartForm(project,readonly):
       `<div class="inv-action inv-action-idle">
         <strong>可决定动作</strong>
-        <p>${readonly?'当前为只读归档视图。':hasConfirmed?'已证实假设可直接导出零依赖回归 pytest，或补充新的离线调查。':'可补充新的离线反事实调查，或展开下方假设账本核对每条结论。'}</p>
-        ${readonly?'':`<div class="wb-flex">${hasConfirmed?`<button type="button" class="primary" data-inv-op="export-repro">${ic('check',14)}导出独立 pytest</button>`:''}<button type="button" class="border" data-inv-op="toggle-new">${ic('plus',14)}发起新调查</button></div>`}
+        <p>${readonly?'当前为只读归档视图。':hasConfirmed?'已证实假设可直接导出零依赖回归 pytest 或自动脱敏离线证据页。':'可导出离线证据页留档，或补充新的反事实调查。'}</p>
+        ${readonly?'':`<div class="wb-flex">${hasConfirmed?`<button type="button" class="primary" data-inv-op="export-repro">${ic('check',14)}导出独立 pytest</button>`:''}<button type="button" class="border" data-inv-op="export-bundle">${ic('file',14)}导出离线证据页 (.html)</button><button type="button" class="border" data-inv-op="toggle-new">${ic('plus',14)}发起新调查</button></div>`}
       </div>`)
 
     container.innerHTML=`<section class="inv-card" aria-label="持久化调查单 (L3)">
@@ -246,6 +262,23 @@ export async function mountInvestigatorPanel(container,c){
             c.say?.('已导出零依赖回归 pytest')
           }catch(ex){btn.disabled=false;setNotice(ex.message)}
         }
+        if(op==='export-bundle'&&detail?.meta?.inv_id){
+          btn.disabled=true
+          setNotice('正在生成脱敏离线证据页 (.html)…')
+          try{
+            const res=await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/bundle`,{redact:true})
+            const blob=new Blob([res.html||''],{type:'text/html;charset=utf-8'})
+            const href=URL.createObjectURL(blob)
+            const a=document.createElement('a')
+            a.href=href;a.download=res.filename||'agentbisect-bundle.html'
+            document.body.append(a);a.click();a.remove()
+            setTimeout(()=>URL.revokeObjectURL(href),1500)
+            const redCount=res.redaction_receipt?.total_redactions??0
+            setNotice(`已导出 ${res.filename}（自动脱敏 ${redCount} 处敏感片段）`)
+            c.say?.('已下载离线 HTML 证据页')
+          }catch(ex){setNotice(ex.message)}
+          finally{btn.disabled=false}
+        }
       }
     })
     container.querySelectorAll('[data-pick-inv]').forEach(btn=>{
@@ -261,19 +294,31 @@ export async function mountInvestigatorPanel(container,c){
     })
     const startForm=container.querySelector('.inv-form')
     if(startForm){
+      const modeSel=startForm.elements.mode
+      const guardBox=startForm.querySelector('.inv-live-guard')
+      if(modeSel&&guardBox){
+        modeSel.onchange=()=>{guardBox.hidden=modeSel.value!=='live'}
+      }
       startForm.onsubmit=async e=>{
         e.preventDefault()
         const fd=new FormData(startForm)
         const question=String(fd.get('question')||'').trim()
         const scriptRel=String(fd.get('script_rel')||'').trim()
+        const mode=String(fd.get('mode')||'stub')
         if(!question){setNotice('请输入调查问题。');return}
+        if(mode==='live'&&!startForm.elements.confirm_live?.checked){
+          setNotice('使用真实模型 live 模式前，请先勾选预算与外发确认框。')
+          return
+        }
+        const maxLlm=Number(fd.get('max_llm_calls')||4)
         startForm.inert=true
-        setNotice('正在创建并执行离线调查（stub）…')
+        setNotice(mode==='live'?'正在使用真实模型执行隔离调查…':'正在创建并执行离线调查（stub）…')
         try{
           const created=await request('/api/investigator/start',{
             project,
             question,
-            mode:'stub',
+            mode,
+            ...(mode==='live'?{budget:{max_llm_calls:Math.max(1,Math.min(20,maxLlm))}}:{}),
             ...(scriptRel?{script_rel:scriptRel}:{}),
           })
           activeId=created?.meta?.inv_id||activeId
@@ -281,7 +326,7 @@ export async function mountInvestigatorPanel(container,c){
           showNew=false
           await loadList()
           draw()
-          c.say?.('离线调查单已持久化保存')
+          c.say?.(mode==='live'?'真实模型调查单已保存':'离线调查单已持久化保存')
         }catch(ex){
           startForm.inert=false
           setNotice(ex.message)
