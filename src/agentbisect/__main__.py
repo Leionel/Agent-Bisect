@@ -91,7 +91,7 @@ def main():
 
     mem_cmd = commands.add_parser("memory", help="Inspect or recall cross-version behavioral memory rules")
     mem_cmd.add_argument("action", choices=("list", "recall"))
-    mem_cmd.add_argument("--store", type=Path, default=Path("runs/workbench"))
+    mem_cmd.add_argument("--store", "--root", dest="store", type=Path, default=Path("runs/workbench"))
     mem_cmd.add_argument("--changed", nargs="*", default=[])
     mem_cmd.add_argument("--query", default="")
     mem_cmd.add_argument("--include-superseded", action="store_true")
@@ -102,17 +102,17 @@ def main():
     gate_cmd.add_argument("--changed", nargs="*")
     gate_cmd.add_argument("--repro", type=Path, action="append", default=[])
     gate_cmd.add_argument("--sarif", type=Path)
-    gate_cmd.add_argument("--markdown", type=Path)
+    gate_cmd.add_argument("--markdown", "--pr-md", dest="markdown", type=Path)
 
     bundle_cmd = commands.add_parser("bundle", help="Export a self-contained offline HTML incident bundle")
     bundle_cmd.add_argument("source", type=Path, help="JSON payload file (e.g. investigation meta)")
-    bundle_cmd.add_argument("--output", type=Path, required=True)
+    bundle_cmd.add_argument("--output", "--out", dest="output", type=Path, required=True)
     bundle_cmd.add_argument("--title", default="AgentBisect Incident Bundle")
     bundle_cmd.add_argument("--no-sanitize", action="store_true")
 
     san_cmd = commands.add_parser("sanitize", help="Redact secrets, emails, and host paths with an audit receipt")
     san_cmd.add_argument("target", type=Path)
-    san_cmd.add_argument("--output", type=Path)
+    san_cmd.add_argument("--output", "--out", dest="output", type=Path)
     san_cmd.add_argument("--in-place", action="store_true")
     san_cmd.add_argument("--receipt", type=Path)
 

@@ -259,13 +259,13 @@ mcp:
 以下 7 个子命令基于纯 Python 3.12 标准库实现，启动时不导入 `openjiuwen`，可直接用于本地排障或 CI/CD 流水线：
 
 ```powershell
-& $py -m agentbisect doctor                                        # 检查环境、Git、端口与脱敏模块
-& $py -m agentbisect quickstart --output runs/qs-demo              # 一键生成离线演示调查与 HTML 证据页
-& $py -m agentbisect ci-gate --repo . --sarif out.sarif.json --pr-md pr.md  # Fail-Closed 门禁 + SARIF 2.1.0
-& $py -m agentbisect bisect --repo . --good HEAD~3 --bad HEAD --pytest test_repro.py
-& $py -m agentbisect memory list --root runs/workbench             # 查看/召回跨版本行为记忆规则
-& $py -m agentbisect bundle --input inv.json --out bundle.html     # 导出单文件离线脱敏 HTML 证据页
-& $py -m agentbisect sanitize --target runs/audit --out runs/clean # 脱敏并输出 redaction_receipt.json
+& $py -m agentbisect doctor                                            # 检查环境、Git、端口与脱敏模块
+& $py -m agentbisect quickstart --output runs/qs-demo                  # 一键生成离线演示调查与 HTML 证据页
+& $py -m agentbisect ci-gate . --sarif out.sarif.json --markdown pr.md # Fail-Closed 门禁 + SARIF 2.1.0
+& $py -m agentbisect bisect . --good HEAD~3 --bad HEAD --pytest test_repro.py
+& $py -m agentbisect memory list --store runs/workbench                # 查看/召回跨版本行为记忆规则
+& $py -m agentbisect bundle inv.json --output bundle.html              # 导出单文件离线脱敏 HTML 证据页
+& $py -m agentbisect sanitize runs/audit --output runs/clean           # 脱敏并输出 redaction_receipt.json
 ```
 
 ## openJiuwen 插件：`plugins/flight-recorder`
