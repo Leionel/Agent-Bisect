@@ -1,5 +1,6 @@
 """Loopback workbench. Each experiment forks a frozen openJiuwen checkpoint."""
 import asyncio
+import base64
 from contextlib import asynccontextmanager
 from inspect import iscoroutinefunction
 from hashlib import sha256
@@ -21,22 +22,26 @@ from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 from starlette.staticfiles import StaticFiles
 
+from .artifacts import scrub_container_artifact
 from .behavior_memory import BehaviorMemoryStore, BehaviorRule
 from .bisect_git import bisect_commits, make_script_predicate
 from .bundle import render_incident_html
+from .chaos import run_chaos_suite, run_demo_chaos_suite
 from .checkpoint import Store, local_path, write_json
-from .ci_gate import run_ci_gate, run_doctor, run_quickstart
+from .ci_gate import render_ci_template, run_ci_gate, run_doctor, run_quickstart
 from .diagnose import audit_run, investigate_manifest
+from .folder_snapshots import FolderSnapshotStore
 from .handoff import SUITES, Office, Releases, Tickets, capture
 from .intake import draft_manifest, scan_repo
 from .investigator import InvestigationStore, run_investigation
 from .operators import execute_artifact_deep_scan
 from .parts import inspect
 from .patch_compete import GateCase, PatchCandidate, compete_patches
+from .regression_suite import RegressionSuiteRunner, build_postmortem_markdown
 from .runner import GenericRunner, Manifest, load_callable
 from .runs import Interventions, diff_runs, _write_json
-from .sanitize import sanitize_path, sanitize_payload, sanitize_text, scan_for_secrets
-from .shadow_replay import ShadowDryRunLedger
+from .sanitize import sanitize_path, sanitize_payload, sanitize_text, scan_for_secrets, scan_prompt_injection, strip_zero_width
+from .shadow_replay import ShadowDryRunLedger, simulate_time_travel_fork
 from .step_bisect import bisect_steps
 from .trace import trace_script
 from .workspace import Source, experiment, frozen_workspace, input_preview
@@ -1164,6 +1169,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                     pass
                 return chunks
 
+            injection_hits: list[dict] = []
             if ext in {".pptx", ".xlsx", ".docx", ".zip"}:
                 with tempfile.TemporaryDirectory(prefix="ab_checkup_") as td:
                     fp = Path(td) / filename
@@ -1197,18 +1203,21 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                             "label": "发现嵌套附件/源工作簿",
                             "detail": f"文件内部嵌入了：{emb}",
                         })
-                    # Recursively scan outer & nested zip text/xml members for secrets
+                    # Recursively scan outer & nested zip text/xml members for secrets & prompt injection
                     chunks = _scan_zip_secrets_recursive(raw_bytes, depth=0)
                     joined = "\n".join(chunks)
                     secret_hits = scan_for_secrets(joined)
+                    injection_hits = scan_prompt_injection(joined)
                     text_for_recall = f"{filename} " + " ".join(f["label"] + " " + f["detail"] for f in findings)
             else:
                 text = raw_bytes.decode("utf-8", errors="replace")
                 secret_hits = scan_for_secrets(text)
-                clean_full, rec = sanitize_text(text[:32000])
+                injection_hits = scan_prompt_injection(text)
+                stripped, zw_n = strip_zero_width(text[:32000])
+                clean_full, rec = sanitize_text(stripped)
                 sanitized_text_full = clean_full
-                redaction_count = sum(rec.values()) if isinstance(rec, dict) else 0
-                if secret_hits or redaction_count > 0:
+                redaction_count = (sum(rec.values()) if isinstance(rec, dict) else 0) + zw_n
+                if secret_hits or injection_hits or redaction_count > 0:
                     sanitized_preview = clean_full[:600]
                 text_for_recall = f"{filename} {text[:400]}"
 
@@ -1218,6 +1227,13 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                     "severity": "high",
                     "label": "疑似包含敏感信息/密钥",
                     "detail": f"检测到 {rule_name} 敏感模式（已自动打码，不展示原文）",
+                })
+            for inj in injection_hits:
+                findings.append({
+                    "kind": f"prompt_injection:{inj['rule']}",
+                    "severity": "high",
+                    "label": "疑似间接提示词注入（收前防投毒）",
+                    "detail": f"{inj['label']}：{inj['snippet']}",
                 })
 
             mem_store = _get_mem_store(create=False)
@@ -1869,6 +1885,283 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             logging.exception("L2 trace failed")
             return JSONResponse({"error": "L2 隔离试跑未完成"}, 500)
 
+    async def api_checkup_scrub(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            raw_ctype = request.headers.get("content-type") or ""
+            ctype = raw_ctype.lower()
+            filename = "document.txt"
+            raw_bytes = b""
+            strip_embeddings = True
+            if "multipart/form-data" in ctype:
+                from email.parser import BytesParser
+                from email.policy import default as email_policy
+                raw_body = await request.body()
+                if len(raw_body) > 17 * 1024 * 1024:
+                    return JSONResponse({"error": "文件超过 16 MB 限制"}, 413)
+                msg = BytesParser(policy=email_policy).parsebytes(
+                    f"Content-Type: {raw_ctype}\r\nMIME-Version: 1.0\r\n\r\n".encode("latin-1", errors="ignore") + raw_body
+                )
+                found_part = None
+                if msg.is_multipart():
+                    for part in msg.iter_parts():
+                        pname = part.get_param("name", header="content-disposition")
+                        if pname == "strip_embeddings":
+                            val = (part.get_payload(decode=True) or b"").decode("utf-8", errors="ignore").strip().lower()
+                            strip_embeddings = val not in ("0", "false", "no")
+                        elif pname == "file" or part.get_filename():
+                            found_part = part
+                if found_part is None:
+                    raise ValueError("请上传需要洗净的文件")
+                filename = Path(found_part.get_filename() or "upload.bin").name
+                raw_bytes = found_part.get_payload(decode=True) or b""
+            else:
+                body = await request.json()
+                if not isinstance(body, dict):
+                    raise ValueError("请求格式无效")
+                filename = Path(str(body.get("filename") or "snippet.txt")).name
+                strip_embeddings = bool(body.get("strip_embeddings", True))
+                raw_bytes = str(body.get("content") or "").encode("utf-8")
+            if len(raw_bytes) > 16 * 1024 * 1024:
+                return JSONResponse({"error": "文件超过 16 MB 限制"}, 413)
+
+            ext = Path(filename).suffix.lower()
+            if ext in {".pptx", ".xlsx", ".docx", ".zip"}:
+                scrubbed = await run_in_threadpool(
+                    scrub_container_artifact,
+                    raw_bytes,
+                    strip_comments=True,
+                    strip_hidden_sheets=True,
+                    strip_embeddings=strip_embeddings,
+                )
+                cleaned_bytes = scrubbed["cleaned_bytes"]
+                after_rep = scrubbed["after"]
+                before_rep = scrubbed["before"]
+                return JSONResponse(
+                    {
+                        "mode": "container",
+                        "filename": f"clean-{filename}",
+                        "removed_parts": scrubbed["removed_parts"],
+                        "removed_hidden_sheets": scrubbed["removed_hidden_sheets"],
+                        "before_counts": {
+                            "hidden_sheets": len(before_rep["hidden_sheets"]),
+                            "comments": len(before_rep["comment_parts"]),
+                            "embedded_parts": len(before_rep["embedded_parts"]),
+                        },
+                        "after_counts": {
+                            "hidden_sheets": len(after_rep["hidden_sheets"]),
+                            "comments": len(after_rep["comment_parts"]),
+                            "embedded_parts": len(after_rep["embedded_parts"]),
+                        },
+                        "verified_clean": scrubbed["verified_clean"],
+                        "download_b64": base64.b64encode(cleaned_bytes).decode("ascii"),
+                    },
+                    headers={"Cache-Control": "no-store"},
+                )
+            text = raw_bytes.decode("utf-8", errors="replace")
+            stripped, zw_n = strip_zero_width(text)
+            cleaned, counts = sanitize_text(stripped)
+            residual_secrets = scan_for_secrets(cleaned)
+            return JSONResponse(
+                {
+                    "mode": "text",
+                    "filename": f"clean-{filename}",
+                    "sanitized_text": cleaned,
+                    "zero_width_removed": zw_n,
+                    "redactions": sum(counts.values()) + zw_n,
+                    "by_rule": counts,
+                    "verified_clean": len(residual_secrets) == 0,
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, 400)
+        except Exception:
+            logging.exception("Artifact scrub failed")
+            return JSONResponse({"error": "文件洗净未完成，请确认文件格式有效"}, 500)
+
+    def _snap_store():
+        return FolderSnapshotStore(root)
+
+    async def api_folder_snapshots(request):
+        source_id = request.path_params["source_id"]
+        if request.method == "GET":
+            if tracker is None:
+                return JSONResponse({"snapshots": []}, headers={"Cache-Control": "no-store"})
+            with tracker.lock:
+                row = tracker.rows.get(source_id)
+            if row is None or row.get("kind") not in ("local", "sync"):
+                return JSONResponse({"error": "找不到已追踪的本地目录"}, 404)
+            try:
+                rows = _snap_store().list(source_id)
+                return JSONResponse({"source_id": source_id, "snapshots": rows}, headers={"Cache-Control": "no-store"})
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, 400)
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            if tracker is None:
+                raise ValueError("当前未启用目录追踪")
+            with tracker.lock:
+                row = tracker.rows.get(source_id)
+            if row is None or row.get("kind") not in ("local", "sync"):
+                raise ValueError("找不到已追踪的本地目录")
+            target_dir = Path(row["target"])
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            action = str(body.get("action") or "create").strip()
+            store = _snap_store()
+            if action == "create":
+                label = str(body.get("label") or "操作前快照").strip()
+                async with bench.writer:
+                    meta = await run_in_threadpool(store.create, source_id, target_dir, label=label)
+                return JSONResponse({"snapshot": meta, "snapshots": store.list(source_id)}, headers={"Cache-Control": "no-store"})
+            snap_id = str(body.get("snap_id") or "").strip()
+            if not snap_id:
+                raise ValueError("请指定快照编号 (snap_id)")
+            if action == "preview_restore":
+                preview = await run_in_threadpool(store.preview_restore, source_id, target_dir, snap_id)
+                return JSONResponse({"preview": preview}, headers={"Cache-Control": "no-store"})
+            if action == "restore":
+                async with bench.writer:
+                    res = await run_in_threadpool(store.restore, source_id, target_dir, snap_id)
+                return JSONResponse({"result": res, "snapshots": store.list(source_id)}, headers={"Cache-Control": "no-store"})
+            if action == "delete":
+                async with bench.writer:
+                    res = await run_in_threadpool(store.delete, source_id, snap_id)
+                return JSONResponse({"result": res, "snapshots": store.list(source_id)}, headers={"Cache-Control": "no-store"})
+            raise ValueError(f"不支持的快照操作: {action}")
+        except (FileNotFoundError, ValueError) as exc:
+            code = 404 if isinstance(exc, FileNotFoundError) else 400
+            return JSONResponse({"error": str(exc)}, code)
+        except Exception:
+            logging.exception("Folder snapshot failed")
+            return JSONResponse({"error": "文件夹快照操作未完成"}, 500)
+
+    async def api_ci_template(request):
+        target = str(request.query_params.get("target") or "github").strip()
+        try:
+            tpl = render_ci_template(target)
+            return JSONResponse(tpl, headers={"Cache-Control": "no-store"})
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, 400)
+
+    async def api_chaos(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            preset = str(body.get("preset") or "").strip()
+            out_dir = root / "chaos" / uuid4().hex[:8]
+            if preset == "demo":
+                res = await run_in_threadpool(run_demo_chaos_suite, out_dir)
+                return JSONResponse(res, headers={"Cache-Control": "no-store"})
+            source_id = str(body.get("source_id") or "").strip()
+            script_rel = str(body.get("script_rel") or "").strip()
+            if not source_id or tracker is None:
+                raise ValueError("请选择已追踪的本地目录或使用 preset='demo'")
+            with tracker.lock:
+                row = tracker.rows.get(source_id)
+            if row is None or row.get("kind") not in ("local", "sync"):
+                raise ValueError("找不到已追踪的本地目录")
+            target_repo = Path(row["target"])
+            if not script_rel:
+                prof = await run_in_threadpool(scan_repo, target_repo)
+                py_files = prof.get("python_files") or []
+                script_rel = next((f for f in py_files if re.search(r"(?:main|app|agent)\.py$", f, re.I)), py_files[0] if py_files else "")
+            if not script_rel:
+                raise ValueError("未找到可打靶的 Python 脚本，请手动指定 script_rel")
+            res = await run_in_threadpool(run_chaos_suite, target_repo, script_rel, output_dir=out_dir)
+            return JSONResponse(res, headers={"Cache-Control": "no-store"})
+        except (FileNotFoundError, ValueError) as exc:
+            code = 404 if isinstance(exc, FileNotFoundError) else 400
+            return JSONResponse({"error": str(exc)}, code)
+        except Exception:
+            logging.exception("Chaos suite failed")
+            return JSONResponse({"error": "混沌打靶执行未完成"}, 500)
+
+    async def api_replay_fork(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            diverge_at = max(1, int(body.get("diverge_at") or 3))
+            override_note = str(body.get("override_note") or "").strip()
+            turns = body.get("steps") if isinstance(body.get("steps"), list) else []
+            inv_id = str(body.get("inv_id") or "").strip()
+            if not turns and inv_id:
+                try:
+                    loaded = inv_store.load(inv_id)
+                    tl = loaded.get("timeline") or []
+                    idx = 0
+                    for ev in tl:
+                        if ev.get("kind") in ("tool_call", "bisect", "step_bisect"):
+                            idx += 1
+                            pl = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
+                            tname = str(pl.get("tool") or ev.get("kind") or f"step_{idx}")
+                            turns.append({
+                                "iteration": idx,
+                                "tool": tname,
+                                "summary": f"历史事件：{tname}",
+                                "output": str(pl.get("status") or "recorded"),
+                            })
+                        if idx >= 8:
+                            break
+                except FileNotFoundError:
+                    pass
+            res = await run_in_threadpool(
+                simulate_time_travel_fork,
+                turns,
+                diverge_at=diverge_at,
+                override_note=override_note,
+            )
+            return JSONResponse(res, headers={"Cache-Control": "no-store"})
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, 400)
+        except Exception:
+            logging.exception("Time travel replay fork failed")
+            return JSONResponse({"error": "时间旅行分叉重放未完成"}, 500)
+
+    async def api_suite(request):
+        runner = RegressionSuiteRunner(root)
+        if request.method == "GET":
+            discovered = [p.name for p in runner.discover_tests()]
+            history_rows = runner.list_history(limit=12)
+            return JSONResponse(
+                {"discovered_tests": discovered, "history": history_rows},
+                headers={"Cache-Control": "no-store"},
+            )
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            async with bench.writer:
+                res = await run_in_threadpool(runner.run_suite)
+            return JSONResponse(res, headers={"Cache-Control": "no-store"})
+        except Exception:
+            logging.exception("Regression suite run failed")
+            return JSONResponse({"error": "批量回归套件执行未完成"}, 500)
+
+    async def inv_postmortem(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            inv_id = request.path_params["inv_id"]
+            loaded = inv_store.load(inv_id)
+            all_invs = inv_store.list_all()
+            pm = build_postmortem_markdown(loaded, all_investigations=all_invs)
+            return JSONResponse(pm, headers={"Cache-Control": "no-store"})
+        except FileNotFoundError as exc:
+            return JSONResponse({"error": str(exc)}, 404)
+        except Exception:
+            logging.exception("Postmortem generation failed")
+            return JSONResponse({"error": "复盘单生成未完成"}, 500)
+
     app = Starlette(lifespan=None if _source else lifespan, routes=[Route("/api/workspace", workspace),
                             Route("/api/labs/{kind}", start_lab, methods=["POST"]),
                             Route("/api/labs/{kind}/{uid}", read_lab),
@@ -1904,13 +2197,20 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                             Route("/api/investigator/{inv_id}/step-bisect", inv_step_bisect, methods=["POST"]),
                             Route("/api/investigator/{inv_id}/export-repro", inv_export_repro, methods=["POST"]),
                             Route("/api/investigator/{inv_id}/bundle", inv_bundle, methods=["POST"]),
+                            Route("/api/investigator/{inv_id}/postmortem", inv_postmortem, methods=["POST"]),
                             Route("/api/patch-compete", api_patch_compete, methods=["GET", "POST"]),
                             Route("/api/patch-compete/{uid}", api_patch_compete_detail),
                             Route("/api/patch-compete/{uid}/pytest", api_patch_compete_pytest),
                             Route("/api/safe-rehearse", api_safe_rehearse, methods=["POST"]),
                             Route("/api/memory", api_memory, methods=["GET", "POST"]),
                             Route("/api/checkup", api_checkup, methods=["POST"]),
+                            Route("/api/checkup/scrub", api_checkup_scrub, methods=["POST"]),
+                            Route("/api/tracking/{source_id}/snapshots", api_folder_snapshots, methods=["GET", "POST"]),
                             Route("/api/ci-gate", api_ci_gate, methods=["POST"]),
+                            Route("/api/ci-template", api_ci_template),
+                            Route("/api/chaos", api_chaos, methods=["POST"]),
+                            Route("/api/replay/fork", api_replay_fork, methods=["POST"]),
+                            Route("/api/suite", api_suite, methods=["GET", "POST"]),
                             Route("/api/doctor", api_doctor),
                             Route("/api/quickstart", api_quickstart, methods=["POST"]),
                             Route("/api/sanitize", api_sanitize, methods=["POST"]),

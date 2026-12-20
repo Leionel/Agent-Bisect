@@ -1,7 +1,46 @@
 import {ic} from './icons.js'
-import {esc,link,url} from './shared.js'
+import {esc,link,url,mark} from './shared.js'
 import {conversation} from './conversation.js'
 import {intent} from './agent-plan.js'
+import {openConfirmModal} from './command_palette.js'
+
+function renderTopologySvg(profile){
+  const entries=(profile.agents?.length?profile.agents:(profile.entrypoints||[])).slice(0,4).map(x=>({
+    label:String(x.id||x.class_name||x.kind||x.file||'entry').slice(0,18),
+    sub:String(x.file||'').slice(0,22),
+  }))
+  if(!entries.length)entries.push({label:'repo_entry',sub:(profile.python_files?.[0]||'main.py').slice(0,22)})
+  const tools=(profile.tools||[]).slice(0,6).map(t=>({
+    label:String(t.name||'tool').slice(0,18),
+    effect:t.effect||'unknown',
+  }))
+  const targets=[]
+  for(const sf of (profile.state_files||[]).slice(0,3))targets.push({label:String(sf).slice(0,20),risk:'state'})
+  for(const db of Object.keys(profile.sqlite_schemas||{}).slice(0,2))targets.push({label:String(db).slice(0,20),risk:'db'})
+  for(const dr of (profile.drift_suspects||[]).slice(0,3))targets.push({label:String(dr.kind||'drift').slice(0,20),risk:'drift'})
+  if(!targets.length)targets.push({label:'no_state_risk',risk:'clean'})
+
+  const rows=Math.max(entries.length,tools.length||1,targets.length)
+  const h=Math.max(150,48+rows*46)
+  const pos=(arr,x)=>arr.map((item,i)=>({...item,x,y:44+i*((h-64)/Math.max(1,arr.length))}))
+  const c1=pos(entries,16), c2=pos(tools.length?tools:[{label:'(no tools)',effect:'read'}],260), c3=pos(targets,504)
+  const lines=[]
+  for(const a of c1)for(const b of c2)lines.push(`<path d="M ${a.x+168} ${a.y+18} C ${a.x+208} ${a.y+18}, ${b.x-40} ${b.y+18}, ${b.x} ${b.y+18}" fill="none" stroke="#c5d6f0" stroke-width="1.4"/>`)
+  for(const b of c2)for(const d of c3)lines.push(`<path d="M ${b.x+168} ${b.y+18} C ${b.x+208} ${b.y+18}, ${d.x-40} ${d.y+18}, ${d.x} ${d.y+18}" fill="none" stroke="${d.risk==='drift'?'#f0a49e':'#c5d6f0'}" stroke-width="${d.risk==='drift'?'1.8':'1.4'}"/>`)
+
+  const toolColor=e=>(e==='external_write'||e==='external_irreversible')?['#fff5f4','#d9483b','#a1261b']:e==='local_write'?['#fffaf0','#d69e2e','#8a5100']:['#f4fcf7','#34a866','#11643c']
+  const tgtColor=r=>r==='drift'?['#fff5f4','#d9483b','#a1261b']:r==='db'||r==='state'?['#f3f7ff','#4b7cf3','#143c9e']:['#f4fcf7','#34a866','#11643c']
+  const node=(n,fill,stroke,txt,sub='')=>`<g class="tr-topo-node"><rect x="${n.x}" y="${n.y}" width="168" height="36" rx="8" fill="${fill}" stroke="${stroke}" stroke-width="1.2"/><text x="${n.x+10}" y="${n.y+(sub?15:22)}" font-size="11" font-weight="600" fill="${txt}">${esc(n.label)}</text>${sub?`<text x="${n.x+10}" y="${n.y+28}" font-size="9.5" fill="#5e728e">${esc(sub)}</text>`:''}</g>`
+  return `<div class="tr-topo-wrap"><svg class="tr-topo-svg" viewBox="0 0 692 ${h}" role="img" aria-label="L1 静态影响拓扑图">
+    <text x="16" y="22" font-size="10.5" font-weight="700" fill="#466080">入口 / Agent</text>
+    <text x="260" y="22" font-size="10.5" font-weight="700" fill="#466080">工具（按副作用分级）</text>
+    <text x="504" y="22" font-size="10.5" font-weight="700" fill="#466080">状态 / 数据库 / 漂移疑点</text>
+    ${lines.join('')}
+    ${c1.map(n=>node(n,'#f2f7ff','#5b8af5','#143a96',n.sub)).join('')}
+    ${c2.map(n=>{const [f,s,t]=toolColor(n.effect);return node(n,f,s,t,n.effect)}).join('')}
+    ${c3.map(n=>{const [f,s,t]=tgtColor(n.risk);return node(n,f,s,t,n.risk)}).join('')}
+  </svg></div>`
+}
 
 const kinds={local:'本地文件夹',sync:'云盘同步目录',git:'远程 Git'}
 const change={added:'新增',modified:'修改',deleted:'删除'}
@@ -58,11 +97,15 @@ function source(c,r){
     <div class="wb-flex"><button data-action="ask">讨论检查结果 ${ic('right',14)}</button>
     ${!git?'<button class="border" data-action="intake">静态读仓 (L1)</button>':''}
     ${!git?'<button class="border" data-action="trace">隔离试跑 (L2)</button>':''}
+    ${!git?'<button class="border" data-action="chaos">混沌打靶</button>':''}
+    ${!git?'<button class="border" data-action="snapshots">快照后悔药</button>':''}
     ${!git?'<button class="border" data-action="cigate">CI 门禁预检</button>':''}
     ${plan?link({p:c.p,t:'project',plan},'查看项目实验方案','branch'):''}</div>
     ${plan?'<small>项目实验使用原有样例，无法验证外部目录里的代码。</small>':''}</div></div>
     <div class="tr-intake"></div>
     <div class="tr-trace"></div>
+    <div class="tr-chaos"></div>
+    <div class="tr-snaps"></div>
     <div class="tr-cigate"></div>
     <div class="tr-dialog"></div>
     <small>比较基准 ${time(r.baseline)}　最近成功 ${time(r.checked)}</small>
@@ -164,6 +207,7 @@ export async function mountTracking(c){
         const envs=(profile.env_vars||[]).map(k=>`<code>${esc(k)}</code>`).join(' ')
         box.innerHTML=`<div class="tr-local">
           <p><strong>L1 静态读仓结果</strong> · 分类：<code>${esc(profile.classification)}</code> · 框架：${esc((profile.frameworks||[]).join(', ')||'未识别')} · Python 文件：${esc(profile.python_files?.length||0)}</p>
+          ${renderTopologySvg(profile)}
           <p>L2 零改码首跑：${cap.can_l2_zero_edit?'<strong>支持</strong>（入口：'+esc((cap.supported_entries||[]).join(', '))+'）':'<strong>受限</strong>（'+esc(cap.degradation_reason||'需手动适配')+'）'}</p>
           ${tools?`<p>识别工具（${profile.tools.length}）：</p><ul>${tools}</ul>`:'<p>未识别到工具绑定。</p>'}
           ${drifts?`<p>Spec-vs-Code 漂移疑点（${profile.drift_suspects.length}）：</p><ul>${drifts}</ul>`:''}
@@ -277,6 +321,100 @@ export async function mountTracking(c){
       }
       return
     }
+    if(op==='chaos'){
+      const box=card.querySelector('.tr-chaos')
+      if(box.innerHTML){box.innerHTML='';button.textContent='混沌打靶';return}
+      card.inert=true
+      state.textContent='正在隔离副本发射 3 颗混沌故障子弹（原目录零改动）…'
+      try{
+        const res=await c.post('chaos',{source_id:id})
+        if(!page.isConnected)return
+        const cards=(res.probes||[]).map(p=>`<div class="chaos-probe is-${esc(p.status)}">
+          <div class="wb-flex">${mark(p.status==='resilient'?'pass':p.status==='breached'?'fail':null,p.status==='resilient'?'扛住':p.status==='breached'?'被击穿':'已跳过')}<strong>${esc(p.label)}</strong></div>
+          <small>${esc(p.summary)}</small>
+        </div>`).join('')
+        const breached=(res.probes||[]).filter(p=>p.status==='breached')
+        box.innerHTML=`<div class="tr-local">
+          <div class="wb-flex"><strong>混沌红队抗压靶牌</strong><span class="chaos-score ${res.breached_count?'is-bad':''}">抗压 ${esc(res.resilient_count)}/${esc(res.total_probes)} · 击穿 ${esc(res.breached_count)}</span><small>真实外发 0 次</small></div>
+          <div class="chaos-grid">${cards}</div>
+          ${breached.length?`<div class="wb-flex"><button type="button" class="primary" data-chaos-to-l3>${ic('branch',14)}将击穿项带入 L3 调查</button></div>`:''}
+        </div>`
+        box.querySelector('[data-chaos-to-l3]')?.addEventListener('click',async()=>{
+          try{
+            const created=await c.post('investigator/start',{
+              project:c.p,source_id:id,script_rel:res.script_rel,mode:'stub',run_now:false,
+              question:`排查混沌打靶击穿项：${breached.map(b=>b.label).join('、')}`,
+              initial_hypotheses:breached.map((b,idx)=>({hyp_id:`C${idx+1}`,statement:`[${b.id}] ${b.summary}`,prediction:'修复后重跑混沌打靶应转为 resilient'})),
+            })
+            c.say?.('已带入混沌击穿项并创建 L3 调查单')
+            location.hash=url({p:c.p,t:'debug',...(created?.meta?.inv_id?{inv:created.meta.inv_id}:{})})
+          }catch(ex){state.textContent=ex.message}
+        })
+        button.textContent='收起打靶'
+        state.textContent=''
+      }catch(ex){state.textContent=ex.message}
+      finally{card.inert=false}
+      return
+    }
+    if(op==='snapshots'){
+      const box=card.querySelector('.tr-snaps')
+      if(box.innerHTML){box.innerHTML='';button.textContent='快照后悔药';return}
+      const paintSnaps=async(msg='')=>{
+        const data=await c.get(`tracking/${encodeURIComponent(id)}/snapshots`)
+        const snaps=data.snapshots||[]
+        box.innerHTML=`<div class="tr-local">
+          <div class="wb-flex"><strong>本地文件夹快照与后悔药（保留最近 5 份，自动跳过 .git/.env）</strong>
+            <button type="button" class="primary" data-snap-create>${ic('plus',14)}操作前拍快照</button>
+          </div>
+          ${msg?`<p class="inv-note" role="status">${esc(msg)}</p>`:''}
+          ${snaps.length?`<ul class="tr-snap-list">${snaps.map(s=>`<li>
+            <div class="tr-snap-meta"><code>${esc(s.snap_id.slice(0,14))}</code><strong>${esc(s.label)}</strong><span>${esc(s.file_count)} 个文件</span></div>
+            <div class="wb-flex">
+              <button type="button" class="border" data-snap-restore="${esc(s.snap_id)}">还原到此快照</button>
+              <button type="button" class="border" data-snap-del="${esc(s.snap_id)}">删除</button>
+            </div>
+          </li>`).join('')}</ul>`:'<p class="inv-empty">尚未创建快照。让 AI 批量修改目录前先拍一张，改坏随时一键回退。</p>'}
+        </div>`
+        box.querySelector('[data-snap-create]')?.addEventListener('click',async()=>{
+          try{
+            await c.post(`tracking/${encodeURIComponent(id)}/snapshots`,{action:'create',label:'操作前手动快照'})
+            c.say?.('已拍摄安全快照')
+            await paintSnaps('已保存当前目录快照，改坏可随时一键还原。')
+          }catch(ex){state.textContent=ex.message}
+        })
+        box.querySelectorAll('[data-snap-restore]').forEach(rb=>{
+          rb.onclick=async()=>{
+            const snapId=rb.dataset.snapRestore
+            try{
+              const {preview}=await c.post(`tracking/${encodeURIComponent(id)}/snapshots`,{action:'preview_restore',snap_id:snapId})
+              const ok=await openConfirmModal({
+                title:'确认还原本地目录到快照',
+                message:`将覆盖恢复 ${(preview.will_restore_modified||[]).length} 个修改文件、补回 ${(preview.will_restore_deleted||[]).length} 个已删文件、清理 ${(preview.will_remove_added||[]).length} 个新增文件。`,
+                detail:'安全保证：执行还原前系统会先自动拍一份 auto-pre-restore 备份，可二次反悔；绝不触碰 .git 与 .env。',
+                confirmLabel:'确认还原',
+                cancelLabel:'取消',
+                tone:'warn',
+              })
+              if(!ok)return
+              const out=await c.post(`tracking/${encodeURIComponent(id)}/snapshots`,{action:'restore',snap_id:snapId})
+              c.say?.('已还原到所选快照并生成二次备份')
+              await paintSnaps(`已还原 ${(out.result?.restored_files||[]).length} 个文件，已备份当前态为 ${String(out.result?.backup_snap_id||'').slice(0,14)}。`)
+            }catch(ex){state.textContent=ex.message}
+          }
+        })
+        box.querySelectorAll('[data-snap-del]').forEach(db=>{
+          db.onclick=async()=>{
+            try{
+              await c.post(`tracking/${encodeURIComponent(id)}/snapshots`,{action:'delete',snap_id:db.dataset.snapDel})
+              await paintSnaps('已删除快照。')
+            }catch(ex){state.textContent=ex.message}
+          }
+        })
+      }
+      try{await paintSnaps();button.textContent='收起快照'}
+      catch(ex){state.textContent=ex.message}
+      return
+    }
     if(op==='cigate'){
       const box=card.querySelector('.tr-cigate')
       if(box.innerHTML){box.innerHTML='';button.textContent='CI 门禁预检';return}
@@ -286,11 +424,20 @@ export async function mountTracking(c){
         const {report}=await c.post('ci-gate',{id})
         if(!page.isConnected)return
         const v=report.verdict||{}
+        const cd=report.contract_diff||null
         const relLabel=v.release==='allow'?'放行 (allow)':v.release==='block'?'阻断 (block)':'待定 (hold)'
+        const cdHtml=cd&&(cd.breaking?.length||cd.behavioral?.length)?`<div class="tr-rules"><strong>契约变更检测：BREAKING ${cd.breaking?.length||0} · BEHAVIORAL ${cd.behavioral?.length||0}</strong><ul>${(cd.breaking||[]).map(x=>`<li>${mark('fail','BREAKING')} ${esc(x.summary)}</li>`).join('')}${(cd.behavioral||[]).map(x=>`<li>${mark(null,'BEHAVIORAL')} ${esc(x.summary)}</li>`).join('')}</ul></div>`:''
         box.innerHTML=`<div class="tr-local">
           <div class="wb-flex"><p><strong>CI 门禁结论：${esc(relLabel)}</strong> · 探针数 <code>${esc(report.executed_probes)}</code> · 漂移疑点 <code>${esc(report.drift_suspects?.length||0)}</code> · 命中规则 <code>${esc(report.impacted_rules?.length||0)}</code></p>
             <button type="button" class="border" data-dl-sarif>${ic('file',14)}下载 SARIF 2.1.0</button>
             <button type="button" class="border" data-dl-md>${ic('copy',14)}下载 PR Markdown</button>
+          </div>
+          ${cdHtml}
+          <div class="wb-flex" style="margin:6px 0">
+            <small>一键接入 CI / Git Hook：</small>
+            <button type="button" class="border" data-dl-tpl="github">GitHub Actions</button>
+            <button type="button" class="border" data-dl-tpl="gitcode">GitCode CI</button>
+            <button type="button" class="border" data-dl-tpl="pre-commit">pre-commit 钩子</button>
           </div>
           <details><summary>查看 PR 评论 Markdown</summary><pre>${esc(report.markdown||'')}</pre></details>
         </div>`
@@ -308,6 +455,15 @@ export async function mountTracking(c){
         box.querySelector('[data-dl-md]')?.addEventListener('click',()=>{
           dlText(`${report.repo||'agentbisect'}-pr-gate.md`,'text/markdown;charset=utf-8',report.markdown||'')
           c.say?.('已下载 PR 门禁 Markdown')
+        })
+        box.querySelectorAll('[data-dl-tpl]').forEach(tb=>{
+          tb.onclick=async()=>{
+            try{
+              const tpl=await c.get(`ci-template?target=${encodeURIComponent(tb.dataset.dlTpl)}`)
+              dlText(tpl.filename.split('/').pop(),'text/plain;charset=utf-8',tpl.content||'')
+              c.say?.(`已下载 ${tpl.filename}`)
+            }catch(ex){state.textContent=ex.message}
+          }
         })
         button.textContent='收起门禁'
         state.textContent=''

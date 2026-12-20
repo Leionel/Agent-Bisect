@@ -592,6 +592,20 @@ def compete_patches(
             "cases": case_rows,
         })
 
+    # Compute relative elapsed ratio & overhead warning vs baseline (never auto-fails a gate)
+    baseline_row = next((r for r in results if r["kind"] == "baseline"), None)
+    baseline_ms = (
+        float(baseline_row["elapsed_ms"])
+        if (baseline_row and float(baseline_row["elapsed_ms"]) > 0)
+        else min((float(r["elapsed_ms"]) for r in results if float(r["elapsed_ms"]) > 0), default=1.0)
+    )
+    for r in results:
+        ratio = round(float(r["elapsed_ms"]) / max(baseline_ms, 1.0), 2)
+        r["elapsed_ratio"] = ratio
+        r["overhead_warning"] = bool(
+            r["kind"] != "baseline" and ratio >= 2.5 and float(r["elapsed_ms"]) >= 200.0
+        )
+
     # Rank: all 4 gates pass > all present gates pass > non-baseline > non-lazy > fewer diff lines
     kind_rank = {"code_patch": 0, "prompt_patch": 1, "lazy_control": 2, "baseline": 3}
     ranked = sorted(

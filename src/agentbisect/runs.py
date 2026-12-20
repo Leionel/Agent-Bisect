@@ -401,6 +401,47 @@ class RunStore:
         return target
 
 
+def detect_tool_loops(events: list[dict[str, Any]], *, threshold: int = 3) -> list[dict[str, Any]]:
+    """Detect consecutive identical (tool_name, canonical_args_sha256) loops >= threshold."""
+    min_run = max(2, int(threshold))
+    has_finish = any(
+        ev.get("kind") == "tool" and (ev.get("payload") or {}).get("phase") == "finish"
+        for ev in events
+    )
+    calls: list[tuple[int, str, str]] = []
+    for idx, ev in enumerate(events):
+        if ev.get("kind") != "tool":
+            continue
+        payload = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
+        phase = payload.get("phase")
+        if has_finish:
+            if phase != "finish":
+                continue
+        elif phase not in ("start", None):
+            continue
+        name = str(ev.get("name") or "")
+        canon_args = json.dumps(payload.get("args"), sort_keys=True, ensure_ascii=False, default=str)
+        digest = hashlib.sha256(canon_args.encode("utf-8")).hexdigest()
+        calls.append((idx, name, digest))
+
+    loops: list[dict[str, Any]] = []
+    i = 0
+    while i < len(calls):
+        j = i + 1
+        while j < len(calls) and calls[j][1] == calls[i][1] and calls[j][2] == calls[i][2]:
+            j += 1
+        run_len = j - i
+        if run_len >= min_run:
+            loops.append({
+                "tool": calls[i][1],
+                "consecutive_count": run_len,
+                "start_index": calls[i][0],
+                "args_sha256": calls[i][2][:12],
+            })
+        i = j
+    return loops
+
+
 def diff_runs(store: RunStore, left_id: str, right_id: str) -> dict[str, Any]:
     """Compare two recorded runs without assuming any domain schema."""
     left = store.load_run(left_id)
@@ -416,6 +457,8 @@ def diff_runs(store: RunStore, left_id: str, right_id: str) -> dict[str, Any]:
         return out
 
     lt, rt = tool_calls(left["events"]), tool_calls(right["events"])
+    left_loops = detect_tool_loops(left["events"])
+    right_loops = detect_tool_loops(right["events"])
 
     def sig(ev: dict[str, Any]) -> tuple[Any, ...]:
         p = ev.get("payload") if isinstance(ev.get("payload"), dict) else {}
@@ -448,6 +491,10 @@ def diff_runs(store: RunStore, left_id: str, right_id: str) -> dict[str, Any]:
         "left_tool_calls": lt,
         "right_tool_calls": rt,
         "first_divergence": first_div,
+        "left_loops": left_loops,
+        "right_loops": right_loops,
+        "loop_regression": len(right_loops) > len(left_loops),
+        "step_delta": len(rt) - len(lt),
     }
 
 

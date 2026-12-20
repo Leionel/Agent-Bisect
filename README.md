@@ -274,6 +274,13 @@ mcp:
 & $py -m agentbisect memory list --store runs/workbench                       # 查看/召回跨版本行为记忆规则（--root 别名等价）
 & $py -m agentbisect bundle inv.json --output bundle.html                     # 导出单文件离线脱敏 HTML 证据页（--out 别名等价）
 & $py -m agentbisect sanitize runs/audit --output runs/clean                  # 脱敏并输出 redaction_receipt.json
+& $py -m agentbisect scrub draft.pptx --output clean.pptx                     # 一键洗净批注/隐藏表/内嵌源表并复检
+& $py -m agentbisect snapshot create . --store runs/workbench                 # 本地目录安全快照与后悔药（create/list/restore）
+& $py -m agentbisect contract-diff . --base HEAD~1 --head HEAD                # 工具契约破坏性与规则变更检测
+& $py -m agentbisect ci-init --target github --write .                        # 一键生成 GitHub/GitCode/pre-commit 门禁模板
+& $py -m agentbisect chaos --demo --output runs/chaos                         # 3 枪上线前混沌红队打靶
+& $py -m agentbisect suite --store runs/workbench                             # 批量复跑已导出的独立 pytest 回归套件
+& $py -m agentbisect postmortem inv.json --output postmortem.md               # 生成带复发指纹的标准 Markdown 复盘单
 ```
 
 ## openJiuwen 插件：`plugins/flight-recorder`

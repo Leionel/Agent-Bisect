@@ -284,3 +284,179 @@ def compare_containers(
         "left_sha256": _sha256(lb),
         "right_sha256": _sha256(rb),
     }
+
+
+def _register_xml_ns(raw: bytes) -> str | None:
+    """Register default XML namespace if present so ET.tostring avoids ns0: prefixes."""
+    try:
+        root = _safe_parse_xml(raw)
+    except (ET.ParseError, ValueError):
+        return None
+    if root.tag.startswith("{") and "}" in root.tag:
+        ns = root.tag[1 : root.tag.index("}")]
+        ET.register_namespace("", ns)
+        return ns
+    return None
+
+
+def _drop_rels_targets(raw: bytes, dropped_parts: set[str], member_name: str) -> bytes:
+    """Remove <Relationship> entries in a .rels XML whose Target points to a dropped part."""
+    if not dropped_parts:
+        return raw
+    try:
+        root = _safe_parse_xml(raw)
+    except (ET.ParseError, ValueError):
+        return raw
+    _register_xml_ns(raw)
+    rels_dir = PurePosixPath(member_name).parent
+    if rels_dir.name == "_rels":
+        base_dir = rels_dir.parent
+    else:
+        base_dir = rels_dir
+
+    dropped_lower = {p.lower().lstrip("/") for p in dropped_parts}
+    changed = False
+    for child in list(root):
+        if _local_tag(child.tag) != "Relationship":
+            continue
+        target = (child.get("Target") or "").replace("\\", "/")
+        if not target or child.get("TargetMode") == "External":
+            continue
+        # Resolve relative target path against base_dir
+        if target.startswith("/"):
+            resolved = target.lstrip("/")
+        else:
+            parts: list[str] = list(base_dir.parts) if str(base_dir) not in ("", ".") else []
+            for seg in target.split("/"):
+                if seg in ("", "."):
+                    continue
+                if seg == "..":
+                    if parts:
+                        parts.pop()
+                else:
+                    parts.append(seg)
+            resolved = "/".join(parts)
+        res_low = resolved.lower()
+        t_base = PurePosixPath(target).name.lower()
+        if res_low in dropped_lower or any(dp.endswith("/" + t_base) or dp == t_base for dp in dropped_lower if t_base and "comments" in t_base):
+            root.remove(child)
+            changed = True
+    if not changed:
+        return raw
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def _drop_content_types(raw: bytes, dropped_parts: set[str]) -> bytes:
+    """Remove <Override> entries in [Content_Types].xml pointing to dropped parts."""
+    if not dropped_parts:
+        return raw
+    try:
+        root = _safe_parse_xml(raw)
+    except (ET.ParseError, ValueError):
+        return raw
+    _register_xml_ns(raw)
+    dropped_lower = {"/" + p.lower().lstrip("/") for p in dropped_parts}
+    changed = False
+    for child in list(root):
+        if _local_tag(child.tag) != "Override":
+            continue
+        pn = (child.get("PartName") or "").replace("\\", "/").lower()
+        if pn in dropped_lower:
+            root.remove(child)
+            changed = True
+    if not changed:
+        return raw
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def _strip_hidden_sheets_xml(raw: bytes) -> tuple[bytes, list[str]]:
+    """Remove hidden/veryHidden <sheet> entries from xl/workbook.xml."""
+    try:
+        root = _safe_parse_xml(raw)
+    except (ET.ParseError, ValueError):
+        return raw, []
+    _register_xml_ns(raw)
+    # Also preserve common Office relationship namespace prefix if present
+    ET.register_namespace("r", "http://schemas.openxmlformats.org/officeDocument/2006/relationships")
+    removed_names: list[str] = []
+    for parent in root.iter():
+        if _local_tag(parent.tag) != "sheets":
+            continue
+        for child in list(parent):
+            if _local_tag(child.tag) == "sheet":
+                state = child.get("state", "visible")
+                if state != "visible":
+                    removed_names.append(str(child.get("name", "")))
+                    parent.remove(child)
+    if not removed_names:
+        return raw, []
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True), removed_names
+
+
+def scrub_container_artifact(
+    source: Path | str | bytes,
+    *,
+    strip_comments: bool = True,
+    strip_hidden_sheets: bool = True,
+    strip_embeddings: bool = True,
+) -> dict[str, Any]:
+    """Create a scrubbed copy of an OOXML/ZIP container in memory without mutating the source."""
+    blob = _read_bytes(source)
+    before_report = inspect_container(blob)
+
+    dropped_parts: set[str] = set()
+    removed_hidden_sheets: list[str] = []
+    out_buf = BytesIO()
+
+    with zipfile.ZipFile(BytesIO(blob), "r") as zin:
+        entries = zin.infolist()
+        for info in entries:
+            if info.is_dir():
+                continue
+            name = info.filename
+            lower = name.lower()
+            base = PurePosixPath(name).name.lower()
+            if strip_comments and "comments" in base and base.endswith(".xml"):
+                dropped_parts.add(name)
+            elif strip_embeddings and (
+                "/embeddings/" in lower
+                or lower.endswith(_CONTAINER_SUFFIXES)
+            ):
+                dropped_parts.add(name)
+
+        with zipfile.ZipFile(out_buf, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+            for info in entries:
+                if info.is_dir():
+                    continue
+                name = info.filename
+                if name in dropped_parts:
+                    continue
+                data = zin.read(info)
+                lower = name.lower()
+                if strip_hidden_sheets and lower == "xl/workbook.xml":
+                    data, rsheets = _strip_hidden_sheets_xml(data)
+                    removed_hidden_sheets.extend(rsheets)
+                elif lower.endswith(".rels"):
+                    data = _drop_rels_targets(data, dropped_parts, name)
+                elif lower == "[content_types].xml":
+                    data = _drop_content_types(data, dropped_parts)
+                # Copy entry metadata safely without changing original archive
+                new_info = zipfile.ZipInfo(filename=name, date_time=info.date_time)
+                new_info.compress_type = zipfile.ZIP_DEFLATED
+                zout.writestr(new_info, data)
+
+    cleaned_bytes = out_buf.getvalue()
+    after_report = inspect_container(cleaned_bytes)
+    verified_clean = (
+        len(after_report["hidden_sheets"]) == 0
+        and len(after_report["comment_parts"]) == 0
+        and (not strip_embeddings or len(after_report["embedded_parts"]) == 0)
+    )
+    return {
+        "cleaned_bytes": cleaned_bytes,
+        "before": before_report,
+        "after": after_report,
+        "removed_parts": sorted(dropped_parts),
+        "removed_hidden_sheets": removed_hidden_sheets,
+        "verified_clean": verified_clean,
+    }

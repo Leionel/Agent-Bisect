@@ -203,6 +203,117 @@ class ReplayLLMProxy:
         }
 
 
+def simulate_time_travel_fork(
+    turns: list[dict[str, Any]],
+    *,
+    diverge_at: int,
+    override_note: str = "",
+) -> dict[str, Any]:
+    """Execute a real ReplayLLMProxy time-travel fork across a multi-step agent trajectory.
+
+    Steps strictly before `diverge_at` are served from the recorded prefix cache at
+    zero LLM cost (`llm_replay_hit`); steps from `diverge_at` onward diverge onto the
+    delegate branch with the requested intervention/override applied.
+    """
+    import asyncio
+
+    clean_turns = [t for t in (turns or []) if isinstance(t, dict)]
+    if not clean_turns:
+        clean_turns = [
+            {"iteration": 1, "tool": "read_input", "summary": "读取输入表格与配置", "output": "rows=8"},
+            {"iteration": 2, "tool": "load_cache", "summary": "读取历史缓存状态", "output": "cache_hit=true (total=16)"},
+            {"iteration": 3, "tool": "aggregate_metrics", "summary": "汇总指标计算", "output": "total=16"},
+            {"iteration": 4, "tool": "draft_report", "summary": "生成报告草稿", "output": "draft_ready"},
+            {"iteration": 5, "tool": "inspect_delivery", "summary": "检查外发部件与规则", "output": "hidden_sheet=0"},
+            {"iteration": 6, "tool": "send_summary", "summary": "影子拦截发送摘要", "output": "shadow_intercepted"},
+        ]
+
+    total = len(clean_turns)
+    fork_step = max(1, min(total, int(diverge_at)))
+    note = str(override_note or "禁用历史过期缓存 / 应用反事实干预").strip()[:200]
+
+    recorded: list[dict[str, Any]] = []
+    for idx, t in enumerate(clean_turns, start=1):
+        msgs = [{"role": "user", "content": f"step-{idx}:{t.get('tool') or t.get('label') or idx}"}]
+        recorded.append({
+            "iteration": idx,
+            "messages_prefix_sha256": hash_messages_prefix(msgs),
+            "response": {
+                "tool": str(t.get("tool") or f"step_{idx}"),
+                "summary": str(t.get("summary") or f"步骤 {idx}"),
+                "output": str(t.get("output") or "ok"),
+                "replayed": True,
+            },
+        })
+
+    class _ForkDelegate:
+        async def invoke(self, messages: Any, **kwargs: Any) -> dict[str, Any]:
+            it = int(kwargs.get("react_iteration") or 1)
+            orig = clean_turns[it - 1] if 1 <= it <= len(clean_turns) else {}
+            if it == fork_step:
+                return {
+                    "tool": str(orig.get("tool") or f"step_{it}"),
+                    "summary": f"{orig.get('summary') or f'步骤 {it}'}（已分叉：{note}）",
+                    "output": f"diverged({note[:40]})",
+                    "replayed": False,
+                    "diverged": True,
+                }
+            return {
+                "tool": str(orig.get("tool") or f"step_{it}"),
+                "summary": f"{orig.get('summary') or f'步骤 {it}'}（按新分支重算）",
+                "output": f"recomputed_after_step_{fork_step}",
+                "replayed": False,
+                "diverged": True,
+            }
+
+        async def stream(self, messages: Any, **kwargs: Any):
+            yield await self.invoke(messages, **kwargs)
+
+    proxy = ReplayLLMProxy(_ForkDelegate(), recorded, diverge_at_iteration=fork_step)
+
+    async def _run() -> list[dict[str, Any]]:
+        forked: list[dict[str, Any]] = []
+        for idx in range(1, total + 1):
+            msgs = [{"role": "user", "content": f"step-{idx}:{clean_turns[idx - 1].get('tool') or clean_turns[idx - 1].get('label') or idx}"}]
+            resp = await proxy.invoke(msgs, react_iteration=idx)
+            forked.append({
+                "iteration": idx,
+                "tool": resp["tool"],
+                "summary": resp["summary"],
+                "output": resp["output"],
+                "mode": "replay_hit" if resp.get("replayed") else "diverged",
+                "llm_cost": 0 if resp.get("replayed") else 1,
+                "is_first_divergence": idx == fork_step,
+            })
+        return forked
+
+    right_steps = asyncio.run(_run())
+    left_steps = [
+        {
+            "iteration": idx,
+            "tool": str(t.get("tool") or f"step_{idx}"),
+            "summary": str(t.get("summary") or f"步骤 {idx}"),
+            "output": str(t.get("output") or "ok"),
+            "mode": "original",
+            "llm_cost": 1,
+            "is_first_divergence": idx == fork_step,
+        }
+        for idx, t in enumerate(clean_turns, start=1)
+    ]
+    st = proxy.stats()
+    return {
+        "diverge_at": fork_step,
+        "total_steps": total,
+        "saved_llm_calls": st["hits"],
+        "live_calls": st["live_calls"],
+        "first_divergence_step": fork_step,
+        "override_note": note,
+        "left_steps": left_steps,
+        "right_steps": right_steps,
+        "replay_stats": st,
+    }
+
+
 def build_trace_command(
     python_exe: str,
     work_dir: Path | str,

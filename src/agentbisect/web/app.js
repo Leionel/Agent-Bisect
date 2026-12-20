@@ -396,6 +396,11 @@ async function action(key){
         ${btn('quickstart','运行 30 秒离线演示','一键演示','primary')}
       </div>
       <div class="exp-card">
+        <div class="exp-head"><strong>混沌红队打靶演示</strong><code>chaos</code><span class="exp-badge ok">3 枪压测</span></div>
+        <p>在隔离副本发射「超时 503 / 输入截断 / 热状态漂移」三颗故障子弹，一键查看抗压靶牌（真实外发 0 次）。</p>
+        ${btn('chaosdemo','运行 3 枪混沌打靶','一键打靶','border')}
+      </div>
+      <div class="exp-card">
         <div class="exp-head"><strong>本地脱敏卫士</strong><code>sanitize</code><span class="exp-badge ok">离线打码</span></div>
         <p>粘贴含 API Key、邮箱、手机号或本机路径的文本，一键脱敏并生成零残留回执。</p>
         <textarea id="exp-sanitize-in" rows="3" style="width:100%;margin:6px 0;padding:8px;border-radius:8px;border:1px solid #d1d5db;font:inherit" placeholder="粘贴需要脱敏的文本或日志片段…"></textarea>
@@ -458,6 +463,19 @@ async function action(key){
             say('已下载 quickstart 离线证据页 (.html)')
           }
         }
+      }catch(err){result.innerHTML=`<p class="inv-err">${esc(err.message)}</p>`}
+      return
+    }
+    case 'chaosdemo':{
+      const result=panel.querySelector('#experiment-result')
+      result.innerHTML='<p class="inv-note">正在隔离副本发射 3 颗混沌故障子弹…</p>'
+      try{
+        const res=await request('chaos',{method:'POST',headers:{'Content-Type':'application/json','X-AgentBisect':'workbench'},body:JSON.stringify({preset:'demo'})})
+        const cards=(res.probes||[]).map(p=>`<div class="chaos-probe is-${esc(p.status)}"><strong>${esc(p.label)}</strong><span class="exp-badge ${p.status==='resilient'?'ok':''}">${p.status==='resilient'?'扛住':p.status==='breached'?'击穿':'跳过'}</span><small>${esc(p.summary)}</small></div>`).join('')
+        result.innerHTML=`<div class="exp-card">
+          <div class="exp-head"><strong>混沌打靶结果</strong><span class="chaos-score ${res.breached_count?'is-bad':''}">抗压 ${esc(res.resilient_count)}/${esc(res.total_probes)} · 击穿 ${esc(res.breached_count)}</span></div>
+          <div class="chaos-grid">${cards}</div>
+        </div>`
       }catch(err){result.innerHTML=`<p class="inv-err">${esc(err.message)}</p>`}
       return
     }

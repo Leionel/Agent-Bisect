@@ -39,6 +39,27 @@ export async function mountPatchCompetePanel(container,c){
   let current=null
   let repeatCount=2
   let trackedLocal=[]
+  let suiteData={discovered_tests:[],history:[]}
+
+  function renderSuiteSvg(hist){
+    if(!hist||!hist.length)return ''
+    const pts=hist.map((h,i)=>{
+      const rate=typeof h.pass_rate==='number'?h.pass_rate:0
+      const x=hist.length===1?260:24+(i/(hist.length-1))*472
+      const y=62-rate*48
+      return {x,y,rate}
+    })
+    const poly=pts.map(p=>`${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
+    const dots=pts.map(p=>`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.5" fill="#1d5ef0"/>`).join('')
+    return `<svg class="suite-trend-svg" viewBox="0 0 520 78" role="img" aria-label="回归通过率趋势图">
+      <line x1="20" y1="14" x2="500" y2="14" stroke="#e4ecf8" stroke-dasharray="3 3"/>
+      <line x1="20" y1="62" x2="500" y2="62" stroke="#d5e0f0"/>
+      <text x="6" y="18" font-size="9" fill="#5d7290">100%</text>
+      <text x="12" y="65" font-size="9" fill="#5d7290">0%</text>
+      ${hist.length>1?`<polyline fill="none" stroke="#1d5ef0" stroke-width="2" points="${poly}"/>`:''}
+      ${dots}
+    </svg>`
+  }
 
   container.innerHTML=`<section class="pc-card" aria-label="L4 四关补丁对撞台"><div class="inv-head"><h2>${ic('compare',18)}L4 四关补丁对撞台</h2><span>正在读取…</span></div></section>`
 
@@ -49,6 +70,10 @@ export async function mountPatchCompetePanel(container,c){
     if(targetUid){
       current=await request(`${prefix}/api/patch-compete/${encodeURIComponent(targetUid)}`)
     }else current=null
+    try{
+      const sd=await request(`${prefix}/api/suite`)
+      if(sd)suiteData=sd
+    }catch{}
     if(!readonly&&!trackedLocal.length){
       try{
         const tr=await request('/api/tracking',{action:'list',project:c.p})
@@ -72,7 +97,7 @@ export async function mountPatchCompetePanel(container,c){
       <span class="${winnerRow?'is-ok':''}">赢家 Diff <b>${winnerRow?winnerRow.diff_lines+' 行':'—'}</b></span>
     </div>`:''
     const matrix=cands.length?`${kpiStrip}<div class="pc-table-wrap"><table class="pc-table">
-      <thead><tr><th>候选</th><th>类型</th><th>${GATE_LABELS.regression}</th><th>${GATE_LABELS.repro}</th><th>${GATE_LABELS.anti_lazy}</th><th>${GATE_LABELS.mutation}</th><th>稳定性 pass^k</th><th>耗时</th><th>结论</th></tr></thead>
+      <thead><tr><th>候选</th><th>类型</th><th>${GATE_LABELS.regression}</th><th>${GATE_LABELS.repro}</th><th>${GATE_LABELS.anti_lazy}</th><th>${GATE_LABELS.mutation}</th><th>稳定性 pass^k</th><th>耗时 / 开销</th><th>结论</th></tr></thead>
       <tbody>${cands.map(row=>`<tr class="${row.name===winner?'pc-win':''}">
         <td class="pc-col-cand"><code>${esc(row.name)}</code><small>${esc(row.description||'')}</small></td>
         <td class="pc-col-kind"><span class="inv-tag">${esc(KIND_LABELS[row.kind]||row.kind)}</span></td>
@@ -81,7 +106,7 @@ export async function mountPatchCompetePanel(container,c){
         <td class="pc-col-gate">${gatePill(row.gates?.anti_lazy)}</td>
         <td class="pc-col-gate">${gatePill(row.gates?.mutation)}</td>
         <td class="pc-col-num">${esc(stabilityText(row))}</td>
-        <td class="pc-col-num"><code>${esc(row.elapsed_ms??'-')} ms</code></td>
+        <td class="pc-col-num"><code>${esc(row.elapsed_ms??'-')} ms</code>${typeof row.elapsed_ratio==='number'&&row.kind!=='baseline'?` <span class="${row.overhead_warning?'pc-oh-warn':'inv-tag'}">${row.overhead_warning?'⚠ ':''}${row.elapsed_ratio.toFixed(1)}x</span>`:''}</td>
         <td class="pc-col-verdict">${row.name===winner?mark('pass','建议采用'):mark(row.stability==='flaky'?null:'fail',row.rejection_reason||'未入选')}</td>
       </tr>`).join('')}</tbody>
     </table></div>
@@ -102,6 +127,17 @@ export async function mountPatchCompetePanel(container,c){
       </form>
     </details>`:''
 
+    const histRows=suiteData.history||[]
+    const lastSuite=histRows.length?histRows[histRows.length-1]:null
+    const suiteCard=`<section class="suite-card" aria-label="批量回归护航与健康度趋势">
+      <div class="inv-head">
+        <div class="wb-flex"><h2>${ic('shield',18)}批量回归护航与健康度趋势</h2><span class="inv-tag">已发现 ${(suiteData.discovered_tests||[]).length} 个独立 pytest</span>${lastSuite&&typeof lastSuite.pass_rate==='number'?mark(lastSuite.failed?'fail':'pass',`最近通过率 ${Math.round(lastSuite.pass_rate*100)}%`):''}</div>
+        ${readonly?'':`<button type="button" class="primary" data-suite-run>${ic('play',14)}一键全跑回归套件</button>`}
+      </div>
+      ${histRows.length?renderSuiteSvg(histRows):'<p class="inv-empty">尚未运行批量回归套件。先在 L3 调查单或上方 L4 对撞台导出独立 pytest，再一键批量复跑跟踪跨版本趋势。</p>'}
+      ${lastSuite?`<div class="suite-pills">${(lastSuite.tests||[]).map(t=>`${mark(t.passed?'pass':'fail',t.name)}`).join('')}</div>`:''}
+    </section>`
+
     container.innerHTML=`<section class="pc-card" aria-label="L4 四关补丁对撞台">
       <div class="inv-head">
         <div class="wb-flex"><h2>${ic('compare',18)}L4 四关补丁对撞台</h2>${winner?mark('pass','赢家: '+winner):runResult?mark('fail','暂无合格赢家'):''}${runResult?.repeat>1?`<span class="inv-tag">repeat=${esc(runResult.repeat)} · pass^k</span>`:''}</div>
@@ -115,7 +151,7 @@ export async function mountPatchCompetePanel(container,c){
       ${hist}
       ${matrix}
       ${customBox}
-    </section>`
+    </section>${suiteCard}`
 
     container.querySelectorAll('[data-pc-uid]').forEach(btn=>{
       btn.onclick=async()=>{
@@ -203,6 +239,21 @@ export async function mountPatchCompetePanel(container,c){
           customForm.inert=false
           st.textContent=ex.message
         }
+      }
+    }
+    const suiteBtn=container.querySelector('[data-suite-run]')
+    if(suiteBtn)suiteBtn.onclick=async()=>{
+      suiteBtn.disabled=true
+      suiteBtn.textContent='正在隔离空目录批量复跑 pytest…'
+      try{
+        const res=await request('/api/suite',{})
+        suiteData={discovered_tests:res.discovered_tests||[],history:res.history||[]}
+        const cur=res.current||{}
+        draw(`回归套件完成：${cur.passed??0}/${cur.total??0} 通过`)
+        c.say?.('批量回归套件执行完成')
+      }catch(ex){
+        suiteBtn.disabled=false
+        draw(ex.message)
       }
     }
   }

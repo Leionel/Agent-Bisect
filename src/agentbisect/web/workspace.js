@@ -199,8 +199,58 @@ function section(c){
 function browse(c){
   const {main,q,p,project,t,list,investigations,r,latest}=c
   const extra=t==='debug'?'<div class="inv-dock"></div>':t==='verify'?'<div class="pc-dock"></div>':''
-  main.innerHTML=`<div class="wb-page">${section(c)}${extra}</div>`
+  const showTour=t==='project'&&!q.view
+  const tourSlot=showTour?'<div class="wb-tour-slot"></div>':''
+  main.innerHTML=`<div class="wb-page">${tourSlot}${section(c)}${extra}</div>`
   initHome(c)
+  if(showTour){
+    const slot=main.querySelector('.wb-tour-slot')
+    const TOUR_KEY='agentbisect.tour_collapsed'
+    let collapsed=false
+    try{collapsed=localStorage.getItem(TOUR_KEY)==='1'}catch{}
+    const renderTour=async()=>{
+      let hasMem=false,hasInv=false,hasPc=false,hasSuite=false,hasTrack=Boolean(project.tracking?.total)
+      try{
+        const [m,iv,pc,su]=await Promise.all([
+          request('/api/memory').catch(()=>({})),
+          request('/api/investigator').catch(()=>({})),
+          request('/api/patch-compete').catch(()=>({})),
+          request('/api/suite').catch(()=>({})),
+        ])
+        hasMem=Boolean((m?.rules||[]).length)
+        hasInv=Boolean((iv?.investigations||[]).length)
+        hasPc=Boolean((pc?.runs||[]).length)
+        hasSuite=Boolean((su?.history||[]).length)
+      }catch{}
+      if(!slot?.isConnected)return
+      const steps=[
+        {id:'safe',title:'1 · 双向安检 & 洗净',desc:'防泄密/防投毒 · 一键洗净',done:hasMem,href:'#safe'},
+        {id:'track',title:'2 · L1 拓扑 & L2 试跑',desc:'读仓 SVG · 快照后悔药',done:hasTrack,href:url({p,t:'project',view:'tracking'})},
+        {id:'chaos',title:'3 · 混沌打靶 & 时间旅行',desc:'3 枪压测 · 0 费分叉',done:hasInv,href:url({p,t:'debug'})},
+        {id:'debug',title:'4 · L3 调查 & 双层二分',desc:'假设账本 · 复盘单 .md',done:hasInv,href:url({p,t:'debug'})},
+        {id:'verify',title:'5 · L4 对撞 & 回归趋势',desc:'pass^k 门禁 · 批量 pytest',done:hasPc||hasSuite,href:url({p,t:'verify'})},
+      ]
+      const doneCnt=steps.filter(s=>s.done).length
+      slot.innerHTML=`<section class="wb-tour" aria-label="5 步全链路交互快车道">
+        <div class="wb-tour-head">
+          <strong>${ic('shield',15)}3 分钟全链路体验快车道 <span class="inv-tag">已点亮 ${doneCnt}/5</span></strong>
+          <button type="button" class="border" data-tour-toggle>${collapsed?'展开快车道':'收起'}</button>
+        </div>
+        ${collapsed?'':`<div class="wb-tour-steps">${steps.map(s=>`<a class="wb-tour-step ${s.done?'is-done':''}" href="${esc(s.href)}" data-tour-step="${esc(s.id)}"><b>${s.done?ic('check',13):''}${esc(s.title)}</b><small>${esc(s.desc)}</small></a>`).join('')}</div>`}
+      </section>`
+      slot.querySelector('[data-tour-toggle]')?.addEventListener('click',()=>{
+        collapsed=!collapsed
+        try{localStorage.setItem(TOUR_KEY,collapsed?'1':'0')}catch{}
+        renderTour()
+      })
+      slot.querySelector('[data-tour-step="safe"]')?.addEventListener('click',ev=>{
+        ev.preventDefault()
+        setUiMode('safe')
+        c.reload()
+      })
+    }
+    renderTour()
+  }
   const dock=main.querySelector('.inv-dock')
   if(dock)mountInvestigatorPanel(dock,c)
   const pcDock=main.querySelector('.pc-dock')

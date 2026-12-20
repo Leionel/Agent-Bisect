@@ -20,6 +20,7 @@ from typing import Any
 from .behavior_memory import BehaviorMemoryStore
 from .bundle import export_html_bundle
 from .checks import build_verdict
+from .contract_diff import diff_git_contracts
 from .intake import scan_repo
 from .sanitize import sanitize_text
 
@@ -106,6 +107,7 @@ def build_sarif_report(
     drift_suspects: list[dict[str, Any]],
     repro_results: list[dict[str, Any]],
     impacted_rules: list[dict[str, Any]],
+    contract_diff: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a Fail-Closed SARIF 2.1.0 report with repo-relative paths and stable fingerprints."""
     rules_map: dict[str, dict[str, Any]] = {}
@@ -185,6 +187,26 @@ def build_sarif_report(
             "partialFingerprints": {"agentbisect/v1": fp},
         })
 
+    for item in (contract_diff or {}).get("breaking") or []:
+        rid = "AB-CONTRACT-BREAKING"
+        _ensure_rule(rid, "Breaking tool contract or side-effect escalation detected")
+        rel = _rel_posix(repo, str(item.get("file") or "."))
+        line = int(item.get("line") or 1)
+        msg, _ = sanitize_text(str(item.get("summary") or "Breaking contract change"), workspace_root=repo)
+        fp = hashlib.sha256(f"{rid}|{item.get('kind','')}|{rel}|{line}".encode("utf-8")).hexdigest()[:24]
+        results.append({
+            "ruleId": rid,
+            "level": "error",
+            "message": {"text": msg},
+            "locations": [{
+                "physicalLocation": {
+                    "artifactLocation": {"uri": rel},
+                    "region": {"startLine": max(1, line)},
+                }
+            }],
+            "partialFingerprints": {"agentbisect/v1": fp},
+        })
+
     return {
         "$schema": SARIF_SCHEMA,
         "version": SARIF_VERSION,
@@ -219,6 +241,15 @@ def render_pr_markdown(report: dict[str, Any]) -> str:
         f"| 独立回归测试 | `{sum(1 for r in report['repro_results'] if r['passed'])}/{len(report['repro_results'])}` 通过 |",
         "",
     ]
+    if report.get("contract_diff"):
+        cd = report["contract_diff"]
+        if cd.get("breaking") or cd.get("behavioral"):
+            lines.append("### 契约破坏性变更 (Contract Diff)")
+            for item in (cd.get("breaking") or [])[:10]:
+                lines.append(f"- **BREAKING** `{item.get('file', '.')}:{item.get('line', 1)}` — {item.get('summary', '')}")
+            for item in (cd.get("behavioral") or [])[:10]:
+                lines.append(f"- `behavioral` `{item.get('file', '.')}:{item.get('line', 1)}` — {item.get('summary', '')}")
+            lines.append("")
     if report["drift_suspects"]:
         lines.append("### Spec-vs-Code 静态漂移疑点")
         for sp in report["drift_suspects"][:10]:
@@ -286,6 +317,20 @@ def run_ci_gate(
         if not res["passed"]:
             findings.append({"kind": "repro_fail", "test_file": res["test_file"]})
 
+    contract_diff_res: dict[str, Any] | None = None
+    if (repo / ".git").exists():
+        try:
+            contract_diff_res = diff_git_contracts(repo, base_ref="HEAD~1", head_ref="HEAD")
+            executed_probes += 1
+            if contract_diff_res.get("has_breaking"):
+                checks["contract_diff"] = "fail"
+                findings.extend(contract_diff_res.get("breaking") or [])
+            else:
+                checks["contract_diff"] = "pass"
+        except (OSError, ValueError, subprocess.SubprocessError):
+            # Single-commit repo or missing HEAD~1: gracefully skip without failing gate
+            contract_diff_res = None
+
     # Fail-closed guard: if nothing actually ran (defensive)
     if executed_probes == 0:
         checks = {}
@@ -298,6 +343,7 @@ def run_ci_gate(
         drift_suspects=drift_suspects,
         repro_results=repro_results,
         impacted_rules=impacted_rules,
+        contract_diff=contract_diff_res,
     )
     report: dict[str, Any] = {
         "repo": repo.name,
@@ -307,6 +353,7 @@ def run_ci_gate(
         "recommended_operators": profile.get("recommended_operators") or [],
         "impacted_rules": impacted_rules,
         "repro_results": repro_results,
+        "contract_diff": contract_diff_res,
         "verdict": verdict,
         "exit_code": exit_code,
         "sarif": sarif,
@@ -480,3 +527,83 @@ def run_quickstart(output_dir: Path | str | None = None) -> dict[str, Any]:
         "bundle_html": bundle_info["bundle_path"],
         "markdown": gate.get("markdown", ""),
     }
+
+
+def render_ci_template(target: str = "github") -> dict[str, str]:
+    """Generate a ready-to-use CI workflow or local pre-commit hook running AgentBisect CI Gate."""
+    key = str(target or "github").strip().lower()
+    if key == "github":
+        return {
+            "target": "github",
+            "filename": ".github/workflows/agentbisect-gate.yml",
+            "install_hint": "将文件保存至仓库根目录 .github/workflows/agentbisect-gate.yml",
+            "content": (
+                "name: AgentBisect CI Gate\n\n"
+                "on:\n"
+                "  pull_request:\n"
+                "  push:\n"
+                "    branches: [main]\n\n"
+                "jobs:\n"
+                "  agentbisect-gate:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    permissions:\n"
+                "      contents: read\n"
+                "      security-events: write\n"
+                "    steps:\n"
+                "      - uses: actions/checkout@v4\n"
+                "        with:\n"
+                "          fetch-depth: 2\n"
+                "      - uses: actions/setup-python@v5\n"
+                "        with:\n"
+                "          python-version: '3.12'\n"
+                "      - name: Install AgentBisect (stdlib core)\n"
+                "        run: pip install agentbisect\n"
+                "      - name: Run Fail-Closed CI Gate\n"
+                "        run: agentbisect ci-gate . --sarif agentbisect.sarif.json --markdown agentbisect-pr.md\n"
+                "      - name: Upload SARIF report\n"
+                "        if: always()\n"
+                "        uses: github/codeql-action/upload-sarif@v3\n"
+                "        with:\n"
+                "          sarif_file: agentbisect.sarif.json\n"
+            ),
+        }
+    if key == "gitcode":
+        return {
+            "target": "gitcode",
+            "filename": ".gitcode/workflows/agentbisect-gate.yml",
+            "install_hint": "将文件保存至仓库根目录 .gitcode/workflows/agentbisect-gate.yml",
+            "content": (
+                "name: AgentBisect CI Gate\n\n"
+                "on:\n"
+                "  push:\n"
+                "    branches: [main]\n"
+                "  merge_request:\n\n"
+                "jobs:\n"
+                "  gate:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n"
+                "      - uses: actions/checkout@v4\n"
+                "        with:\n"
+                "          fetch-depth: 2\n"
+                "      - uses: actions/setup-python@v5\n"
+                "        with:\n"
+                "          python-version: '3.12'\n"
+                "      - name: Install AgentBisect\n"
+                "        run: pip install agentbisect\n"
+                "      - name: Run AgentBisect Fail-Closed Gate\n"
+                "        run: agentbisect ci-gate . --sarif agentbisect.sarif.json --markdown agentbisect-pr.md\n"
+            ),
+        }
+    if key == "pre-commit":
+        return {
+            "target": "pre-commit",
+            "filename": ".git/hooks/pre-commit",
+            "install_hint": "保存至 .git/hooks/pre-commit 并赋予可执行权限（chmod +x）",
+            "content": (
+                "#!/bin/sh\n"
+                "# AgentBisect local pre-commit fail-closed gate\n"
+                "set -e\n"
+                "python -m agentbisect ci-gate . --sarif .agentbisect-last.sarif.json\n"
+            ),
+        }
+    raise ValueError(f"Unsupported CI template target: {target!r} (expected github, gitcode, or pre-commit)")

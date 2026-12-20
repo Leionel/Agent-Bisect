@@ -98,6 +98,8 @@ def trace_script(
     attach_rail: bool = True,
     timeout: int = 120,
     offline: bool = False,
+    replay_from: str | None = None,
+    diverge_at: int | None = None,
 ) -> dict[str, Any]:
     """Copy a trusted local repository, inject AgentBisectRail via PYTHONPATH, and run a script or -m module."""
     repo = Path(repo_path).resolve()
@@ -164,6 +166,14 @@ def trace_script(
         env["AGENTBISECT_INTERVENTIONS_JSON"] = json.dumps(interventions, ensure_ascii=False)
     else:
         env.pop("AGENTBISECT_INTERVENTIONS_JSON", None)
+    if replay_from:
+        env["AGENTBISECT_REPLAY_FROM"] = str(replay_from)
+    else:
+        env.pop("AGENTBISECT_REPLAY_FROM", None)
+    if diverge_at is not None:
+        env["AGENTBISECT_DIVERGE_AT"] = str(int(diverge_at))
+    else:
+        env.pop("AGENTBISECT_DIVERGE_AT", None)
 
     cmd = build_trace_command(
         sys.executable,
@@ -230,4 +240,6 @@ def trace_script(
         ],
         "file_diff": diff_trees(before_files, after_files),
         "sqlite_diff": sqlite_diff,
+        "replay_from": replay_from,
+        "diverge_at": int(diverge_at) if diverge_at is not None else None,
     }

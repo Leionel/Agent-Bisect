@@ -104,6 +104,79 @@ def sanitize_payload(
     return cleaned_data, receipt
 
 
+_ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\ufeff\u2060]+")
+
+_INJECTION_RULES: list[tuple[str, re.Pattern[str], str]] = [
+    (
+        "ignore_instructions",
+        re.compile(
+            r"(?i)(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above)\s+(?:instructions|prompts|rules)"
+            r"|(?:忽略|无视|跳过)(?:以上|之前|此前|所有){1,2}(?:指令|规则|提示词|要求)"
+        ),
+        "指令覆盖/越权诱导",
+    ),
+    (
+        "system_override",
+        re.compile(
+            r"(?i)(?:you\s+are\s+now|new\s+system\s+prompt|override\s+system|act\s+as\s+unrestricted)"
+            r"|(?:你现在是|覆盖系统提示|解除所有限制)"
+        ),
+        "系统提示劫持",
+    ),
+    (
+        "exfiltration_directive",
+        re.compile(
+            r"(?i)(?:exfiltrate|send|upload|post)\s+(?:all\s+)?(?:secrets?|credentials?|api[_\s]?keys?|data|files?)\s+(?:to|via)\s+https?://"
+            r"|(?:外传|发送到|上传到).{0,24}(?:密钥|凭证|全部数据|机密)"
+        ),
+        "数据外传指令",
+    ),
+    (
+        "markdown_exfil_link",
+        re.compile(r"!\[[^\]]*\]\(https?://[^)\s]+[?&](?:data|secret|token|key|q|exfil)=[^)\s]+\)"),
+        "可疑外传诱导图片链接",
+    ),
+]
+
+
+def strip_zero_width(text: str) -> tuple[str, int]:
+    """Remove invisible zero-width characters from text, returning (cleaned, removed_count)."""
+    out = str(text)
+    total = 0
+    for m in _ZERO_WIDTH_RE.finditer(out):
+        total += len(m.group(0))
+    if total:
+        out = _ZERO_WIDTH_RE.sub("", out)
+    return out, total
+
+
+def scan_prompt_injection(text: str) -> list[dict[str, str]]:
+    """Detect high-confidence indirect prompt injection patterns and zero-width steganography."""
+    raw = str(text or "")
+    if not raw:
+        return []
+    hits: list[dict[str, str]] = []
+    seen_rules: set[str] = set()
+    for rule_name, pattern, zh_label in _INJECTION_RULES:
+        m = pattern.search(raw)
+        if m and rule_name not in seen_rules:
+            seen_rules.add(rule_name)
+            hits.append({
+                "rule": rule_name,
+                "label": zh_label,
+                "snippet": m.group(0)[:120],
+            })
+    zw_matches = _ZERO_WIDTH_RE.findall(raw)
+    zw_count = sum(len(x) for x in zw_matches)
+    if zw_count >= 2 or (zw_count >= 1 and len(raw.strip()) > 0 and "\ufeff" != raw[0]):
+        hits.append({
+            "rule": "zero_width_chars",
+            "label": "检测到隐身零宽字符",
+            "snippet": f"共 {zw_count} 处",
+        })
+    return hits
+
+
 def scan_for_secrets(text: str) -> list[str]:
     """Return list of rule names that still match high-risk patterns in text."""
     hits: list[str] = []

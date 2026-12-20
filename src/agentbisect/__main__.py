@@ -81,6 +81,8 @@ def main():
     trace_cmd.add_argument("--interventions", help="JSON object matching Interventions fields")
     trace_cmd.add_argument("--offline", action="store_true")
     trace_cmd.add_argument("--timeout", type=int, default=120)
+    trace_cmd.add_argument("--replay-from", help="Prior run ID for ReplayLLMProxy time-travel prefix reuse")
+    trace_cmd.add_argument("--diverge-at", type=int, help="1-based iteration where replay diverges onto live branch")
     trace_cmd.add_argument("script_args", nargs=argparse.REMAINDER)
 
     bisect_cmd = commands.add_parser("bisect", help="O(log N) Git commit bisect on an isolated repository copy")
@@ -135,7 +137,159 @@ def main():
     qs_cmd = commands.add_parser("quickstart", help="Run a 30-second offline walkthrough and generate an HTML bundle")
     qs_cmd.add_argument("--output", type=Path)
 
+    scrub_cmd = commands.add_parser("scrub", help="Scrub comments, hidden sheets, embeddings, secrets, and zero-width chars")
+    scrub_cmd.add_argument("file", type=Path)
+    scrub_cmd.add_argument("--output", "--out", dest="output", type=Path, required=True)
+    scrub_cmd.add_argument("--keep-embeddings", action="store_true")
+
+    snap_cmd = commands.add_parser("snapshot", help="Create, list, or restore safe local folder snapshots")
+    snap_cmd.add_argument("action", choices=("create", "list", "restore"))
+    snap_cmd.add_argument("target", type=Path)
+    snap_cmd.add_argument("--store", type=Path, default=Path("runs/workbench"))
+    snap_cmd.add_argument("--source-id", default="cli_default")
+    snap_cmd.add_argument("--id", dest="snap_id", help="Snapshot ID for restore")
+    snap_cmd.add_argument("--label", default="")
+
+    cd_cmd = commands.add_parser("contract-diff", help="Detect BREAKING tool/effect escalations and BEHAVIORAL rule shifts across Git refs")
+    cd_cmd.add_argument("repo", type=Path)
+    cd_cmd.add_argument("--base", default="HEAD~1")
+    cd_cmd.add_argument("--head", default="HEAD")
+
+    ci_init_cmd = commands.add_parser("ci-init", help="Generate ready-to-use GitHub Actions, GitCode CI, or pre-commit hook template")
+    ci_init_cmd.add_argument("--target", choices=("github", "gitcode", "pre-commit"), default="github")
+    ci_init_cmd.add_argument("--write", type=Path, help="Optional repo root to write template file into")
+
+    chaos_cmd = commands.add_parser("chaos", help="Run 3-shot isolated chaos/fault-injection probes")
+    chaos_cmd.add_argument("repo", type=Path, nargs="?")
+    chaos_cmd.add_argument("script", nargs="?")
+    chaos_cmd.add_argument("--demo", action="store_true")
+    chaos_cmd.add_argument("--output", type=Path, default=Path("runs/chaos"))
+    chaos_cmd.add_argument("--json", action="store_true")
+
+    suite_cmd = commands.add_parser("suite", help="Run all discovered standalone exported pytest suites and track pass-rate history")
+    suite_cmd.add_argument("--store", type=Path, default=Path("runs/workbench"))
+
+    pm_cmd = commands.add_parser("postmortem", help="Generate a sanitized Markdown incident postmortem with recurrence fingerprint")
+    pm_cmd.add_argument("source", type=Path)
+    pm_cmd.add_argument("--output", "--out", dest="output", type=Path)
+
     args = parser.parse_args()
+    if args.command == "scrub":
+        from .artifacts import scrub_container_artifact
+        from .sanitize import sanitize_text, strip_zero_width
+        try:
+            src = args.file.resolve()
+            dst = args.output.resolve()
+            if src == dst:
+                raise ValueError("Output path must differ from source file (original is never modified)")
+            ext = src.suffix.lower()
+            if ext in {".pptx", ".xlsx", ".docx", ".zip"}:
+                res = scrub_container_artifact(src, strip_embeddings=not args.keep_embeddings)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes(res["cleaned_bytes"])
+                out = {
+                    "mode": "container",
+                    "output": str(dst),
+                    "removed_parts": res["removed_parts"],
+                    "removed_hidden_sheets": res["removed_hidden_sheets"],
+                    "verified_clean": res["verified_clean"],
+                }
+            else:
+                raw = src.read_text(encoding="utf-8", errors="replace")
+                stripped, zw_n = strip_zero_width(raw)
+                cleaned, counts = sanitize_text(stripped)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_text(cleaned, encoding="utf-8")
+                out = {
+                    "mode": "text",
+                    "output": str(dst),
+                    "zero_width_removed": zw_n,
+                    "redactions": sum(counts.values()) + zw_n,
+                    "verified_clean": True,
+                }
+            print(json.dumps(out, ensure_ascii=False, indent=2))
+            return 0 if out["verified_clean"] else 2
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "snapshot":
+        from .folder_snapshots import FolderSnapshotStore
+        try:
+            st = FolderSnapshotStore(args.store)
+            if args.action == "create":
+                print(json.dumps(st.create(args.source_id, args.target, label=args.label), ensure_ascii=False, indent=2))
+            elif args.action == "list":
+                print(json.dumps(st.list(args.source_id), ensure_ascii=False, indent=2))
+            else:
+                if not args.snap_id:
+                    raise ValueError("--id is required for snapshot restore")
+                print(json.dumps(st.restore(args.source_id, args.target, args.snap_id), ensure_ascii=False, indent=2))
+            return 0
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "contract-diff":
+        from .contract_diff import diff_git_contracts
+        try:
+            res = diff_git_contracts(args.repo, base_ref=args.base, head_ref=args.head)
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 1 if res.get("has_breaking") else 0
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "ci-init":
+        from .ci_gate import render_ci_template
+        try:
+            tpl = render_ci_template(args.target)
+            if args.write:
+                dest = args.write.resolve() / tpl["filename"]
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(tpl["content"], encoding="utf-8")
+                tpl["written_to"] = str(dest)
+            print(json.dumps(tpl, ensure_ascii=False, indent=2))
+            return 0
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "chaos":
+        from .chaos import run_chaos_suite, run_demo_chaos_suite
+        try:
+            if args.demo:
+                res = run_demo_chaos_suite(args.output)
+            else:
+                if not args.repo or not args.script:
+                    raise ValueError("Specify <repo> <script> or pass --demo")
+                res = run_chaos_suite(args.repo, args.script, output_dir=args.output)
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0 if res["breached_count"] == 0 else 2
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "suite":
+        from .regression_suite import RegressionSuiteRunner
+        try:
+            runner = RegressionSuiteRunner(args.store)
+            res = runner.run_suite()
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0 if res["current"]["failed"] == 0 else 1
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "postmortem":
+        from .regression_suite import build_postmortem_markdown
+        try:
+            payload = json.loads(args.source.read_text(encoding="utf-8"))
+            pm = build_postmortem_markdown(payload)
+            if args.output:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_text(pm["markdown"], encoding="utf-8")
+                print(json.dumps({"output": str(args.output.resolve()), "fingerprint": pm["fingerprint"]}, ensure_ascii=False, indent=2))
+            else:
+                print(pm["markdown"])
+            return 0
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
     if args.command == "patch-compete":
         from .patch_compete import GateCase, PatchCandidate, compete_patches
         try:
@@ -320,6 +474,8 @@ def main():
                 interventions=iv,
                 timeout=args.timeout,
                 offline=args.offline,
+                replay_from=args.replay_from,
+                diverge_at=args.diverge_at,
             )
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0 if result["returncode"] == 0 else 1
