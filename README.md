@@ -216,9 +216,9 @@ $run = "runs/festival"
 
 将整个 `export` 目录复制到空目录即可用 Python 3.12 标准库运行。文件包括契约草案、测试脚本、受测参考实现和办公副本。测试会重新生成工单和发布实验，并检查已有 PPTX。接入新项目时替换对应适配器，复核业务期望后再批准契约。
 
-## 在 JiuwenSwarm 复核工单
+## 在 JiuwenSwarm / MCP 宿主中接入（7 个通用原子工具）
 
-安装后运行 `Get-Command agentbisect-mcp` 查看入口。将以下配置合并到本地 `config/config.yaml` 的 `mcp.servers` 列表。宿主未激活虚拟环境时，把 command 换成该程序的绝对路径。加载 `src/agentbisect/skills/agentbisect-diagnose` 目录后，试问“通知通过预检后用户撤销了授权。请用本地模拟比较按正文去重与按授权核验，另一张工单的通知是否受影响？”
+安装后运行 `Get-Command agentbisect-mcp` 查看入口。将以下配置合并到本地 `config/config.yaml` 的 `mcp.servers` 列表（推荐传 `--universal` 并按需添加白名单目录 `--allow-root <dir>`）；宿主未激活虚拟环境时，把 `command` 换成该程序的绝对路径。
 
 ```yaml
 mcp:
@@ -227,17 +227,23 @@ mcp:
       enabled: true
       transport: stdio
       command: agentbisect-mcp
-      args: []
+      args: ["--universal", "--allow-root", "D:/Projects/my-agent"]
       timeout_s: 300
 ```
 
-| 工具 | 输入和输出 |
+| 通用工具（`--universal`） | 输入和输出 |
 | --- | --- |
-| inspect_receipts | 每笔独立授权一行，包含 intent、authorized_version、current_version、active 和 committed。写入数不可查时用 null。返回建议，不发起实际写入 |
-| replay_ticket | 传入 case，例如 late_revoke。在独立临时库运行四种策略并返回合成事件和写入记录 |
-| export_regression | 无参数。在用户目录的 .agentbisect/runs 生成新目录，运行三类合成套件，复跑并返回报告、ZIP 路径和摘要。可用宿主启动参数 --output 另指定父目录 |
+| `scan_agent_repo` | 静态扫描白名单目录的框架、工具副作用分级、Spec-vs-Code 漂移疑点与 `agentbisect.yaml` 草案（不执行代码、不读 `.env`） |
+| `snapshot_workspace` | 拍摄目录文件 SHA-256 与 SQLite 只读表快照 |
+| `diff_snapshots` | 对比两次快照的文件增删改与 SQLite 表行差分 |
+| `compare_runs` | 对比两次运行记录，返回首次行为分叉步与文件差异 |
+| `inspect_container_artifact` | 递归检查 `.pptx`/`.xlsx`/`.docx`/`.zip` 的隐藏表、批注、嵌套附件与敏感模式 |
+| `run_isolated_trial` | 默认 `confirm=false` 仅回显计划；`confirm=true` 在隔离副本应用干预并挂 `AgentBisectRail` 运行 |
+| `export_repro_test` | 导出零 `agentbisect` 导入的独立回归 `pytest`，默认在临时空目录自跑校验 |
 
-连接器与诊断技能可分开分发。连接器压缩包包含 `hub/agentbisect` 整个目录，需要宿主能找到同版本的已安装入口。普通 Skill 单独选择同名目录。连接器不会读取模型配置或执行审批。
+*(如需兼容旧版 3 个工单演示工具 `inspect_receipts`、`replay_ticket`、`export_regression`，可不传 `--universal` 或显式追加 `--include-demo-tools`。)*
+
+连接器与诊断技能可分开分发。连接器压缩包包含 `hub/agentbisect` 整个目录（`mcp.json` 已默认启用 `--universal`），需要宿主能找到同版本的已安装入口。普通 Skill 单独选择同名目录。连接器不会读取模型配置或执行审批。
 
 ### 验证待审经验
 
@@ -251,50 +257,23 @@ mcp:
 
 ## 双模式工作台（安心模式 / 专业模式）与零冷启动 CLI
 
-工作台顶栏提供 **安心模式** 与 **专业模式** 一键切换（本地 `localStorage` 持久化）：
+工作台顶栏提供 **安心模式** 与 **专业模式** 一键切换（本地 `localStorage` 持久化），且以下全部核心能力均可在 Web 桌面工作台内交互操作（含「实验工具」抽屉的环境自检、30 秒离线演示与本地脱敏卫士）：
 
-- **安心模式（面向非技术 / 日常 Agent 用户）**：提供「发前体检」（拖拽文件或粘贴文本，本机完成 `.pptx/.xlsx/.docx/.zip` 隐藏表/批注/密钥红黄绿灯检查）、「我的规则本」（大白话沉淀跨版本行为规则，关联文件改动时自动预警）以及「影子预演」入口。
-- **专业模式（面向 Agent 工程师）**：除「项目 / 调试 / 验证」三空间外，支持 L1 静态 Spec-vs-Code 漂移疑点与推荐反事实算子、一键 Fail-Closed CI 门禁预检、调查单 `live` 模式显式预算确认、以及自动脱敏的离线交互式 HTML 证据页（`.html`）导出。
+- **安心模式（面向非技术 / 日常 Agent 用户）**：提供「发前体检」（拖拽 `.pptx/.xlsx/.docx/.zip`/文本，本机递归查隐藏表/批注/嵌套附件/密钥并联动规则本核对，支持导出安全文本与 HTML 体检单）、「我的规则本」（大白话沉淀/替代/停用跨版本规则）以及「先演习、不真发」安全演习确认单（支持自定义动作或真实隔离预演）。
+- **专业模式（面向 Agent 工程师）**：除内置基准外，**独立接入的外部仓库同样支持完整「项目 / 调试 / 验证」三空间**——L1 静态读仓 → L2 隔离试跑 (`trace`) → L3 持久化调查单（含 Git 提交二分 + 步级二分 + 人工裁决同步规则本 + 离线 HTML 证据页导出）→ L4 四关补丁对撞矩阵与独立 `pytest` 导出、一键 Fail-Closed CI 门禁预检（支持下载 SARIF 2.1.0 与 PR Markdown）。
 
-以下 7 个子命令基于纯 Python 3.12 标准库实现，启动时不导入 `openjiuwen`，可直接用于本地排障或 CI/CD 流水线：
-
-```powershell
-& $py -m agentbisect doctor                                            # 检查环境、Git、端口与脱敏模块
-& $py -m agentbisect quickstart --output runs/qs-demo                  # 一键生成离线演示调查与 HTML 证据页
-& $py -m agentbisect ci-gate . --sarif out.sarif.json --markdown pr.md # Fail-Closed 门禁 + SARIF 2.1.0
-& $py -m agentbisect bisect . --good HEAD~3 --bad HEAD --pytest test_repro.py
-& $py -m agentbisect memory list --store runs/workbench                # 查看/召回跨版本行为记忆规则
-& $py -m agentbisect bundle inv.json --output bundle.html              # 导出单文件离线脱敏 HTML 证据页
-& $py -m agentbisect sanitize runs/audit --output runs/clean           # 脱敏并输出 redaction_receipt.json
-```
-
-## openJiuwen 插件：`plugins/flight-recorder`
-
-`plugins/flight-recorder` 遵循 openJiuwen `agent-plugin` 规范，注册两条生命周期 Rail 与 3 个只读诊断工具：
-
-- `FlightRecorderRail`（`priority = 100`）：无侵入持久化 `run.json`、`events.jsonl`、工具 Schema 与工作区文件差分，设置 `FLIGHT_RECORDER=0` 一键关闭。
-- `FlightEvolutionGateRail`（`priority = 88`）：抢先于 `EvolutionInterruptRail`（`priority = 89`）拦截 `SKILL.md` 自进化写入，在隔离沙箱中验证通过后才放行审批，设置 `EVOLUTION_GATE=0` 一键关闭。
-
-生态集成明细、上游对齐记录与压测/盲测数据见 [docs/ECOSYSTEM_CONTRIBUTION.md](docs/ECOSYSTEM_CONTRIBUTION.md)。
-
-
-## 双模式工作台（安心模式 / 专业模式）与零冷启动 CLI
-
-工作台顶栏提供 **安心模式** 与 **专业模式** 一键切换（本地 `localStorage` 持久化）：
-
-- **安心模式（面向非技术 / 日常 Agent 用户）**：提供「发前体检」（拖拽文件或粘贴文本，本机完成 `.pptx/.xlsx/.docx/.zip` 隐藏表/批注/密钥红黄绿灯检查）、「我的规则本」（大白话沉淀跨版本行为规则，关联文件改动时自动预警）以及「影子预演」入口。
-- **专业模式（面向 Agent 工程师）**：除「项目 / 调试 / 验证」三空间外，支持 L1 静态 Spec-vs-Code 漂移疑点与推荐反事实算子、一键 Fail-Closed CI 门禁预检、调查单 `live` 模式显式预算确认、以及自动脱敏的离线交互式 HTML 证据页（`.html`）导出。
-
-以下 7 个子命令基于纯 Python 3.12 标准库实现，启动时不导入 `openjiuwen`，可直接用于本地排障或 CI/CD 流水线：
+以下零冷启动子命令基于纯 Python 3.12 标准库实现，启动时不导入 `openjiuwen`，可直接用于本地排障或 CI/CD 流水线：
 
 ```powershell
-& $py -m agentbisect doctor                                        # 检查环境、Git、端口与脱敏模块
-& $py -m agentbisect quickstart --output runs/qs-demo              # 一键生成离线演示调查与 HTML 证据页
-& $py -m agentbisect ci-gate --repo . --sarif out.sarif.json --pr-md pr.md  # Fail-Closed 门禁 + SARIF 2.1.0
-& $py -m agentbisect bisect --repo . --good HEAD~3 --bad HEAD --pytest test_repro.py
-& $py -m agentbisect memory list --root runs/workbench             # 查看/召回跨版本行为记忆规则
-& $py -m agentbisect bundle --input inv.json --out bundle.html     # 导出单文件离线脱敏 HTML 证据页
-& $py -m agentbisect sanitize --target runs/audit --out runs/clean # 脱敏并输出 redaction_receipt.json
+& $py -m agentbisect doctor                                                   # 检查环境、Git、端口与可选依赖
+& $py -m agentbisect quickstart --output runs/qs-demo                         # 一键生成离线演示调查与 HTML 证据页
+& $py -m agentbisect ci-gate . --sarif out.sarif.json --pr-md pr.md           # Fail-Closed 门禁 + SARIF 2.1.0（--markdown 别名等价）
+& $py -m agentbisect bisect . --good HEAD~3 --bad HEAD --pytest test_repro.py # O(log N) Git 提交二分
+& $py -m agentbisect step-bisect --steps 8 --culprit-demo 5                   # O(log K) 步级二分定位（或传入 --spec）
+& $py -m agentbisect patch-compete . --spec spec.json --repeat 2              # L4 四关补丁对撞 + pass^k
+& $py -m agentbisect memory list --store runs/workbench                       # 查看/召回跨版本行为记忆规则（--root 别名等价）
+& $py -m agentbisect bundle inv.json --output bundle.html                     # 导出单文件离线脱敏 HTML 证据页（--out 别名等价）
+& $py -m agentbisect sanitize runs/audit --output runs/clean                  # 脱敏并输出 redaction_receipt.json
 ```
 
 ## openJiuwen 插件：`plugins/flight-recorder`

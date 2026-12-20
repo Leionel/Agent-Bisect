@@ -10,7 +10,7 @@
 | 工具级反事实与影子预演 | `ctx.extra["_skip_tool_calls"]`、`ToolMessage`、`Interventions` | `ShadowDryRunLedger` 在 `before_tool_call` 拦截高风险外部写工具（如发邮件、写生产库、发起支付），以影子台账记录参数与影响面而不产生真实外部副作用。 |
 | 自进化沙箱门禁 | `EvolutionInterruptRail`（`priority=89`）协作机制 | `EvolutionGateRail` 与插件封装 `FlightEvolutionGateRail` 以 `priority=88` 抢先运行，在隔离沙箱验证 `SKILL.md` 候选写入（含敏感密钥扫描与回归评估）通过后才进入人工审批，支持 `EVOLUTION_GATE=0` 一键关闭。 |
 | 会话检查点与分支分叉 | `JsonlBackend`、`Session`、`ContextEngine`、`SkillTool` | `checkpoint.py` 将会话、VCS 日志、工作区文件与 SQLite 账本绑定为可冷恢复的检查点，支持从任意历史步骤分叉（`fork`）做局部对照实验。 |
-| 多 Agent 与宿主互操作 | `JiuwenSwarm` MCP (`agentbisect-mcp`)、`ReActAgent` | 暴露 `inspect_receipts`、`replay_ticket`、`export_regression` 三个 stdio MCP 工具与配套诊断 Skill，同时 L3 调查官基于 `ReActAgent` 驱动持久化假设账本与人工裁决。 |
+| 多 Agent 与宿主互操作 | `JiuwenSwarm` MCP (`agentbisect-mcp`)、`ReActAgent` | 默认启用 `--universal --allow-root` 暴露 **7 个零业务硬编码通用原子工具**（`scan_agent_repo`、`snapshot_workspace`、`diff_snapshots`、`compare_runs`、`inspect_container_artifact`、`run_isolated_trial`、`export_repro_test`）；旧版 3 个工单演示工具仅在 `--include-demo-tools` 兼容开关下启用。L3 调查官基于 `ReActAgent` 驱动持久化假设账本、Bisect 二分与人工裁决。 |
 
 ## 2. 面向 openJiuwen 社区的可复用贡献
 
@@ -22,9 +22,9 @@
    - 导出的独立回归测试（`test_repro.py`）与离线交互式证据页（`bundle.html`）可在空目录、零外部依赖、零网络环境下直接复验。
 3. **上游问题复现与对照材料 (`docs/upstream/3282.md`)**
    - 针对 `openJiuwen` 检查点恢复与跨会话一致性边界，沉淀了最小可复现脚本与 `selfcheck` 对照基准。
-4. **双模式工作台（开发者 + 非技术用户全覆盖）**
-   - **专业模式**：覆盖「项目 / 调试 / 验证」三空间、L1 Spec-vs-Code 漂移定位、Fail-Closed CI 门禁、只读 `--evidence` 证据挂载与离线证据页导出。
-   - **安心模式**：面向日常 AI Agent 用户提供发前文件/文本红黄绿灯体检、大白话「我的规则本」和影子预演入口。
+- **双模式与 CLI 全量打通**：
+  - 专业模式覆盖「项目（L1 静态读仓 → 一键带入 L3 调查 + 跨版本行为记忆含 `superseded` 替代） / 调试（L3 调查单 + Shadow 护栏卡 + `O(log N)` Git 二分进度轨） / 验证（L4 四关补丁对撞矩阵 + `pass^k` + Diff 展开）」，并补齐 `agentbisect patch-compete` CLI。
+  - 安心模式提供发前红黄绿体检、**「先演习、不真发」安全演习确认单（真实外发 0 次 + 爆炸半径 + 一键拦下写入规则本）** 与「我的规则本」，与专业模式共享同一份行为记忆账本。
 
 ## 3. 盲测与长时稳健性验证
 

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-19T15:15:36.878542+00:00",
+  "generated_at": "2026-12-20T03:24:10.527975+00:00",
   "mcp_external_call": {
     "mode": "agentbisect-mcp --universal --allow-root <EXTERNAL_DIR>",
     "tools_verified": 7,
@@ -12,19 +12,21 @@
         ]
       },
       "2_snapshot_workspace": {
-        "before_id": "681d50fd50704295b3b63c07f57f98f7",
-        "after_id": "6cf0f21c4f144768a372b65182aa5fd5"
+        "before_id": "cfd2c0029ab2454fa7043fad4ead2927",
+        "after_id": "d41e220b3f7e4d12ac93d95de9249189"
       },
       "3_diff_snapshots": {
         "changed": [
-          "before_id",
-          "after_id",
-          "files",
-          "sqlite"
-        ]
+          "data.txt"
+        ],
+        "added": [],
+        "removed": []
       },
       "4_inspect_container_artifact": {
-        "entries": 0
+        "part_count": 1,
+        "containers": [
+          "/"
+        ]
       },
       "5_run_isolated_trial": {
         "plan_only_default": "plan_only",

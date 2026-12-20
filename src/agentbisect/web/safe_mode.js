@@ -189,16 +189,103 @@ export async function mountSafeMode(c,onSwitchPro){
         </div>
         <div class="safe-exit-item">
           <strong>重要操作先在副本里预演</strong>
-          <p>遇到要批量改文件、跑脚本或不确定 AI 改对了没有，先在隔离影子里试跑一遍，看懂证据页再决定要不要真执行。</p>
-          <button type="button" class="primary" data-safe-pro="debug">${ic('right',15)}打开隔离试跑与证据台</button>
+          <p>遇到要批量改文件、跑脚本或不确定 AI 改对了没有，先在隔离影子里试跑一遍，看懂拟执行清单再决定要不要真执行。</p>
+          <div class="wb-flex">
+            <button type="button" class="primary" data-rehearse="risky_mail">${ic('shield',15)}试试：AI 拟群发含密钥客户邮件</button>
+            <button type="button" class="border" data-rehearse="bulk_edit">${ic('layers',15)}试试：AI 拟批量改写季度报表</button>
+            <button type="button" class="border" data-safe-pro="debug">${ic('right',15)}专业调试台</button>
+          </div>
         </div>
       </div>
+      <div class="safe-rehearse-box" role="status"></div>
+      <details class="safe-paste safe-custom-rehearse">
+        <summary>或者输入你自己的拟执行动作 / 内容做安全演习（真实外发 0 次）</summary>
+        <form class="safe-rehearse-form">
+          <div class="inv-form-row">
+            <label>动作类型<select name="kind"><option value="outbound">对外发送（邮件 / 群消息 / Webhook）</option><option value="file_write">批量改写本地文件</option></select></label>
+            <label>目标对象或文件名<input name="target" maxlength="120" placeholder="例如：client@example.org 或 quote.xlsx"></label>
+          </div>
+          <label>拟发送正文或操作内容<textarea name="content" rows="3" required placeholder="粘贴 AI 准备外发的内容或操作说明，系统会在影子里拦截并查密钥与规则本…"></textarea></label>
+          <div class="wb-flex"><button type="submit" class="primary">${ic('shield',15)}运行自定义安全演习</button><small>全程仅在影子台账演习，绝不真实发送或改写原文件。</small></div>
+        </form>
+      </details>
     </section>
   </div>`
 
   main.querySelectorAll('[data-safe-pro]').forEach(btn=>{
     btn.onclick=()=>onSwitchPro?.(btn.dataset.safePro||'')
   })
+
+  const rehearseBox=main.querySelector('.safe-rehearse-box')
+  function renderRehearseResult(data,scenario){
+    const br=data.blast_radius||{}
+    const acts=(data.actions||[]).map(a=>`<li>${mark(a.secret_alerts?.length?'fail':a.kind==='outbound'?null:'pass',a.kind==='outbound'?'拟外发':'拟改文件')}<strong>${esc(a.summary)}</strong>${a.secret_alerts?.length?`<span class="safe-risk-tag">含敏感风险</span>`:''}${a.target?`<code class="safe-target-code">${esc(a.target)}</code>`:''}</li>`).join('')
+    const hits=(data.matched_rules||[]).map(r=>`<li><code>${esc(r.rule_id)}</code> ${esc(r.summary)}</li>`).join('')
+    rehearseBox.innerHTML=`<div class="safe-rehearse-card safe-light-${esc(data.risk_level)}">
+      <div class="wb-flex">${mark('pass','演习已拦截 · 真实外发 0 次')}<strong>${esc(data.headline)}</strong></div>
+      <div class="safe-blast">
+        <span>拟执行动作 <b>${esc(br.planned_actions)}</b></span>
+        <span>拟外发次数 <b>${esc(br.outbound_actions)}</b></span>
+        <span>拟触碰文件 <b>${esc(br.touched_files)}</b></span>
+        <span class="safe-blast-zero">实际外发 <b>${esc(br.real_external_writes)}</b></span>
+      </div>
+      <ul class="safe-findings">${acts}</ul>
+      ${hits?`<div class="safe-hit-rules"><strong>同时命中你的规则本：</strong><ul>${hits}</ul></div>`:''}
+      <div class="safe-next-bar">
+        <span>这只是演习，没有任何邮件被发出、没有任何文件被覆盖。</span>
+        <button type="button" class="primary" data-block-as-rule>${ic('plus',14)}拦下并记住这条规矩</button>
+      </div>
+    </div>`
+    const bBtn=rehearseBox.querySelector('[data-block-as-rule]')
+    if(bBtn){
+      bBtn.onclick=()=>{
+        const desc=scenario==='risky_mail'
+          ?'向外部客户发送邮件前，必须先在影子演习中拦截并清除接口凭证与密钥'
+          :scenario==='bulk_edit'
+          ?'批量覆盖报表文件或向外部群发送通知前，必须先完成演习预检与人工确认'
+          :`执行「${(data.actions?.[0]?.summary||'高风险动作').slice(0,60)}」前必须先做影子预演并人工放行`
+        fillRuleForm(desc,(br.files||[]).join(', '))
+      }
+    }
+  }
+  main.querySelectorAll('[data-rehearse]').forEach(btn=>{
+    btn.onclick=async()=>{
+      const scenario=btn.dataset.rehearse
+      rehearseBox.innerHTML='<p class="inv-note">正在影子沙箱中预演，真实外发 0 次…</p>'
+      try{
+        const data=await request('/api/safe-rehearse',{scenario})
+        renderRehearseResult(data,scenario)
+      }catch(ex){
+        rehearseBox.innerHTML=`<p class="inv-err">${esc(ex.message)}</p>`
+      }
+    }
+  })
+  const customRehearseForm=main.querySelector('.safe-rehearse-form')
+  if(customRehearseForm){
+    customRehearseForm.onsubmit=async e=>{
+      e.preventDefault()
+      const fd=new FormData(customRehearseForm)
+      const kind=String(fd.get('kind')||'outbound')
+      const target=String(fd.get('target')||'').trim()
+      const content=String(fd.get('content')||'').trim()
+      if(!content)return
+      rehearseBox.innerHTML='<p class="inv-note">正在影子沙箱中演习你的操作，真实外发 0 次…</p>'
+      customRehearseForm.inert=true
+      try{
+        const data=await request('/api/safe-rehearse',{
+          scenario:'custom',
+          kind,
+          target,
+          summary:`${kind==='outbound'?'拟对外发送':'拟修改文件'}${target?' → '+target:''}`,
+          content,
+          files:kind==='file_write'&&target?[target]:[],
+        })
+        renderRehearseResult(data,'custom')
+      }catch(ex){
+        rehearseBox.innerHTML=`<p class="inv-err">${esc(ex.message)}</p>`
+      }finally{customRehearseForm.inert=false}
+    }
+  }
 
   const resultBox=main.querySelector('.safe-result')
   const fileInput=main.querySelector('#safe-file-input')
@@ -228,6 +315,8 @@ export async function mountSafeMode(c,onSwitchPro){
 
   main.querySelectorAll('[data-rule-tpl]').forEach(btn=>{
     btn.onclick=()=>{
+      main.querySelectorAll('[data-rule-tpl]').forEach(x=>x.classList.remove('is-picked'))
+      btn.classList.add('is-picked')
       const tpl=RULE_TEMPLATES[Number(btn.dataset.ruleTpl)]
       if(tpl)fillRuleForm(tpl.summary,tpl.files)
     }
@@ -236,20 +325,28 @@ export async function mountSafeMode(c,onSwitchPro){
   function renderCheckup(data){
     const [tone,label]=LIGHT_META[data.status]||LIGHT_META.yellow
     const items=(data.findings||[]).map(f=>`<li>${mark(f.severity==='high'?'fail':null,f.label)}<span>${esc(f.detail)}</span></li>`).join('')
+    const hits=(data.matched_rules||[]).map(r=>`<li><code>${esc(r.rule_id)}</code> ${esc(r.summary)}</li>`).join('')
     const isRisk=data.status==='red'||data.status==='yellow'
+    const hasSafeText=Boolean(data.sanitized_text)
     const nextHint=isRisk
       ? `<div class="safe-next-bar">
           <span>建议下一步：先清理上方风险项，再把这次踩坑记成长期规矩。</span>
-          <button type="button" class="border" data-save-as-rule>${ic('plus',14)}把这次风险记进规则本</button>
+          <div class="wb-flex">
+            ${hasSafeText?`<button type="button" class="border" data-copy-safe-text>${ic('copy',14)}复制脱敏安全文本</button>`:''}
+            <button type="button" class="border" data-export-checkup>${ic('file',14)}导出体检单 (.html)</button>
+            <button type="button" class="border" data-save-as-rule>${ic('plus',14)}把这次风险记进规则本</button>
+          </div>
         </div>`
       : `<div class="safe-next-bar safe-next-ok">
           <span>下一步：内容已通过本机基础体检，可以放心发送；若此类文件以后常发，可在右侧记一条固定规矩。</span>
+          <button type="button" class="border" data-export-checkup>${ic('file',14)}导出体检单 (.html)</button>
         </div>`
     resultBox.innerHTML=`<div class="safe-light safe-light-${esc(data.status)}">
       <div class="wb-flex">${mark(tone==='pass'?'pass':tone==='fail'?'fail':null,label)}<code>${esc(data.filename)}</code></div>
       <p><strong>${esc(data.headline)}</strong></p>
-      ${items?`<ul class="safe-findings">${items}</ul>`:'<p>所有检查项均正常，未发现敏感词或隐藏内容。</p>'}
-      ${data.sanitized_preview?`<details><summary>查看已打码预览</summary><pre>${esc(data.sanitized_preview)}</pre></details>`:''}
+      ${items?`<ul class="safe-findings">${items}</ul>`:'<p>所有检查项均正常，未发现敏感词、批注、隐藏表或嵌套源表。</p>'}
+      ${hits?`<div class="safe-hit-rules"><strong>同时核对到你的规则本（${data.matched_rules.length} 条）：</strong><ul>${hits}</ul></div>`:''}
+      ${data.sanitized_preview?`<details><summary>查看已打码预览（自动脱敏 ${esc(data.redaction_count||0)} 处）</summary><pre>${esc(data.sanitized_preview)}</pre></details>`:''}
       ${nextHint}
     </div>`
     const saveBtn=resultBox.querySelector('[data-save-as-rule]')
@@ -257,6 +354,26 @@ export async function mountSafeMode(c,onSwitchPro){
       saveBtn.onclick=()=>{
         const s=suggestRuleFromCheckup(data)
         fillRuleForm(s.summary,s.files)
+      }
+    }
+    const copySafeBtn=resultBox.querySelector('[data-copy-safe-text]')
+    if(copySafeBtn&&data.sanitized_text){
+      copySafeBtn.onclick=async()=>{
+        try{await navigator.clipboard.writeText(data.sanitized_text);c.say?.('已复制脱敏后的安全文本')}
+        catch{c.say?.('请手动展开打码预览复制')}
+      }
+    }
+    const expBtn=resultBox.querySelector('[data-export-checkup]')
+    if(expBtn){
+      expBtn.onclick=()=>{
+        const html=`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>AgentBisect 发前体检单 - ${esc(data.filename)}</title><style>body{font-family:system-ui,-apple-system,"Microsoft YaHei UI",sans-serif;max-width:780px;margin:32px auto;padding:0 16px;color:#111827;line-height:1.6}h1{font-size:20px}code{background:#f3f4f6;padding:2px 6px;border-radius:4px}.badge{display:inline-block;padding:3px 10px;border-radius:999px;font-weight:600;background:${data.status==='red'?'#fee2e2;color:#b91c1c':data.status==='yellow'?'#fef3c7;color:#92400e':'#dcfce7;color:#166534'}}ul{padding-left:20px}pre{background:#f8fafc;border:1px solid #e2e8f0;padding:12px;border-radius:8px;white-space:pre-wrap}</style></head><body><h1>AgentBisect 本机发前体检单</h1><p><span class="badge">${esc(label)}</span> <code>${esc(data.filename)}</code></p><p><strong>${esc(data.headline)}</strong></p><h2>检出项（${(data.findings||[]).length}）</h2>${(data.findings||[]).length?`<ul>${(data.findings||[]).map(f=>`<li><strong>${esc(f.label)}</strong>：${esc(f.detail)}</li>`).join('')}</ul>`:'<p>未发现风险项。</p>'}${(data.matched_rules||[]).length?`<h2>命中的规则本（${data.matched_rules.length}）</h2><ul>${data.matched_rules.map(r=>`<li><code>${esc(r.rule_id)}</code> ${esc(r.summary)}</li>`).join('')}</ul>`:''}${data.sanitized_preview?`<h2>已打码预览</h2><pre>${esc(data.sanitized_preview)}</pre>`:''}</body></html>`
+        const blob=new Blob([html],{type:'text/html;charset=utf-8'})
+        const href=URL.createObjectURL(blob)
+        const a=document.createElement('a')
+        a.href=href;a.download=`checkup-${(data.filename||'report').replace(/[^a-zA-Z0-9._-]+/g,'_')}.html`
+        document.body.append(a);a.click();a.remove()
+        setTimeout(()=>URL.revokeObjectURL(href),1500)
+        c.say?.('已导出离线体检单 (.html)')
       }
     }
   }
@@ -384,7 +501,7 @@ export async function mountSafeMode(c,onSwitchPro){
 
   main.querySelector('[data-open-guide]').onclick=()=>openGuideModal(0)
 
-  async function loadRules(){
+  async function loadRules(highlightId=''){
     try{
       const data=await request('/api/memory?include_superseded=1')
       const rows=data.rules||[]
@@ -392,15 +509,43 @@ export async function mountSafeMode(c,onSwitchPro){
         rulesList.innerHTML='<p class="inv-empty">规则本还是空的。可以点上面的常用模板一键填入，或写一条自己的底线。</p>'
         return
       }
-      rulesList.innerHTML=`<ul class="inv-hyp-list">${rows.map(r=>`<li>
+      rulesList.innerHTML=`<ul class="inv-hyp-list">${rows.map(r=>`<li class="${r.rule_id===highlightId?'safe-rule-new':''}">
         <div class="inv-hyp-top">
           ${mark(r.status==='active'?'pass':null,r.status==='active'?'生效中':'已被替代')}
           <span class="safe-rule-id">${esc(r.rule_id)}</span>
           ${r.superseded_by?`<small>→ <code>${esc(r.superseded_by)}</code></small>`:''}
+          <div class="wb-flex" style="margin-left:auto">
+            ${r.status==='active'?`<button type="button" class="border" data-rule-supersede="${esc(r.rule_id)}" data-rule-summary="${esc(r.summary||'')}" data-rule-files="${esc((r.affected_files||[]).join(', '))}">替代更新</button>`:''}
+            <button type="button" class="border" data-rule-delete="${esc(r.rule_id)}">删除</button>
+          </div>
         </div>
         <p>${esc(r.summary)}</p>
         ${r.affected_files?.length?`<small>关注文件：${r.affected_files.map(f=>`<code>${esc(f)}</code>`).join(' ')}</small>`:''}
       </li>`).join('')}</ul>`
+      rulesList.querySelectorAll('[data-rule-supersede]').forEach(btn=>{
+        btn.onclick=()=>{
+          ruleForm.dataset.supersedeId=btn.dataset.ruleSupersede
+          summaryInput.value=btn.dataset.ruleSummary+'（更新版）'
+          filesInput.value=btn.dataset.ruleFiles||''
+          ruleStatus.textContent=`正在替代旧规矩 ${btn.dataset.ruleSupersede}，修改后点「记进规则本」即可生成失效边`
+          summaryInput.focus()
+        }
+      })
+      rulesList.querySelectorAll('[data-rule-delete]').forEach(btn=>{
+        btn.onclick=async()=>{
+          const rid=btn.dataset.ruleDelete
+          btn.disabled=true
+          try{
+            await request('/api/memory',{action:'delete',rule_id:rid})
+            ruleStatus.textContent=`已删除规矩 ${rid}`
+            await loadRules()
+            c.say?.('已从规则本移除')
+          }catch(ex){
+            btn.disabled=false
+            ruleStatus.textContent=ex.message
+          }
+        }
+      })
     }catch(ex){
       rulesList.innerHTML=`<p class="inv-err">${esc(ex.message)}</p>`
     }
@@ -412,14 +557,19 @@ export async function mountSafeMode(c,onSwitchPro){
     const summary=String(fd.get('summary')||'').trim()
     const files=String(fd.get('affected_files')||'').split(/[,，]/).map(s=>s.trim()).filter(Boolean)
     if(!summary)return
+    const oldId=ruleForm.dataset.supersedeId||''
     ruleForm.inert=true
-    ruleStatus.textContent='正在保存…'
+    ruleStatus.textContent=oldId?'正在替代旧规矩…':'正在保存…'
     try{
-      await request('/api/memory',{action:'add',summary,affected_files:files})
+      const saved=oldId
+        ? await request('/api/memory',{action:'supersede',old_rule_id:oldId,summary,affected_files:files})
+        : await request('/api/memory',{action:'add',summary,affected_files:files})
+      delete ruleForm.dataset.supersedeId
       ruleForm.reset()
-      ruleStatus.textContent='已记住这条规矩，后续会自动对照检查'
-      await loadRules()
-      c.say?.('已保存到规则本')
+      main.querySelectorAll('[data-rule-tpl]').forEach(x=>x.classList.remove('is-picked'))
+      ruleStatus.textContent=oldId?'已更新规矩并保留旧版 superseded 历史边':'已记住这条规矩，后续会自动对照检查'
+      await loadRules(saved?.new_rule?.rule_id||saved?.rule?.rule_id||'')
+      c.say?.(oldId?'规矩已替代更新':'已保存到规则本')
     }catch(ex){
       ruleStatus.textContent=ex.message
     }finally{ruleForm.inert=false}

@@ -93,7 +93,7 @@ function renderStartForm(project,readonly){
   </form>`
 }
 
-function renderDetails(detail,list){
+function renderDetails(detail,list,readonly=false){
   const meta=detail.meta
   const hyps=meta.hypotheses||[]
   const exportsList=meta.exports||[]
@@ -133,17 +133,63 @@ function renderDetails(detail,list){
   </li>`).join('')}</ul>`:''
 
   const shadowEvents=meta.shadow_events||[]
+  const shadowCard=shadowEvents.length?`<div class="inv-shadow-card">
+    <div class="wb-flex">${mark('pass','外部副作用护栏已生效')}<strong>真实外发 0 次 · Shadow 截获 ${shadowEvents.length} 条载荷</strong></div>
+  </div>`:''
   const shadowRows=shadowEvents.length?`<ul class="inv-hyp-list">${shadowEvents.map(ev=>`<li>
     <div class="inv-hyp-top">${mark(ev.blocked?'fail':'pass',ev.blocked?'已拦截高风险副作用':'影子放行')}<code>${esc(ev.tool_name||ev.tool||'tool')}</code></div>
     <small>${esc(ev.reason||ev.summary||'')}</small>
   </li>`).join('')}</ul>`:''
   const bisectRes=meta.bisect_result||null
-  const bisectBox=bisectRes?`<div class="tr-local"><p>状态：<code>${esc(bisectRes.status)}</code> · 首个回归提交：<code>${esc(bisectRes.first_bad||'-')}</code> · 测试步数：${esc(bisectRes.steps?.length||0)}</p></div>`:''
+  const firstBad=bisectRes?.first_bad_commit||bisectRes?.first_bad||''
+  const bisectProbes=(bisectRes?.probes||[]).map((p,idx)=>{
+    const st=p.passed?'good':p.status==='flaky'?'flaky':'bad'
+    const label=p.passed?'G':p.status==='flaky'?'F':'B'
+    const isCulprit=Boolean(firstBad&&p.commit&&String(p.commit).startsWith(String(firstBad).slice(0,8)))
+    const arrow=idx>0?'<span class="inv-probe-arrow" aria-hidden="true">→</span>':''
+    return `${arrow}<span class="inv-probe inv-probe-${st} ${isCulprit?'inv-probe-culprit':''}" title="${esc((p.commit||'').slice(0,8)+' · '+(p.phase||'')+' · '+(p.detail||''))}">${label} ${esc((p.commit||'').slice(0,6))}${isCulprit?' · 回归':''}</span>`
+  }).join('')
+  const bisectBox=bisectRes?`<div class="tr-local">
+    <p>状态：<code>${esc(bisectRes.status)}</code> · 首个回归提交：<code>${esc(bisectRes.first_bad_commit||bisectRes.first_bad||'-')}</code> · 测试步数：${esc(bisectRes.probes?.length??bisectRes.steps?.length??0)}</p>
+    ${bisectProbes?`<div class="inv-bisect-strip" aria-label="O(log N) 二分进度轨">${bisectProbes}</div>`:''}
+  </div>`:''
+  const bisectForm=!readonly&&meta.repo_root?`<form class="inv-bisect-form" data-inv-id="${esc(meta.inv_id)}">
+    <div class="inv-form-row">
+      <label>已知正常提交 (good_ref)<input name="good_ref" required placeholder="例如：HEAD~4 或提交号"></label>
+      <label>已知回归提交 (bad_ref)<input name="bad_ref" value="HEAD" placeholder="HEAD"></label>
+    </div>
+    <div class="inv-form-row">
+      <label>验证脚本（相对仓根）<input name="script_rel" value="${esc(meta.script_rel||'main.py')}" required></label>
+      <label>断言：输出包含（可选）<input name="stdout_contains" placeholder="留空仅校验退出码 0"></label>
+    </div>
+    <div class="wb-flex"><button type="submit" class="border">${ic('branch',14)}运行 O(log N) Git 二分</button><span class="inv-bisect-status" role="status"></span></div>
+  </form>`:''
 
-  return `<div class="inv-folds">
+  const sbRes=meta.step_bisect_result||null
+  const sbProbes=(sbRes?.probes||[]).map((p,idx)=>{
+    const st=p.passed?'good':'bad'
+    const label=p.passed?'G':'B'
+    const isCulprit=Boolean(sbRes?.culprit_step&&p.diverge_after_step===sbRes.culprit_step)
+    const arrow=idx>0?'<span class="inv-probe-arrow" aria-hidden="true">→</span>':''
+    return `${arrow}<span class="inv-probe inv-probe-${st} ${isCulprit?'inv-probe-culprit':''}" title="${esc(p.phase||'')}: ${esc(p.detail||'')}">${label} S${esc(p.diverge_after_step)}${isCulprit?' · 污染点':''}</span>`
+  }).join('')
+  const sbBox=sbRes?`<div class="tr-local">
+    <p>状态：<code>${esc(sbRes.status)}</code> · 污染起点：<code>${esc(sbRes.culprit_step?`第 ${sbRes.culprit_step} 步 (${sbRes.culprit_label||''})`:'-')}</code> · 二分叉次数：${esc(sbRes.binary_search_forks??0)} / ${esc(sbRes.total_steps??'-')} 步</p>
+    ${sbProbes?`<div class="inv-bisect-strip" aria-label="O(log K) 步级二分进度轨">${sbProbes}</div>`:''}
+  </div>`:''
+  const sbForm=!readonly?`<form class="inv-step-bisect-form" data-inv-id="${esc(meta.inv_id)}">
+    <div class="inv-form-row">
+      <label>总轨迹步数 (K)<input name="total_steps" type="number" min="2" max="64" value="8" required></label>
+      <label>污染注入步（演示/校验）<input name="culprit_step" type="number" min="1" max="64" value="5" required></label>
+    </div>
+    <div class="wb-flex"><button type="submit" class="border">${ic('branch',14)}运行 O(log K) 步级二分</button><span class="inv-sb-status" role="status"></span></div>
+  </form>`:''
+
+  return `${shadowCard}<div class="inv-folds">
     ${driftRows?`<details><summary>L1 静态漂移疑点（${suspects.length}）</summary>${driftRows}</details>`:''}
     ${shadowRows?`<details><summary>Shadow 影子预演记录（${shadowEvents.length}）</summary>${shadowRows}</details>`:''}
-    ${bisectBox?`<details><summary>Commit Bisect 定位结果</summary>${bisectBox}</details>`:''}
+    ${bisectBox||bisectForm?`<details ${bisectBox?'open':''}><summary>O(log N) Git 提交二分${bisectBox?'（已完成）':''}</summary>${bisectBox}${bisectForm}</details>`:''}
+    ${sbBox||sbForm?`<details ${sbBox?'open':''}><summary>O(log K) 轨迹步级二分${sbBox?'（已完成）':''}</summary>${sbBox}${sbForm}</details>`:''}
     <details><summary>假设账本（${hyps.length}）</summary>${hypRows}</details>
     ${expRows?`<details open><summary>已导出回归测试（${exportsList.length}）</summary>${expRows}</details>`:''}
     <details><summary>事件时间线（${tl.length}）</summary>${tlRows}</details>
@@ -182,7 +228,7 @@ export async function mountInvestigatorPanel(container,c){
     if(!detail){
       container.innerHTML=`<section class="inv-card" aria-label="持久化调查单 (L3)">
         <div class="inv-head">
-          <div class="wb-flex"><h2>${ic('agent',18)}调查单（L3）</h2><span class="inv-tag">持久化 · 刷新不丢</span></div>
+          <div class="wb-flex"><h2>${ic('agent',18)}调查单（L3）</h2></div>
           <div class="wb-flex"><button type="button" class="border" data-inv-op="refresh">${ic('refresh',14)}刷新</button></div>
         </div>
         ${error?`<p class="inv-err" role="alert">${esc(error)}</p>`:''}
@@ -201,8 +247,8 @@ export async function mountInvestigatorPanel(container,c){
     const actionArea=decisionBlock||(showNew?renderStartForm(project,readonly):
       `<div class="inv-action inv-action-idle">
         <strong>可决定动作</strong>
-        <p>${readonly?'当前为只读归档视图。':hasConfirmed?'已证实假设可直接导出零依赖回归 pytest 或自动脱敏离线证据页。':'可导出离线证据页留档，或补充新的反事实调查。'}</p>
-        ${readonly?'':`<div class="wb-flex">${hasConfirmed?`<button type="button" class="primary" data-inv-op="export-repro">${ic('check',14)}导出独立 pytest</button>`:''}<button type="button" class="border" data-inv-op="export-bundle">${ic('file',14)}导出离线证据页 (.html)</button><button type="button" class="border" data-inv-op="toggle-new">${ic('plus',14)}发起新调查</button></div>`}
+        <p>${readonly?'当前为只读归档视图。':hasConfirmed?'已证实假设可直接导出零依赖回归 pytest、离线证据页，或前往 L4 四关补丁对撞。':meta.status==='open'?'调查单已就绪，可继续运行下一轮离线探索，或导出当前证据页。':'可导出离线证据页留档，或补充新的反事实调查。'}</p>
+        ${readonly?'':`<div class="wb-flex">${meta.status==='open'?`<button type="button" class="primary" data-inv-op="continue">${ic('play',14)}继续本轮调查</button>`:''}${hasConfirmed?`<button type="button" class="primary" data-inv-op="export-repro">${ic('check',14)}导出独立 pytest</button><a class="border" href="#p=${encodeURIComponent(c.p)}&t=verify">${ic('compare',14)}去 L4 补丁对撞</a>`:''}<button type="button" class="border" data-inv-op="export-bundle">${ic('file',14)}导出离线证据页 (.html)</button><button type="button" class="border" data-inv-op="toggle-new">${ic('plus',14)}发起新调查</button></div>`}
       </div>`)
 
     container.innerHTML=`<section class="inv-card" aria-label="持久化调查单 (L3)">
@@ -235,7 +281,7 @@ export async function mountInvestigatorPanel(container,c){
         </div>
       </div>
       ${showNew&&decisionBlock?renderStartForm(project,readonly):''}
-      ${renderDetails(detail,list)}
+      ${renderDetails(detail,list,readonly)}
       <p class="inv-note" role="status"></p>
     </section>`
     bind()
@@ -251,6 +297,16 @@ export async function mountInvestigatorPanel(container,c){
           setNotice('正在刷新调查单…')
           try{await loadList();draw()}
           catch(ex){draw(ex.message)}
+        }
+        if(op==='continue'&&detail?.meta?.inv_id){
+          btn.disabled=true
+          setNotice('正在执行下一轮离线调查…')
+          try{
+            await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/continue`,{mode:'stub'})
+            await loadList()
+            draw()
+            c.say?.('已完成本轮调查')
+          }catch(ex){btn.disabled=false;setNotice(ex.message)}
         }
         if(op==='export-repro'&&detail?.meta?.inv_id){
           btn.disabled=true
@@ -343,13 +399,65 @@ export async function mountInvestigatorPanel(container,c){
         decideForm.inert=true
         setNotice('正在提交裁决…')
         try{
-          await request(`/api/investigator/${encodeURIComponent(invId)}/decide`,{decision,rule_text:ruleText})
+          const res=await request(`/api/investigator/${encodeURIComponent(invId)}/decide`,{decision,rule_text:ruleText})
           await loadList()
           draw()
-          c.say?.('已记录人工裁决')
+          c.say?.(res?.synced_rule?'已记录人工裁决并同步写入规则本':'已记录人工裁决')
         }catch(ex){
           decideForm.inert=false
           setNotice(ex.message)
+        }
+      }
+    }
+    const bisectForm=container.querySelector('.inv-bisect-form')
+    if(bisectForm){
+      bisectForm.onsubmit=async e=>{
+        e.preventDefault()
+        const st=bisectForm.querySelector('.inv-bisect-status')
+        const fd=new FormData(bisectForm)
+        const invId=bisectForm.dataset.invId
+        const stdoutContains=String(fd.get('stdout_contains')||'').trim()
+        const assertions=stdoutContains
+          ? [{kind:'returncode',equals:0},{kind:'stdout_contains',text:stdoutContains}]
+          : [{kind:'returncode',equals:0}]
+        bisectForm.inert=true
+        st.textContent='正在隔离副本执行 Git 二分…'
+        try{
+          await request(`/api/investigator/${encodeURIComponent(invId)}/bisect`,{
+            good_ref:String(fd.get('good_ref')||'').trim(),
+            bad_ref:String(fd.get('bad_ref')||'HEAD').trim(),
+            script_rel:String(fd.get('script_rel')||'').trim(),
+            assertions,
+          })
+          await loadList()
+          draw()
+          c.say?.('Git 二分定位完成并已落盘')
+        }catch(ex){
+          bisectForm.inert=false
+          st.textContent=ex.message
+        }
+      }
+    }
+    const sbFormEl=container.querySelector('.inv-step-bisect-form')
+    if(sbFormEl){
+      sbFormEl.onsubmit=async e=>{
+        e.preventDefault()
+        const st=sbFormEl.querySelector('.inv-sb-status')
+        const fd=new FormData(sbFormEl)
+        const invId=sbFormEl.dataset.invId
+        sbFormEl.inert=true
+        st.textContent='正在执行 O(log K) 轨迹步级二分…'
+        try{
+          await request(`/api/investigator/${encodeURIComponent(invId)}/step-bisect`,{
+            total_steps:Number(fd.get('total_steps')||8),
+            culprit_step:Number(fd.get('culprit_step')||5),
+          })
+          await loadList()
+          draw()
+          c.say?.('步级二分定位完成并已落盘')
+        }catch(ex){
+          sbFormEl.inert=false
+          st.textContent=ex.message
         }
       }
     }

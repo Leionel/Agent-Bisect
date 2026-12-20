@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-19T15:15:36.878542+00:00",
+  "generated_at": "2026-12-20T03:24:10.527975+00:00",
   "blind_repos": {
     "repo_a_state_drift": {
       "zero_agentbisect_imports": true,
@@ -9,7 +9,7 @@
       "bisect_status": "found",
       "bisect_steps": 4,
       "first_bad_commit_matched": true,
-      "ci_gate_release": "allow",
+      "ci_gate_release": "block",
       "bundle_html": "evidence/P2/blind_incident.html"
     },
     "repo_b_flaky_and_shadow": {

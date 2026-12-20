@@ -386,19 +386,100 @@ async function action(key){
           : `<div class="exp-cmd"><code>${esc(s.hint)}</code><button type="button" class="border" data-do="copycmd:${esc(s.hint)}">复制</button></div>`}
       </div>`).join('')
       const extra=`<div class="exp-card">
+        <div class="exp-head"><strong>环境自检</strong><code>doctor</code><span class="exp-badge ok">一键诊断</span></div>
+        <p>检查本机 Python 3.12、Git、可选依赖与工作台端口，不读取任何密钥。</p>
+        ${btn('doctor','运行环境自检','运行自检','border')}
+      </div>
+      <div class="exp-card">
+        <div class="exp-head"><strong>30 秒离线演示与证据包</strong><code>quickstart</code><span class="exp-badge ok">零模型费</span></div>
+        <p>在隔离目录实跑冷/热缓存对照、Shadow 拦截（真实外发 0 次）与 CI 门禁，直接生成可下载的离线 HTML 证据页。</p>
+        ${btn('quickstart','运行 30 秒离线演示','一键演示','primary')}
+      </div>
+      <div class="exp-card">
+        <div class="exp-head"><strong>本地脱敏卫士</strong><code>sanitize</code><span class="exp-badge ok">离线打码</span></div>
+        <p>粘贴含 API Key、邮箱、手机号或本机路径的文本，一键脱敏并生成零残留回执。</p>
+        <textarea id="exp-sanitize-in" rows="3" style="width:100%;margin:6px 0;padding:8px;border-radius:8px;border:1px solid #d1d5db;font:inherit" placeholder="粘贴需要脱敏的文本或日志片段…"></textarea>
+        ${btn('sanitize','执行脱敏并核验','一键脱敏','border')}
+      </div>
+      <div class="exp-card">
         <div class="exp-head"><strong>行为记忆账本</strong><code>memory</code><span class="exp-badge ok">实时只读</span></div>
         <p>查看当前工作台已沉淀的活跃规矩与被替代历史边。</p>
         ${btn('memlist','查看规则本','查看规则本','border')}
       </div>
       <details class="exp-cli">
-        <summary>常用零冷启动 CLI 命令</summary>
+        <summary>对应零冷启动 CLI 命令（桌面端与 CLI 完全等价）</summary>
         ${[
           ['环境自检','agentbisect doctor'],
           ['30 秒离线演示','agentbisect quickstart --output runs/qs-demo'],
+          ['本地脱敏卫士','agentbisect sanitize runs/audit --output runs/clean'],
           ['Fail-Closed 门禁','agentbisect ci-gate . --sarif runs/gate.sarif --pr-md runs/gate_pr.md'],
+          ['步级二分定位','agentbisect step-bisect --steps 8 --culprit-demo 5'],
         ].map(([t,cmd])=>`<div class="exp-cmd"><span>${t}</span><code>${esc(cmd)}</code><button type="button" class="border" data-do="copycmd:${esc(cmd)}">复制</button></div>`).join('')}
       </details>`
       dialog('实验工具',cards+extra+'<div id="experiment-result"></div>')
+      return
+    }
+    case 'doctor':{
+      const result=panel.querySelector('#experiment-result')
+      result.innerHTML='<p class="inv-note">正在检查本机运行环境…</p>'
+      try{
+        const d=await request('doctor')
+        const deps=Object.entries(d.optional_dependencies||{}).map(([k,v])=>`<span class="exp-badge ${v?'ok':''}">${esc(k)}: ${v?'已装':'未装'}</span>`).join(' ')
+        result.innerHTML=`<div class="exp-card">
+          <div class="exp-head"><strong>环境自检结果</strong><span class="exp-badge ${d.status==='ok'?'ok':''}">${d.status==='ok'?'正常':'需关注'}</span></div>
+          <p>Python: <code>${esc(d.python)}</code>（3.12: ${d.python_312_ok?'是':'否'}） · Git: ${d.git_available?'可用':'不可用'} · <code>.env</code>: ${d.env_file_present?'已配置':'未检测到'}</p>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">${deps}</div>
+          ${(d.hints||[]).length?`<p><small>提示：${esc(d.hints.join('；'))}</small></p>`:''}
+        </div>`
+      }catch(err){result.innerHTML=`<p class="inv-err">${esc(err.message)}</p>`}
+      return
+    }
+    case 'quickstart':{
+      const result=panel.querySelector('#experiment-result')
+      result.innerHTML='<p class="inv-note">正在运行 30 秒离线全链路演示…</p>'
+      try{
+        const data=await request('quickstart',{method:'POST',headers:{'X-AgentBisect':'workbench'}})
+        const s=data.summary||{}
+        result.innerHTML=`<div class="exp-card">
+          <div class="exp-head"><strong>30 秒离线演示已完成</strong><span class="exp-badge ok">真实外发 ${esc(s.real_external_writes??0)} 次</span></div>
+          <p>冷/热状态对照：缓存命中 <code>${esc(s.warm_output)}</code> vs 干净重建 <code>${esc(s.clean_output)}</code>（状态漂移：${s.state_drift_confirmed?'已证实':'未触发'}）</p>
+          <p>静态漂移疑点：<code>${esc(s.drift_suspects)}</code> · Shadow 截获：<code>${esc(s.shadow_intercepted)}</code> · CI 门禁：<code>${esc(s.gate_release)}</code></p>
+          <button type="button" class="primary" id="exp-dl-qs-html">下载离线交互式 HTML 证据页</button>
+        </div>`
+        const dlBtn=result.querySelector('#exp-dl-qs-html')
+        if(dlBtn&&data.html){
+          dlBtn.onclick=()=>{
+            const blob=new Blob([data.html],{type:'text/html;charset=utf-8'})
+            const href=URL.createObjectURL(blob)
+            const a=document.createElement('a')
+            a.href=href;a.download=data.filename||'agentbisect-quickstart.html'
+            document.body.append(a);a.click();a.remove()
+            setTimeout(()=>URL.revokeObjectURL(href),1500)
+            say('已下载 quickstart 离线证据页 (.html)')
+          }
+        }
+      }catch(err){result.innerHTML=`<p class="inv-err">${esc(err.message)}</p>`}
+      return
+    }
+    case 'sanitize':{
+      const result=panel.querySelector('#experiment-result')
+      const raw=String(panel.querySelector('#exp-sanitize-in')?.value||'')
+      if(!raw.trim()){result.innerHTML='<p class="inv-err">请先在上方输入框粘贴需要脱敏的文本。</p>';return}
+      result.innerHTML='<p class="inv-note">正在本机脱敏并校验残留…</p>'
+      try{
+        const data=await request('sanitize',{method:'POST',headers:{'Content-Type':'application/json','X-AgentBisect':'workbench'},body:JSON.stringify({text:raw})})
+        const r=data.receipt||{}
+        result.innerHTML=`<div class="exp-card">
+          <div class="exp-head"><strong>脱敏回执</strong><span class="exp-badge ${r.clean_verified?'ok':''}">${r.clean_verified?'零高危残留':'仍有告警'}</span></div>
+          <p>共替换 <code>${esc(r.total_redactions??0)}</code> 处敏感片段。</p>
+          <pre style="white-space:pre-wrap;background:#f8fafc;border:1px solid #e2e8f0;padding:10px;border-radius:8px;max-height:220px;overflow:auto">${esc(data.sanitized_text||'')}</pre>
+          <button type="button" class="border" id="exp-copy-san">复制已脱敏文本</button>
+        </div>`
+        result.querySelector('#exp-copy-san')?.addEventListener('click',async()=>{
+          await navigator.clipboard.writeText(data.sanitized_text||'')
+          say('已复制脱敏文本')
+        })
+      }catch(err){result.innerHTML=`<p class="inv-err">${esc(err.message)}</p>`}
       return
     }
     case 'experiment':{

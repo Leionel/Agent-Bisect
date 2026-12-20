@@ -89,6 +89,19 @@ def main():
     bisect_cmd.add_argument("--bad", default="HEAD", help="Known-bad commit ref")
     bisect_cmd.add_argument("--pytest", dest="pytest_file", type=Path, required=True, help="Standalone pytest file")
 
+    sb_cmd = commands.add_parser("step-bisect", help="O(log K) trajectory step bisect on stateful pipeline steps")
+    sb_cmd.add_argument("--steps", type=int, default=8, help="Number of trajectory steps (default: 8)")
+    sb_cmd.add_argument("--culprit-demo", type=int, default=5, help="1-based culprit step for deterministic demo run")
+    sb_cmd.add_argument("--spec", type=Path, help="Optional JSON spec with step_labels, culprit_step, or steps")
+    sb_cmd.add_argument("--no-stability", action="store_true", help="Skip boundary stability confirmation")
+
+    pc_cmd = commands.add_parser("patch-compete", help="Run L4 4-gate patch competition with optional pass^k repeat")
+    pc_cmd.add_argument("repo", type=Path)
+    pc_cmd.add_argument("--spec", type=Path, required=True, help="JSON spec with script_rel, candidates, and cases")
+    pc_cmd.add_argument("--repeat", type=int, default=1, help="Repeats per (candidate, case) for pass^k stability")
+    pc_cmd.add_argument("--export-pytest", type=Path, help="Optional directory to export standalone winner pytest")
+    pc_cmd.add_argument("--json", action="store_true", help="Output full JSON report")
+
     mem_cmd = commands.add_parser("memory", help="Inspect or recall cross-version behavioral memory rules")
     mem_cmd.add_argument("action", choices=("list", "recall"))
     mem_cmd.add_argument("--store", "--root", dest="store", type=Path, default=Path("runs/workbench"))
@@ -123,6 +136,50 @@ def main():
     qs_cmd.add_argument("--output", type=Path)
 
     args = parser.parse_args()
+    if args.command == "patch-compete":
+        from .patch_compete import GateCase, PatchCandidate, compete_patches
+        try:
+            spec = json.loads(args.spec.read_text(encoding="utf-8"))
+            if not isinstance(spec, dict):
+                raise ValueError("Spec file must contain a JSON object")
+            cands = [PatchCandidate(**c) for c in spec.get("candidates") or []]
+            cases = [GateCase(**g) for g in spec.get("cases") or []]
+            res = compete_patches(
+                args.repo,
+                str(spec["script_rel"]),
+                cands,
+                cases,
+                repeat=args.repeat,
+                export_dir=args.export_pytest,
+                run_self_check=bool(args.export_pytest),
+            )
+            if args.json:
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                summary = {
+                    "winner": res["winner"],
+                    "repeat": res["repeat"],
+                    "has_flaky": res["has_flaky"],
+                    "ranking": res["ranking"],
+                    "candidates": [
+                        {
+                            "name": c["name"],
+                            "kind": c["kind"],
+                            "gates": c["gates"],
+                            "stability": c["stability"],
+                            "pass_pow_k": c["pass_pow_k"],
+                            "elapsed_ms": c["elapsed_ms"],
+                            "rejection_reason": c["rejection_reason"],
+                        }
+                        for c in res["candidates"]
+                    ],
+                    "export": res["export"],
+                }
+                print(json.dumps(summary, ensure_ascii=False, indent=2))
+            return 0 if (res["winner"] is not None and not res["has_flaky"]) else 2
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
     if args.command == "doctor":
         from .ci_gate import run_doctor
         print(json.dumps(run_doctor(port=args.port), ensure_ascii=False, indent=2))
@@ -197,6 +254,45 @@ def main():
             print(json.dumps(res, ensure_ascii=False, indent=2))
             return 0 if res.get("status") == "found" else 2
         except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "step-bisect":
+        from .step_bisect import bisect_steps
+        try:
+            labels = None
+            total_steps = max(2, int(args.steps))
+            culprit_step = max(1, min(total_steps, int(args.culprit_demo)))
+            if args.spec:
+                spec = json.loads(args.spec.read_text(encoding="utf-8"))
+                if not isinstance(spec, dict):
+                    raise ValueError("Spec file must contain a JSON object")
+                raw_labels = spec.get("step_labels")
+                if isinstance(raw_labels, list) and raw_labels:
+                    labels = [str(x) for x in raw_labels]
+                    total_steps = len(labels)
+                elif "total_steps" in spec:
+                    total_steps = max(2, int(spec["total_steps"]))
+                culprit_step = max(1, min(total_steps, int(spec.get("culprit_step", culprit_step))))
+
+            def _run_from_step(diverge_after: int, apply_fix: bool) -> dict:
+                contaminated = (not apply_fix) or (diverge_after >= culprit_step)
+                return {
+                    "passed": not contaminated,
+                    "detail": (
+                        f"fork_after={diverge_after} apply_fix={apply_fix} -> "
+                        + ("contaminated" if contaminated else "clean")
+                    ),
+                }
+
+            res = bisect_steps(
+                total_steps,
+                _run_from_step,
+                step_labels=labels,
+                verify_stability=not args.no_stability,
+            )
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0 if res.get("status") == "found" else 2
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
     if args.command == "scan":

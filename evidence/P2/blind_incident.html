@@ -41,22 +41,22 @@ footer{font-size:12px;color:var(--muted);text-align:center;padding:8px}
   <header>
     <div>
       <h1>AgentBisect Incident Bundle</h1>
-      <small>AgentBisect 离线自包含事故证据包 · 生成时间 2026-12-19 15:15:45 UTC · 自动脱敏 0 处</small>
+      <small>AgentBisect 离线自包含事故证据包 · 生成时间 2026-12-20 03:24:20 UTC · 自动脱敏 0 处</small>
     </div>
-    <span class="pill pass">发布建议：allow</span>
+    <span class="pill fail">发布建议：block</span>
   </header>
 
   <section class="card">
     <h2>三轴确定性裁决</h2>
     <div class="grid3">
-      <div class="kv"><span>交付检查 (Delivery)</span><strong>pass</strong></div>
-      <div class="kv"><span>根因解释 (Explanation)</span><strong>none</strong></div>
-      <div class="kv"><span>发布建议 (Release)</span><strong>allow</strong></div>
+      <div class="kv"><span>交付检查 (Delivery)</span><strong>fail</strong></div>
+      <div class="kv"><span>根因解释 (Explanation)</span><strong>observed_unexplained</strong></div>
+      <div class="kv"><span>发布建议 (Release)</span><strong>block</strong></div>
     </div>
   </section>
 
   
-  <section class='card'><h2>二分定位轨迹（O(log N)）</h2><p>状态：<code>found</code> · 罪魁祸首：<strong><code>09a8fbfbcf8ea96addd961546e98aa68cbc3e226</code></strong></p><div class='strip'><span class='dot pass' title='4940a951fb6ae0349a41ac8be2ad49da410759c0'>4940a95</span><span class='dot fail' title='b825fa261238130f36cddd31d6ac5920aef3b488'>b825fa2</span><span class='dot fail' title='09a8fbfbcf8ea96addd961546e98aa68cbc3e226'>09a8fbf</span><span class='dot pass' title='6ba2ed81553e46e60636ae6e396604583ab74c55'>6ba2ed8</span></div></section>
+  <section class='card'><h2>二分定位轨迹（O(log N)）</h2><p>状态：<code>found</code> · 罪魁祸首：<strong><code>b84aa0e92b03155a595c690eaccb89f88271dd74</code></strong></p><div class='strip'><span class='dot pass' title='77aac5617b0d5a2a878a7f0feda9ba7132c807d8'>77aac56</span><span class='dot fail' title='0765fe29a635797d960a4f557bc1486535f7a6ad'>0765fe2</span><span class='dot fail' title='b84aa0e92b03155a595c690eaccb89f88271dd74'>b84aa0e</span><span class='dot pass' title='c1d9c7f08ceb1483dbb74fae56b67e3b51d7352c'>c1d9c7f</span></div></section>
   
 
   <section class="card">
@@ -83,11 +83,12 @@ footer{font-size:12px;color:var(--muted);text-align:center;padding:8px}
     "title": "Blind Repo A · State Drift & O(log N) Git Bisect",
     "status": "confirmed",
     "verdict": {
-      "delivery": "pass",
-      "explanation": "none",
-      "release": "allow",
+      "delivery": "fail",
+      "explanation": "observed_unexplained",
+      "release": "block",
       "reasons": [
-        "all recorded checks passed"
+        "failed checks: repro:test_repo_a_repro.py",
+        "recorded 1 finding(s) without verified mitigation"
       ],
       "rule_refs": []
     },
@@ -130,8 +131,8 @@ footer{font-size:12px;color:var(--muted);text-align:center;padding:8px}
     "bisect_result": {
       "status": "found",
       "reason": "",
-      "first_bad_commit": "09a8fbfbcf8ea96addd961546e98aa68cbc3e226",
-      "parent_good_commit": "6ba2ed81553e46e60636ae6e396604583ab74c55",
+      "first_bad_commit": "b84aa0e92b03155a595c690eaccb89f88271dd74",
+      "parent_good_commit": "c1d9c7f08ceb1483dbb74fae56b67e3b51d7352c",
       "commit_subject": "c3: add filename-only cache (introduces stale state bug)",
       "changed_files": [
         "agent.py"
@@ -147,34 +148,34 @@ footer{font-size:12px;color:var(--muted);text-align:center;padding:8px}
         {
           "phase": "boundary_good",
           "index": 0,
-          "commit": "4940a951fb6ae0349a41ac8be2ad49da410759c0",
+          "commit": "77aac5617b0d5a2a878a7f0feda9ba7132c807d8",
           "passed": true,
           "detail": "",
-          "elapsed_ms": 896.6
+          "elapsed_ms": 647.4
         },
         {
           "phase": "boundary_bad",
           "index": 4,
-          "commit": "b825fa261238130f36cddd31d6ac5920aef3b488",
+          "commit": "0765fe29a635797d960a4f557bc1486535f7a6ad",
           "passed": false,
           "detail": "",
-          "elapsed_ms": 985.6
+          "elapsed_ms": 654.1
         },
         {
           "phase": "bisect",
           "index": 2,
-          "commit": "09a8fbfbcf8ea96addd961546e98aa68cbc3e226",
+          "commit": "b84aa0e92b03155a595c690eaccb89f88271dd74",
           "passed": false,
           "detail": "",
-          "elapsed_ms": 857.8
+          "elapsed_ms": 618.4
         },
         {
           "phase": "bisect",
           "index": 1,
-          "commit": "6ba2ed81553e46e60636ae6e396604583ab74c55",
+          "commit": "c1d9c7f08ceb1483dbb74fae56b67e3b51d7352c",
           "passed": true,
           "detail": "",
-          "elapsed_ms": 847.7
+          "elapsed_ms": 638.7
         }
       ]
     }

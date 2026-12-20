@@ -151,6 +151,9 @@ class InvestigationStore:
         budget: dict[str, int] | None = None,
         source_id: str | None = None,
         auto_intake: bool = True,
+        initial_hypotheses: list[dict[str, Any]] | None = None,
+        shadow_events: list[dict[str, Any]] | None = None,
+        intake_brief_override: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         if not project or not isinstance(question, str) or not question.strip():
             raise ValueError("project and non-empty question are required")
@@ -166,8 +169,12 @@ class InvestigationStore:
                         raise ValueError(f"Invalid budget {k}={v}")
                     b[k] = v
         resolved_repo = str(Path(repo_root).resolve()) if repo_root else None
-        intake_brief = _build_intake_brief(resolved_repo) if (auto_intake and resolved_repo) else None
+        if isinstance(intake_brief_override, dict) and intake_brief_override:
+            intake_brief = safe_json(intake_brief_override)
+        else:
+            intake_brief = _build_intake_brief(resolved_repo) if (auto_intake and resolved_repo) else None
         seeded_rules = list((intake_brief or {}).get("rules") or [])
+        clean_shadow = [safe_json(ev) for ev in (shadow_events or []) if isinstance(ev, dict)][:50]
         meta: dict[str, Any] = {
             "schema": 1,
             "inv_id": inv_id,
@@ -183,6 +190,8 @@ class InvestigationStore:
             "hypotheses": [],
             "rule_refs": [],
             "intake_brief": intake_brief,
+            "shadow_events": clean_shadow,
+            "bisect_result": None,
             "trials": [],
             "exports": [],
             "pending_decision": None,
@@ -214,6 +223,27 @@ class InvestigationStore:
                     ],
                 },
             )
+        for idx, ih in enumerate((initial_hypotheses or [])[:10], start=1):
+            if not isinstance(ih, dict):
+                continue
+            stmt = str(ih.get("statement") or "").strip()
+            if not stmt:
+                continue
+            # Seeded initial hypotheses are strictly pending (non-LLM iron rule).
+            self.upsert_hypothesis(
+                inv_id,
+                {
+                    "hyp_id": str(ih.get("hyp_id") or f"H{idx}")[:24],
+                    "statement": stmt,
+                    "prediction": str(ih.get("prediction") or "").strip(),
+                    "status": "pending",
+                    "evidence_ref": "",
+                    "reverse_checked": False,
+                    "claim_minimal": False,
+                },
+            )
+        if clean_shadow:
+            self.append_event(inv_id, "shadow_events", "rail", {"count": len(clean_shadow)})
         return self.load(inv_id)["meta"]
 
     def load(self, inv_id: str) -> dict[str, Any]:
@@ -342,6 +372,41 @@ class InvestigationStore:
         b["steps_used"] = int(b.get("steps_used", 0)) + steps
         self._save_meta(meta)
         return dict(b)
+
+    def save_bisect_result(self, inv_id: str, result: dict[str, Any]) -> dict[str, Any]:
+        meta = self.load(inv_id)["meta"]
+        clean = safe_json(result)
+        meta["bisect_result"] = clean
+        self._save_meta(meta)
+        self.append_event(
+            inv_id,
+            "bisect",
+            "bisect_git",
+            {
+                "status": clean.get("status"),
+                "first_bad_commit": clean.get("first_bad_commit"),
+                "probes_count": len(clean.get("probes") or []),
+            },
+        )
+        return meta
+
+    def save_step_bisect_result(self, inv_id: str, result: dict[str, Any]) -> dict[str, Any]:
+        meta = self.load(inv_id)["meta"]
+        clean = safe_json(result)
+        meta["step_bisect_result"] = clean
+        self._save_meta(meta)
+        self.append_event(
+            inv_id,
+            "step_bisect",
+            "step_bisect",
+            {
+                "status": clean.get("status"),
+                "culprit_step": clean.get("culprit_step"),
+                "culprit_label": clean.get("culprit_label"),
+                "binary_search_forks": clean.get("binary_search_forks"),
+            },
+        )
+        return meta
 
     def set_status(
         self,
@@ -979,7 +1044,51 @@ async def run_investigation(
             async def stream(self, messages, **kwargs):
                 yield await self.invoke(messages, **kwargs)
 
-        model = _StubPlanner(scripted_plan)
+        def _make_default_stub_planner(inv_meta: dict[str, Any]):
+            repo_raw = inv_meta.get("repo_root")
+            repo_p = Path(repo_raw) if repo_raw else None
+            has_repo = bool(repo_p and repo_p.is_dir())
+            script_rel = str(inv_meta.get("script_rel") or "").strip()
+            has_script = bool(has_repo and script_rel and (repo_p / script_rel).is_file())
+            brief = inv_meta.get("intake_brief") or {}
+            suspects = brief.get("drift_suspects") or []
+            state: dict[str, Any] = {"run_id": None}
+
+            def _plan(step: int, last_content: str):
+                if not has_repo:
+                    return "离线 stub 模式未关联本地仓库，已结束本轮。"
+                if step == 1:
+                    return ("inv_inspect_topology", {})
+                if step == 2 and has_script:
+                    return ("inv_run_experiment", {"label": "offline_baseline"})
+                if step == 3 and has_script:
+                    try:
+                        parsed = json.loads(last_content)
+                        if isinstance(parsed, dict) and parsed.get("run_id"):
+                            state["run_id"] = parsed["run_id"]
+                    except (ValueError, TypeError):
+                        pass
+                    if suspects:
+                        s0 = suspects[0]
+                        return (
+                            "inv_record_hypothesis",
+                            {
+                                "hyp_id": "H1",
+                                "statement": f"[离线基线已采证] {s0.get('summary') or inv_meta.get('question')}",
+                                "prediction": s0.get("suggested_experiment") or "需在隔离副本执行反事实干预进一步证伪或确认",
+                                "status": "missing_fact",
+                                **({"evidence_ref": state["run_id"]} if state["run_id"] else {}),
+                            },
+                        )
+                return (
+                    f"已完成离线拓扑检查"
+                    f"{'与隔离基线试跑' if has_script else ''}。"
+                    "如需开放式推理并自动证伪假设，请切换 live 模式或运行 Git/步级二分。"
+                )
+
+            return _plan
+
+        model = _StubPlanner(scripted_plan if scripted_plan is not None else _make_default_stub_planner(meta))
         agent._llm = model
         agent._get_llm = lambda: model
     else:

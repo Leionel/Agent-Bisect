@@ -3,7 +3,7 @@
     "agentbisect": {
       "type": "stdio",
       "command": "agentbisect-mcp",
-      "args": [],
+      "args": ["--universal"],
       "timeout": 300
     }
   }

@@ -172,12 +172,18 @@ def execute_artifact_deep_scan(
     target = Path(path)
     report = inspect_container(target, forbidden_patterns=forbidden_patterns or None)
     findings: list[str] = []
-    if report.get("hidden_sheets"):
-        findings.append(f"hidden_sheets:{len(report['hidden_sheets'])}")
-    if report.get("comments"):
-        findings.append(f"comments:{len(report['comments'])}")
-    if report.get("pattern_hits"):
-        findings.append(f"pattern_hits:{len(report['pattern_hits'])}")
+    hidden_sheets = report.get("hidden_sheets") or []
+    comments = report.get("comment_parts") or report.get("comments") or []
+    embedded = report.get("embedded_parts") or report.get("embedded_files") or []
+    pattern_hits = report.get("pattern_hits") or []
+    if hidden_sheets:
+        findings.append(f"hidden_sheets:{len(hidden_sheets)}")
+    if comments:
+        findings.append(f"comments:{len(comments)}")
+    if embedded:
+        findings.append(f"embedded_parts:{len(embedded)}")
+    if pattern_hits:
+        findings.append(f"pattern_hits:{len(pattern_hits)}")
     return {
         "passed": len(findings) == 0,
         "findings": findings,

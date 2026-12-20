@@ -249,6 +249,22 @@ class BehaviorMemoryStore:
         saved_old = self.save(old_rule)
         return {"old_rule": saved_old, "new_rule": saved_new}
 
+    def delete(self, rule_id: str) -> dict[str, Any]:
+        """Remove a rule file and its SQLite index entries."""
+        existing = self.load(rule_id)
+        md_path = self._file_for(rule_id)
+        if md_path.is_file():
+            md_path.unlink()
+        con = sqlite3.connect(str(self.db_path))
+        try:
+            con.execute("DELETE FROM rules_meta WHERE rule_id = ?", (rule_id,))
+            if self._fts_available:
+                con.execute("DELETE FROM rules_fts WHERE rule_id = ?", (rule_id,))
+            con.commit()
+        finally:
+            con.close()
+        return {"deleted": rule_id, "previous": existing.to_dict()}
+
     def recall(
         self,
         *,

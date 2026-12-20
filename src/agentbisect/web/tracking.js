@@ -57,10 +57,12 @@ function source(c,r){
     <div class="tr-advice">${ic('agent',18)}<div>${tip}
     <div class="wb-flex"><button data-action="ask">讨论检查结果 ${ic('right',14)}</button>
     ${!git?'<button class="border" data-action="intake">静态读仓 (L1)</button>':''}
+    ${!git?'<button class="border" data-action="trace">隔离试跑 (L2)</button>':''}
     ${!git?'<button class="border" data-action="cigate">CI 门禁预检</button>':''}
     ${plan?link({p:c.p,t:'project',plan},'查看项目实验方案','branch'):''}</div>
     ${plan?'<small>项目实验使用原有样例，无法验证外部目录里的代码。</small>':''}</div></div>
     <div class="tr-intake"></div>
+    <div class="tr-trace"></div>
     <div class="tr-cigate"></div>
     <div class="tr-dialog"></div>
     <small>比较基准 ${time(r.baseline)}　最近成功 ${time(r.checked)}</small>
@@ -171,11 +173,108 @@ export async function mountTracking(c){
           ${envs?`<p>环境变量键名：${envs}</p>`:''}
           <p>提取规则条款：${esc(profile.rules?.length||0)} 条</p>
           <details><summary>agentbisect.yaml 草案（只读，未写入目标目录）</summary><pre>${esc(draft_yaml)}</pre></details>
+          <div class="wb-flex tr-intake-cta"><button type="button" class="primary" data-action="intake-to-l3">${ic('branch',15)}带入疑点发起 L3 调查</button><small>将当前静态漂移疑点作为待证假设写入持久化调查单，默认离线模式。</small></div>
         </div>`
+        box._intakeProfile=profile
         button.textContent='收起读仓'
         state.textContent=''
       }catch(ex){state.textContent=ex.message}
       finally{card.inert=false}
+      return
+    }
+    if(op==='intake-to-l3'){
+      const box=card.querySelector('.tr-intake')
+      const profile=box._intakeProfile||{}
+      const suspects=profile.drift_suspects||[]
+      const ops=profile.recommended_operators||[]
+      const initHyps=suspects.length
+        ? suspects.slice(0,5).map((s,idx)=>({
+            hyp_id:`H${idx+1}`,
+            statement:`[${s.kind}] ${s.summary} (${s.file}:L${s.line})`,
+            prediction:s.suggested_experiment||`对 ${s.symbol||s.file} 执行 ${s.suggested_operator||'counterfactual'} 对照后输出应暴露差异`,
+          }))
+        : (profile.static_hypotheses||[]).slice(0,4).map((h,idx)=>({
+            hyp_id:`H${idx+1}`,
+            statement:`${h.summary} (${h.file}:L${h.line})`,
+            prediction:'在隔离副本执行对照实验后复核该静态疑点',
+          }))
+      const question=suspects.length
+        ? `核验 L1 扫出的 ${suspects.length} 条 Spec-vs-Code 漂移疑点（首项：${suspects[0].summary}）`
+        : `复核仓库 ${r.target.split(/[\\/]/).pop()} 的静态读仓结果与默认工具参数`
+      const entry=(profile.python_files||[]).find(f=>/(?:main|app|agent)\.py$/i.test(f))||profile.python_files?.[0]||''
+      card.inert=true
+      state.textContent='正在创建带预填假设的 L3 调查单…'
+      try{
+        const created=await c.post('investigator/start',{
+          project:c.p,
+          source_id:id,
+          question,
+          script_rel:entry||undefined,
+          mode:'stub',
+          run_now:false,
+          initial_hypotheses:initHyps,
+          intake_brief:{
+            classification:profile.classification,
+            frameworks:profile.frameworks||[],
+            python_files:profile.python_files||[],
+            tools:profile.tools||[],
+            rules:profile.rules||[],
+            drift_suspects:suspects,
+            static_hypotheses:profile.static_hypotheses||[],
+            recommended_operators:ops,
+          },
+        })
+        const invId=created?.meta?.inv_id
+        c.say?.('已带入 L1 疑点并创建 L3 调查单')
+        location.hash=url({p:c.p,t:'debug',...(invId?{inv:invId}:{})})
+      }catch(ex){state.textContent=ex.message}
+      finally{card.inert=false}
+      return
+    }
+    if(op==='trace'){
+      const box=card.querySelector('.tr-trace')
+      if(box.innerHTML){box.innerHTML='';button.textContent='隔离试跑 (L2)';return}
+      const profile=card.querySelector('.tr-intake')?._intakeProfile||{}
+      const guessed=(profile.python_files||[]).find(f=>/(?:main|app|agent)\.py$/i.test(f))||profile.python_files?.[0]||'main.py'
+      box.innerHTML=`<div class="tr-local">
+        <p><strong>L2 零改码隔离试跑（副本执行 · 不修改原目录）</strong></p>
+        <form class="tr-trace-form">
+          <div class="inv-form-row">
+            <label>入口脚本（相对仓库根）<input name="script_rel" value="${esc(guessed)}" required placeholder="例如：main.py 或 app.py"></label>
+            <label>脚本参数（可选，空格分隔）<input name="script_args" placeholder="留空直接运行"></label>
+          </div>
+          <div class="wb-flex">
+            <label class="inv-check"><input type="checkbox" name="offline" checked> 默认离线隔离（阻止外部网络）</label>
+            <button type="submit" class="primary">${ic('play',14)}在隔离副本运行</button>
+          </div>
+        </form>
+        <div class="tr-trace-out" role="status"></div>
+      </div>`
+      button.textContent='收起试跑'
+      const tf=box.querySelector('.tr-trace-form')
+      const out=box.querySelector('.tr-trace-out')
+      tf.onsubmit=async ev=>{
+        ev.preventDefault()
+        const fd=new FormData(tf)
+        const script_rel=String(fd.get('script_rel')||'').trim()
+        const rawArgs=String(fd.get('script_args')||'').trim()
+        const script_args=rawArgs?rawArgs.split(/\s+/):[]
+        const offline=Boolean(tf.elements.offline?.checked)
+        tf.inert=true
+        out.innerHTML='<p class="inv-note">正在复制隔离工作区并挂载 AgentBisectRail 试跑…</p>'
+        try{
+          const {trace}=await c.post('trace',{source_id:id,script_rel,script_args,offline})
+          const fdiff=trace.file_diff||{}
+          const sdiff=trace.sqlite_diff||{}
+          const changedFiles=[...(fdiff.added||[]).map(x=>'+ '+x),...(fdiff.modified||[]).map(x=>'~ '+x),...(fdiff.removed||[]).map(x=>'- '+x)]
+          out.innerHTML=`<p><strong>试跑完成</strong> · <code>run ${esc(String(trace.run_id||'').slice(0,8))}</code> · 退出码 <code>${esc(trace.returncode)}</code> · 耗时 ${esc(trace.elapsed_ms??'-')} ms</p>
+            <p>文件差分：${changedFiles.length?changedFiles.slice(0,12).map(x=>`<code>${esc(x)}</code>`).join(' '):'无文件变动'} · SQLite 差分：${Object.keys(sdiff).length?Object.keys(sdiff).map(k=>`<code>${esc(k)}</code>`).join(' '):'无'}</p>
+            ${trace.stdout_tail?`<details open><summary>标准输出尾部</summary><pre>${esc(trace.stdout_tail)}</pre></details>`:''}
+            ${trace.stderr_tail?`<details><summary>标准错误尾部</summary><pre>${esc(trace.stderr_tail)}</pre></details>`:''}`
+          c.say?.('L2 隔离试跑已完成')
+        }catch(ex){out.innerHTML=`<p class="inv-err">${esc(ex.message)}</p>`}
+        finally{tf.inert=false}
+      }
       return
     }
     if(op==='cigate'){
@@ -189,9 +288,27 @@ export async function mountTracking(c){
         const v=report.verdict||{}
         const relLabel=v.release==='allow'?'放行 (allow)':v.release==='block'?'阻断 (block)':'待定 (hold)'
         box.innerHTML=`<div class="tr-local">
-          <p><strong>CI 门禁结论：${esc(relLabel)}</strong> · 探针数 <code>${esc(report.executed_probes)}</code> · 漂移疑点 <code>${esc(report.drift_suspects?.length||0)}</code> · 命中规则 <code>${esc(report.impacted_rules?.length||0)}</code></p>
+          <div class="wb-flex"><p><strong>CI 门禁结论：${esc(relLabel)}</strong> · 探针数 <code>${esc(report.executed_probes)}</code> · 漂移疑点 <code>${esc(report.drift_suspects?.length||0)}</code> · 命中规则 <code>${esc(report.impacted_rules?.length||0)}</code></p>
+            <button type="button" class="border" data-dl-sarif>${ic('file',14)}下载 SARIF 2.1.0</button>
+            <button type="button" class="border" data-dl-md>${ic('copy',14)}下载 PR Markdown</button>
+          </div>
           <details><summary>查看 PR 评论 Markdown</summary><pre>${esc(report.markdown||'')}</pre></details>
         </div>`
+        const dlText=(fname,mime,txt)=>{
+          const blob=new Blob([txt],{type:mime})
+          const href=URL.createObjectURL(blob)
+          const a=document.createElement('a')
+          a.href=href;a.download=fname;document.body.append(a);a.click();a.remove()
+          setTimeout(()=>URL.revokeObjectURL(href),1500)
+        }
+        box.querySelector('[data-dl-sarif]')?.addEventListener('click',()=>{
+          dlText(`${report.repo||'agentbisect'}.sarif.json`,'application/json;charset=utf-8',JSON.stringify(report.sarif||{},null,2))
+          c.say?.('已下载 SARIF 2.1.0 报告')
+        })
+        box.querySelector('[data-dl-md]')?.addEventListener('click',()=>{
+          dlText(`${report.repo||'agentbisect'}-pr-gate.md`,'text/markdown;charset=utf-8',report.markdown||'')
+          c.say?.('已下载 PR 门禁 Markdown')
+        })
         button.textContent='收起门禁'
         state.textContent=''
       }catch(ex){state.textContent=ex.message}
@@ -241,6 +358,80 @@ export async function mountTracking(c){
   }
   add.open=!rows.length
   sync();draw()
+  const memPanel=document.createElement('section')
+  memPanel.className='tr-mem-panel'
+  memPanel.setAttribute('aria-label','跨版本行为记忆')
+  page.querySelector('.tr-page')?.append(memPanel)
+  async function loadMemoryPanel(){
+    try{
+      const data=await c.get('memory?include_superseded=1')
+      if(!page.isConnected)return
+      const rules=Array.isArray(data?.rules)?data.rules:[]
+      const activeCount=rules.filter(x=>(x.status||'active')==='active').length
+      const supCount=rules.length-activeCount
+      const rowsHtml=rules.length?`<ul class="tr-mem-list">${rules.map(rule=>{
+        const isSup=(rule.status||'active')==='superseded'
+        return `<li class="${isSup?'is-superseded':''}">
+          <div class="wb-flex"><span class="inv-tag ${isSup?'inv-tag-muted':''}">${isSup?'superseded':'active'}</span><code>${esc(rule.rule_id)}</code>${rule.superseded_by?`<small>→ 已被 <code>${esc(rule.superseded_by)}</code> 替代</small>`:''}</div>
+          <p class="tr-mem-summary">${esc(rule.summary||'')}</p>
+          ${rule.affected_files?.length?`<small>关联文件：${rule.affected_files.map(f=>`<code>${esc(f)}</code>`).join(' ')}</small>`:''}
+          <div class="wb-flex">
+            ${!isSup?`<button type="button" class="border" data-mem-supersede="${esc(rule.rule_id)}" data-mem-summary="${esc(rule.summary||'')}">用新规矩替代</button>`:''}
+            <button type="button" class="border" data-mem-delete="${esc(rule.rule_id)}">删除</button>
+          </div>
+        </li>`
+      }).join('')}</ul>`:'<p class="inv-empty">行为记忆库为空。在「安心模式 · 我的规则本」或「专业模式」新增的规矩会在这里统一生效。</p>'
+      memPanel.innerHTML=`<details open><summary>跨版本行为记忆（活跃 ${activeCount} · 已替代 ${supCount}）</summary>
+        <p class="tr-mem-hint">与安心模式「我的规则本」共享同一份持久化账本；已修复或替换的旧规矩保留为 <code>superseded</code> 失效边，不再混入新检告警。</p>
+        ${rowsHtml}
+        <form class="tr-mem-form" hidden>
+          <input type="hidden" name="old_rule_id">
+          <label>新规矩内容（替代 <code data-old-id></code>）<input name="summary" required maxlength="200" placeholder="输入更新后的规则描述"></label>
+          <div class="wb-flex"><button type="submit" class="primary">确认替代并标记失效边</button><button type="button" class="border" data-mem-cancel>取消</button><span role="status" class="tr-mem-status"></span></div>
+        </form>
+      </details>`
+      const formEl=memPanel.querySelector('.tr-mem-form')
+      memPanel.querySelectorAll('[data-mem-supersede]').forEach(btn=>{
+        btn.onclick=()=>{
+          formEl.hidden=false
+          formEl.elements.old_rule_id.value=btn.dataset.memSupersede
+          formEl.querySelector('[data-old-id]').textContent=btn.dataset.memSupersede
+          formEl.elements.summary.value=btn.dataset.memSummary+'（更新版）'
+          formEl.elements.summary.focus()
+        }
+      })
+      memPanel.querySelectorAll('[data-mem-delete]').forEach(btn=>{
+        btn.onclick=async()=>{
+          btn.disabled=true
+          try{
+            await c.post('memory',{action:'delete',rule_id:btn.dataset.memDelete})
+            c.say?.('已删除该条行为记忆')
+            await loadMemoryPanel()
+          }catch(ex){btn.disabled=false;c.say?.(ex.message)}
+        }
+      })
+      const cancelBtn=memPanel.querySelector('[data-mem-cancel]')
+      if(cancelBtn)cancelBtn.onclick=()=>{formEl.hidden=true}
+      formEl.onsubmit=async e=>{
+        e.preventDefault()
+        const st=memPanel.querySelector('.tr-mem-status')
+        formEl.inert=true
+        st.textContent='正在写入失效边…'
+        try{
+          await c.post('memory',{
+            action:'supersede',
+            old_rule_id:formEl.elements.old_rule_id.value,
+            summary:formEl.elements.summary.value.trim(),
+          })
+          c.say?.('已替代旧规矩并记录 superseded 失效边')
+          await loadMemoryPanel()
+        }catch(ex){st.textContent=ex.message;formEl.inert=false}
+      }
+    }catch{
+      memPanel.innerHTML=''
+    }
+  }
+  loadMemoryPanel()
   // Only read already persisted results. Browsing never initiates a remote scan.
   async function refresh(){
     if(!page.isConnected)return

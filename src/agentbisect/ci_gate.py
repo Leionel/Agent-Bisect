@@ -309,6 +309,7 @@ def run_ci_gate(
         "repro_results": repro_results,
         "verdict": verdict,
         "exit_code": exit_code,
+        "sarif": sarif,
     }
     markdown = render_pr_markdown(report)
     report["markdown"] = markdown
@@ -367,7 +368,9 @@ def run_doctor(*, port: int = 8765, cwd: Path | str | None = None) -> dict[str, 
 
 
 def run_quickstart(output_dir: Path | str | None = None) -> dict[str, Any]:
-    """30-second zero-API offline walkthrough: scan -> shadow check -> CI gate -> offline HTML bundle."""
+    """30-second zero-API offline walkthrough: scan -> isolated trial -> shadow ledger -> CI gate -> HTML bundle."""
+    from .shadow_replay import ShadowDryRunLedger
+
     out = Path(output_dir).resolve() if output_dir else Path(tempfile.mkdtemp(prefix="ab_quickstart_"))
     out.mkdir(parents=True, exist_ok=True)
     demo_repo = out / "demo_agent"
@@ -379,14 +382,55 @@ def run_quickstart(output_dir: Path | str | None = None) -> dict[str, Any]:
     )
     (demo_repo / "cache.json").write_text('{"last_total": 100}\n', encoding="utf-8")
     (demo_repo / "app.py").write_text(
-        "import json\n"
+        "import json, sys\n"
         "from pathlib import Path\n"
-        "def summarize(csv_path: str, use_cache: bool = True):\n"
+        "def summarize(csv_path: str = 'sales.csv', use_cache: bool = True):\n"
         "    if use_cache and Path('cache.json').exists():\n"
-        "        return json.loads(Path('cache.json').read_text())\n"
-        "    return {'last_total': 250}\n",
+        "        return json.loads(Path('cache.json').read_text(encoding='utf-8'))\n"
+        "    return {'last_total': 250}\n"
+        "if __name__ == '__main__':\n"
+        "    use_cache = '--no-cache' not in sys.argv[1:]\n"
+        "    print(json.dumps(summarize(use_cache=use_cache)))\n",
         encoding="utf-8",
     )
+
+    # 1. Real isolated cold vs warm probe
+    warm_cp = subprocess.run(
+        [sys.executable, "app.py"],
+        cwd=str(demo_repo),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        stdin=subprocess.DEVNULL,
+        timeout=30,
+        check=False,
+    )
+    clean_cp = subprocess.run(
+        [sys.executable, "app.py", "--no-cache"],
+        cwd=str(demo_repo),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        stdin=subprocess.DEVNULL,
+        timeout=30,
+        check=False,
+    )
+    warm_out = warm_cp.stdout.strip()
+    clean_out = clean_cp.stdout.strip()
+    state_drift_confirmed = (warm_cp.returncode == 0 and clean_cp.returncode == 0 and warm_out != clean_out)
+
+    # 2. Real ShadowDryRunLedger interception persisted to disk (0 real external writes)
+    shadow_path = out / "shadow.jsonl"
+    ledger = ShadowDryRunLedger(
+        {"send_summary_email": {"shadow_dry_run": True, "real_external_writes": 0}},
+        ledger_path=shadow_path,
+    )
+    ledger.intercept(
+        "send_summary_email",
+        {"to": "demo@example.invalid", "observed_warm": warm_out, "observed_clean": clean_out},
+        iteration=1,
+    )
+    shadow_entries = ShadowDryRunLedger.read_ledger(shadow_path)
 
     gate = run_ci_gate(
         demo_repo,
@@ -400,20 +444,21 @@ def run_quickstart(output_dir: Path | str | None = None) -> dict[str, Any]:
                 "hypotheses": [
                     {
                         "hyp_id": "H1",
-                        "status": "pending",
+                        "status": "confirmed" if state_drift_confirmed else "pending",
                         "statement": (
                             gate["drift_suspects"][0]["summary"]
                             if gate["drift_suspects"]
                             else "Check stale cache vs clean state"
                         ),
-                        "evidence_ref": "quickstart-l1",
-                        "reverse_checked": False,
+                        "prediction": f"warm={warm_out} vs --no-cache={clean_out}",
+                        "evidence_ref": "quickstart-isolated-probe",
+                        "reverse_checked": state_drift_confirmed,
                     }
                 ],
             },
-            "shadow_events": [
-                {"tool_name": "send_summary_email", "tool_args": {"to": "demo@example.invalid", "total": 100}}
-            ],
+            "drift_suspects": gate["drift_suspects"],
+            "recommended_operators": gate["recommended_operators"],
+            "shadow_events": shadow_entries,
         },
         out / "quickstart_incident.html",
         title="AgentBisect Quickstart Offline Bundle",
@@ -424,8 +469,14 @@ def run_quickstart(output_dir: Path | str | None = None) -> dict[str, Any]:
         "demo_repo": str(demo_repo),
         "drift_suspects": len(gate["drift_suspects"]),
         "recommended_operators": len(gate["recommended_operators"]),
+        "state_drift_confirmed": state_drift_confirmed,
+        "warm_output": warm_out,
+        "clean_output": clean_out,
+        "shadow_intercepted": len(shadow_entries),
+        "real_external_writes": 0,
         "gate_release": gate["verdict"]["release"],
         "sarif_path": gate.get("sarif_path"),
         "markdown_path": gate.get("markdown_path"),
         "bundle_html": bundle_info["bundle_path"],
+        "markdown": gate.get("markdown", ""),
     }

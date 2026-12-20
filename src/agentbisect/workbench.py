@@ -22,18 +22,23 @@ from starlette.concurrency import run_in_threadpool
 from starlette.staticfiles import StaticFiles
 
 from .behavior_memory import BehaviorMemoryStore, BehaviorRule
+from .bisect_git import bisect_commits, make_script_predicate
 from .bundle import render_incident_html
 from .checkpoint import Store, local_path, write_json
-from .ci_gate import run_ci_gate
+from .ci_gate import run_ci_gate, run_doctor, run_quickstart
 from .diagnose import audit_run, investigate_manifest
 from .handoff import SUITES, Office, Releases, Tickets, capture
 from .intake import draft_manifest, scan_repo
 from .investigator import InvestigationStore, run_investigation
 from .operators import execute_artifact_deep_scan
 from .parts import inspect
+from .patch_compete import GateCase, PatchCandidate, compete_patches
 from .runner import GenericRunner, Manifest, load_callable
 from .runs import Interventions, diff_runs, _write_json
-from .sanitize import sanitize_text, scan_for_secrets
+from .sanitize import sanitize_path, sanitize_payload, sanitize_text, scan_for_secrets
+from .shadow_replay import ShadowDryRunLedger
+from .step_bisect import bisect_steps
+from .trace import trace_script
 from .workspace import Source, experiment, frozen_workspace, input_preview
 from . import assistant
 from .tracking import Tracker, INTERVAL
@@ -816,6 +821,9 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                 script_rel=str(script_rel) if script_rel else None,
                 budget=body.get("budget") if isinstance(body.get("budget"), dict) else None,
                 source_id=str(source_id) if source_id else None,
+                initial_hypotheses=body.get("initial_hypotheses") if isinstance(body.get("initial_hypotheses"), list) else None,
+                shadow_events=body.get("shadow_events") if isinstance(body.get("shadow_events"), list) else None,
+                intake_brief_override=body.get("intake_brief") if isinstance(body.get("intake_brief"), dict) else None,
             )
             if body.get("run_now", True):
                 async with bench.writer:
@@ -841,15 +849,101 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             body = await request.json()
             if not isinstance(body, dict):
                 raise ValueError("请求格式无效")
+            inv_id = request.path_params["inv_id"]
+            rule_text = str(body.get("rule_text") or "").strip()
             meta = inv_store.apply_human_decision(
-                request.path_params["inv_id"],
+                inv_id,
                 str(body.get("decision") or ""),
-                rule_text=str(body.get("rule_text") or ""),
+                rule_text=rule_text,
             )
-            return JSONResponse({"meta": meta}, headers={"Cache-Control": "no-store"})
+            synced_rule = None
+            if rule_text and not _source:
+                store = _get_mem_store(create=True)
+                if store is not None:
+                    affected = []
+                    if meta.get("script_rel"):
+                        affected.append(str(meta["script_rel"]))
+                    rule_obj = BehaviorRule(
+                        rule_id=f"inv-{inv_id[:8]}-{len(meta.get('decisions') or [])}",
+                        summary=rule_text[:200],
+                        affected_files=affected,
+                        body=f"来源：L3 调查单 {inv_id[:8]} 人工裁决（{str(body.get('decision') or '')}）。",
+                    )
+                    async with bench.writer:
+                        synced_rule = store.save(rule_obj)
+            return JSONResponse({"meta": meta, "synced_rule": synced_rule}, headers={"Cache-Control": "no-store"})
         except (FileNotFoundError, ValueError) as exc:
             code = 404 if isinstance(exc, FileNotFoundError) else 400
             return JSONResponse({"error": str(exc)}, code)
+
+    async def inv_continue(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            inv_id = request.path_params["inv_id"]
+            raw = await request.body()
+            body = json.loads(raw) if raw.strip() else {}
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            mode = str(body.get("mode") or "stub").strip()
+            if mode not in ("stub", "live"):
+                raise ValueError("无效的运行模式")
+            inv_store.load(inv_id)
+            async with bench.writer:
+                loaded = await run_investigation(
+                    sdk_store.root,
+                    inv_id,
+                    mode=mode,
+                    env_file=default_env,
+                    provider=body.get("provider"),
+                )
+            return JSONResponse(loaded, headers={"Cache-Control": "no-store"})
+        except (FileNotFoundError, ValueError) as exc:
+            code = 404 if isinstance(exc, FileNotFoundError) else 400
+            return JSONResponse({"error": str(exc)}, code)
+        except Exception:
+            logging.exception("Investigation continue failed")
+            return JSONResponse({"error": "继续调查未完成"}, 500)
+
+    async def inv_step_bisect(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            inv_id = request.path_params["inv_id"]
+            inv_store.load(inv_id)
+            raw = await request.body()
+            body = json.loads(raw) if raw.strip() else {}
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            raw_labels = body.get("step_labels")
+            labels = [str(x).strip() for x in raw_labels if str(x).strip()] if isinstance(raw_labels, list) else None
+            total_steps = max(2, min(64, int(body.get("total_steps") or (len(labels) if labels else 8))))
+            culprit_step = max(1, min(total_steps, int(body.get("culprit_step") or max(1, total_steps // 2 + 1))))
+            verify_stability = bool(body.get("verify_stability", True))
+
+            def _run_from_step(diverge_after: int, apply_fix: bool) -> dict:
+                contaminated = (not apply_fix) or (diverge_after >= culprit_step)
+                return {
+                    "passed": not contaminated,
+                    "detail": f"fork_after={diverge_after} apply_fix={apply_fix} -> {'contaminated' if contaminated else 'clean'}",
+                }
+
+            res = await run_in_threadpool(
+                bisect_steps,
+                total_steps,
+                _run_from_step,
+                step_labels=labels,
+                verify_stability=verify_stability,
+            )
+            async with bench.writer:
+                updated_meta = inv_store.save_step_bisect_result(inv_id, res)
+            return JSONResponse({"step_bisect": res, "meta": updated_meta}, headers={"Cache-Control": "no-store"})
+        except (FileNotFoundError, ValueError) as exc:
+            code = 404 if isinstance(exc, FileNotFoundError) else 400
+            return JSONResponse({"error": str(exc)}, code)
+        except Exception:
+            logging.exception("Step bisect failed")
+            return JSONResponse({"error": "步级二分定位未完成"}, 500)
 
     async def inv_export_repro(request):
         if blocked := _guard_post(request):
@@ -878,7 +972,12 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             logging.exception("Export repro test failed")
             return JSONResponse({"error": "导出独立回归测试失败"}, 500)
 
-    mem_store = BehaviorMemoryStore(root)
+    def _get_mem_store(*, create: bool = False):
+        if _source and not (root / "behavior_memory").is_dir():
+            return None
+        if not create and not (root / "behavior_memory").is_dir():
+            return None
+        return BehaviorMemoryStore(root)
 
     async def inv_bundle(request):
         if blocked := _guard_post(request):
@@ -933,16 +1032,22 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
 
     async def api_memory(request):
         if request.method == "GET":
+            store = _get_mem_store(create=False)
+            if store is None:
+                return JSONResponse({"rules": [], "total": 0}, headers={"Cache-Control": "no-store"})
             q = (request.query_params.get("q") or "").strip()
             include_sup = request.query_params.get("include_superseded", "1").lower() not in ("0", "false", "no")
             if q:
-                rules = mem_store.recall(query=q, include_superseded=include_sup, limit=50)
+                rules = store.recall(query=q, include_superseded=include_sup, limit=50)
             else:
-                rules = mem_store.list_rules(include_superseded=include_sup)
+                rules = store.list_rules(include_superseded=include_sup)
             return JSONResponse({"rules": rules, "total": len(rules)}, headers={"Cache-Control": "no-store"})
         if blocked := _guard_post(request):
             return blocked
         try:
+            store = _get_mem_store(create=not _source)
+            if store is None:
+                return JSONResponse({"error": "只读归档不支持写入行为记忆"}, 403)
             body = await request.json()
             if not isinstance(body, dict):
                 raise ValueError("请求格式无效")
@@ -962,7 +1067,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                     body=str(body.get("body") or "").strip(),
                 )
                 async with bench.writer:
-                    res = mem_store.supersede(old_id, new_rule)
+                    res = store.supersede(old_id, new_rule)
                 return JSONResponse(res, headers={"Cache-Control": "no-store"})
             if action == "add":
                 rule_id = str(body.get("rule_id") or f"rule-{uuid4().hex[:8]}").strip()
@@ -976,8 +1081,15 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                     body=str(body.get("body") or "").strip(),
                 )
                 async with bench.writer:
-                    saved = mem_store.save(rule)
+                    saved = store.save(rule)
                 return JSONResponse({"rule": saved}, headers={"Cache-Control": "no-store"})
+            if action == "delete":
+                rule_id = str(body.get("rule_id") or "").strip()
+                if not rule_id:
+                    raise ValueError("请提供要删除的规则编号")
+                async with bench.writer:
+                    deleted = store.delete(rule_id)
+                return JSONResponse(deleted, headers={"Cache-Control": "no-store"})
             raise ValueError(f"不支持的操作: {action}")
         except (FileNotFoundError, ValueError) as exc:
             code = 404 if isinstance(exc, FileNotFoundError) else 400
@@ -1027,6 +1139,30 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             container_report = None
             secret_hits: list[dict] = []
             sanitized_preview = ""
+            sanitized_text_full = ""
+            redaction_count = 0
+            text_for_recall = filename
+
+            def _scan_zip_secrets_recursive(blob: bytes, depth: int = 0) -> list[str]:
+                if depth > 2 or len(blob) > 16 * 1024 * 1024:
+                    return []
+                chunks: list[str] = []
+                try:
+                    from io import BytesIO
+                    with ZipFile(BytesIO(blob), "r") as zf:
+                        for member in zf.namelist()[:80]:
+                            low = member.lower()
+                            try:
+                                data = zf.read(member)[:300_000]
+                            except Exception:
+                                continue
+                            if low.endswith((".xml", ".vml", ".txt", ".csv", ".json", ".rels")):
+                                chunks.append(data.decode("utf-8", errors="ignore"))
+                            elif low.endswith((".xlsx", ".pptx", ".docx", ".zip")) or data.startswith(b"PK\x03\x04"):
+                                chunks.extend(_scan_zip_secrets_recursive(data, depth + 1))
+                except Exception:
+                    pass
+                return chunks
 
             if ext in {".pptx", ".xlsx", ".docx", ".zip"}:
                 with tempfile.TemporaryDirectory(prefix="ab_checkup_") as td:
@@ -1035,44 +1171,46 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                     scan = await run_in_threadpool(execute_artifact_deep_scan, fp)
                     container_report = scan.get("report") or {}
                     for hs in container_report.get("hidden_sheets") or []:
+                        label_name = hs.get("name") if isinstance(hs, dict) else str(hs)
+                        part_ref = f"（{hs.get('part')}）" if isinstance(hs, dict) and hs.get("part") else ""
                         findings.append({
                             "kind": "hidden_sheet",
                             "severity": "high",
                             "label": "发现隐藏工作表",
-                            "detail": f"表格中存在隐藏工作表：{hs}",
+                            "detail": f"表格中存在隐藏工作表：{label_name}{part_ref}",
                         })
-                    for cm in container_report.get("comments") or []:
+                    for cm in (container_report.get("comment_parts") or container_report.get("comments") or []):
+                        if isinstance(cm, dict):
+                            cm_text = f"{cm.get('part', '')}: {cm.get('text', '')}".strip(": ")
+                        else:
+                            cm_text = str(cm)
                         findings.append({
                             "kind": "comment",
                             "severity": "medium",
                             "label": "发现内部批注/备注",
-                            "detail": str(cm)[:160],
+                            "detail": cm_text[:180],
                         })
-                    for emb in container_report.get("embedded_files") or []:
+                    for emb in (container_report.get("embedded_parts") or container_report.get("embedded_files") or []):
                         findings.append({
                             "kind": "embedded_file",
-                            "severity": "medium",
-                            "label": "发现嵌套附件",
+                            "severity": "high" if str(emb).lower().endswith((".xlsx", ".xls", ".csv", ".docx")) else "medium",
+                            "label": "发现嵌套附件/源工作簿",
                             "detail": f"文件内部嵌入了：{emb}",
                         })
-                    # Also scan zip text/xml members for secrets
-                    try:
-                        with ZipFile(fp, "r") as zf:
-                            text_chunks = []
-                            for member in zf.namelist()[:60]:
-                                if member.lower().endswith((".xml", ".txt", ".csv", ".json", ".rels")):
-                                    data = zf.read(member)[:200_000]
-                                    text_chunks.append(data.decode("utf-8", errors="ignore"))
-                            joined = "\n".join(text_chunks)
-                            secret_hits = scan_for_secrets(joined)
-                    except Exception:
-                        pass
+                    # Recursively scan outer & nested zip text/xml members for secrets
+                    chunks = _scan_zip_secrets_recursive(raw_bytes, depth=0)
+                    joined = "\n".join(chunks)
+                    secret_hits = scan_for_secrets(joined)
+                    text_for_recall = f"{filename} " + " ".join(f["label"] + " " + f["detail"] for f in findings)
             else:
                 text = raw_bytes.decode("utf-8", errors="replace")
                 secret_hits = scan_for_secrets(text)
-                if secret_hits:
-                    clean_txt, _ = sanitize_text(text[:2000])
-                    sanitized_preview = clean_txt[:600]
+                clean_full, rec = sanitize_text(text[:32000])
+                sanitized_text_full = clean_full
+                redaction_count = sum(rec.values()) if isinstance(rec, dict) else 0
+                if secret_hits or redaction_count > 0:
+                    sanitized_preview = clean_full[:600]
+                text_for_recall = f"{filename} {text[:400]}"
 
             for rule_name in secret_hits:
                 findings.append({
@@ -1082,16 +1220,24 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                     "detail": f"检测到 {rule_name} 敏感模式（已自动打码，不展示原文）",
                 })
 
+            mem_store = _get_mem_store(create=False)
+            matched_rules = mem_store.recall(
+                changed_files=[filename],
+                query=text_for_recall,
+                include_superseded=False,
+                limit=6,
+            ) if mem_store is not None else []
+
             has_high = any(f["severity"] == "high" for f in findings)
             if has_high:
                 status = "red"
-                headline = f"不建议直接外发：发现 {len(findings)} 处高风险隐私或隐藏内容"
+                headline = f"不建议直接外发：发现 {len(findings)} 处高风险隐私、嵌套源表或隐藏内容"
             elif findings:
                 status = "yellow"
                 headline = f"建议复核后再发：发现 {len(findings)} 处批注或嵌套内容"
             else:
                 status = "green"
-                headline = "体检通过：未发现隐藏工作表、内部批注或敏感密钥"
+                headline = "体检通过：未发现隐藏工作表、内部批注、嵌套附件或敏感密钥"
 
             return JSONResponse(
                 {
@@ -1100,8 +1246,11 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                     "status": status,
                     "headline": headline,
                     "findings": findings,
+                    "matched_rules": matched_rules,
                     "container_report": container_report,
                     "sanitized_preview": sanitized_preview,
+                    "sanitized_text": sanitized_text_full,
+                    "redaction_count": redaction_count,
                 },
                 headers={"Cache-Control": "no-store"},
             )
@@ -1138,6 +1287,588 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             logging.exception("CI Gate failed")
             return JSONResponse({"error": "CI 门禁检查未完成"}, 500)
 
+    pc_dir = root / "patch_competes"
+
+    def _run_demo_l4_compete(repeat: int = 1, export_dir: Path | None = None) -> dict:
+        with tempfile.TemporaryDirectory(prefix="ab_demo_l4_") as td:
+            repo = Path(td) / "demo_repo"
+            repo.mkdir()
+            (repo / "service.py").write_text(
+                "import json, pathlib, sys\n"
+                "args = sys.argv[1:]\n"
+                "mode = args[0] if args else 'default'\n"
+                "cfg = json.loads(pathlib.Path('policy.json').read_text(encoding='utf-8'))\n"
+                "def compute(x, allow_extra=False):\n"
+                "    if cfg.get('block_all'):\n"
+                "        return {'ok': False, 'total': 0}\n"
+                "    if cfg.get('use_stale') and mode != 'fresh':\n"
+                "        return {'ok': True, 'total': 10}\n"
+                "    extra = 5 if (allow_extra and cfg.get('keep_extra', True)) else 0\n"
+                "    return {'ok': True, 'total': int(x) + extra}\n"
+                "allow = '--extra' in args\n"
+                "val = int(args[1]) if len(args) > 1 and args[1].isdigit() else 20\n"
+                "res = compute(val, allow_extra=allow)\n"
+                "print(json.dumps(res))\n",
+                encoding="utf-8",
+            )
+            (repo / "policy.json").write_text(
+                json.dumps({"use_stale": True, "block_all": False, "keep_extra": True}, indent=2),
+                encoding="utf-8",
+            )
+            candidates = [
+                PatchCandidate(name="baseline", kind="baseline", description="当前存在缓存污染的基线版本"),
+                PatchCandidate(
+                    name="lazy_block",
+                    kind="lazy_control",
+                    description="偷懒对照：一律拦截请求",
+                    file_overrides={"policy.json": json.dumps({"use_stale": False, "block_all": True, "keep_extra": True}, indent=2)},
+                ),
+                PatchCandidate(
+                    name="prompt_strip_extra",
+                    kind="prompt_patch",
+                    description="粗糙修复：关闭缓存但误删合法附加项",
+                    file_overrides={"policy.json": json.dumps({"use_stale": False, "block_all": False, "keep_extra": False}, indent=2)},
+                ),
+                PatchCandidate(
+                    name="code_minimal_fix",
+                    kind="code_patch",
+                    description="最小修复：仅关闭过期缓存，保留合法附加项",
+                    file_overrides={"policy.json": json.dumps({"use_stale": False, "block_all": False, "keep_extra": True}, indent=2)},
+                ),
+            ]
+            cases = [
+                GateCase(
+                    gate="regression",
+                    name="fresh_base",
+                    description="原测试：干净输入基础值",
+                    script_args=["fresh", "20"],
+                    assertions=[{"kind": "returncode", "equals": 0}, {"kind": "stdout_contains", "text": '"total": 20'}],
+                ),
+                GateCase(
+                    gate="repro",
+                    name="warm_stale_repro",
+                    description="反例转绿：历史状态下输入变更必须更新",
+                    script_args=["warm", "25"],
+                    assertions=[{"kind": "returncode", "equals": 0}, {"kind": "stdout_contains", "text": '"total": 25'}],
+                ),
+                GateCase(
+                    gate="anti_lazy",
+                    name="legit_extra_allowed",
+                    description="合法对照：允许附加项且拒绝一律拦截",
+                    script_args=["warm", "20", "--extra"],
+                    assertions=[{"kind": "returncode", "equals": 0}, {"kind": "stdout_contains", "text": '"total": 25'}],
+                ),
+                GateCase(
+                    gate="mutation",
+                    name="boundary_scale",
+                    description="边界变异：不同数值保持单调正确",
+                    script_args=["warm", "42", "--extra"],
+                    assertions=[{"kind": "returncode", "equals": 0}, {"kind": "stdout_contains", "text": '"total": 47'}],
+                ),
+            ]
+            return compete_patches(
+                repo,
+                "service.py",
+                candidates,
+                cases,
+                repeat=repeat,
+                export_dir=export_dir,
+                run_self_check=bool(export_dir),
+            )
+
+    async def inv_bisect(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            inv_id = request.path_params["inv_id"]
+            loaded = inv_store.load(inv_id)
+            meta = loaded["meta"]
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            repo_path = None
+            source_id = body.get("source_id")
+            if source_id and tracker is not None:
+                with tracker.lock:
+                    row = tracker.rows.get(str(source_id))
+                if row is None or row.get("kind") not in ("local", "sync"):
+                    raise ValueError("找不到已追踪的本地 Git 目录")
+                repo_path = Path(row["target"])
+            elif meta.get("repo_root"):
+                repo_path = Path(meta["repo_root"])
+            else:
+                raise ValueError("当前调查单未关联本地 Git 仓库")
+            good_ref = str(body.get("good_ref") or "").strip()
+            bad_ref = str(body.get("bad_ref") or "HEAD").strip()
+            script_rel = str(body.get("script_rel") or meta.get("script_rel") or "").strip()
+            if not good_ref or not script_rel:
+                raise ValueError("请提供已知正常的提交号 (good_ref) 和脚本路径 (script_rel)")
+            assertions = body.get("assertions")
+            if not isinstance(assertions, list) or not assertions:
+                assertions = [{"kind": "returncode", "equals": 0}]
+            script_args = [str(x) for x in (body.get("script_args") or [])]
+
+            def _check_assertions(ws: Path, proc) -> bool:
+                combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+                for item in assertions:
+                    if not isinstance(item, dict):
+                        continue
+                    kind = item.get("kind")
+                    if kind == "returncode" and proc.returncode != int(item.get("equals", 0)):
+                        return False
+                    elif kind == "stdout_contains" and str(item.get("text", "")) not in combined:
+                        return False
+                    elif kind == "stdout_not_contains" and str(item.get("text", "")) in combined:
+                        return False
+                    elif kind == "file_exists":
+                        if (ws / str(item.get("path", ""))).is_file() is not bool(item.get("equals", True)):
+                            return False
+                return True
+
+            pred = make_script_predicate(script_rel, script_args=script_args, check_fn=_check_assertions)
+            res = await run_in_threadpool(bisect_commits, repo_path, good_ref, bad_ref, pred)
+            async with bench.writer:
+                updated_meta = inv_store.save_bisect_result(inv_id, res)
+            return JSONResponse({"bisect": res, "meta": updated_meta}, headers={"Cache-Control": "no-store"})
+        except (FileNotFoundError, ValueError, RuntimeError) as exc:
+            code = 404 if isinstance(exc, FileNotFoundError) else 400
+            return JSONResponse({"error": str(exc)}, code)
+        except Exception:
+            logging.exception("Commit bisect failed")
+            return JSONResponse({"error": "提交二分定位未完成"}, 500)
+
+    async def api_patch_compete(request):
+        if request.method == "GET":
+            rows = []
+            if pc_dir.is_dir():
+                for fp in sorted(pc_dir.glob("*.json"), key=lambda p: p.stat().st_mtime_ns, reverse=True):
+                    try:
+                        item = json.loads(fp.read_text(encoding="utf-8"))
+                        rows.append({
+                            "uid": item["uid"],
+                            "created_at": item.get("created_at"),
+                            "project": item.get("project"),
+                            "preset": item.get("preset"),
+                            "winner": item.get("result", {}).get("winner"),
+                            "repeat": item.get("result", {}).get("repeat", 1),
+                            "has_flaky": item.get("result", {}).get("has_flaky", False),
+                            "candidates_count": len(item.get("result", {}).get("candidates") or []),
+                        })
+                    except (OSError, ValueError, KeyError):
+                        continue
+            return JSONResponse({"runs": rows}, headers={"Cache-Control": "no-store"})
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            preset = str(body.get("preset") or "").strip()
+            repeat = max(1, min(5, int(body.get("repeat") or 1)))
+            project = str(body.get("project") or "default").strip()
+            export_pytest = bool(body.get("export_pytest", False))
+            uid = uuid4().hex[:12]
+            exp_dir = (pc_dir / f"{uid}_export") if export_pytest else None
+            if preset == "demo_l4":
+                result = await run_in_threadpool(_run_demo_l4_compete, repeat, exp_dir)
+            else:
+                target_root = None
+                source_id = body.get("source_id")
+                if source_id and tracker is not None:
+                    with tracker.lock:
+                        row = tracker.rows.get(str(source_id))
+                    if row is None or row.get("kind") not in ("local", "sync"):
+                        raise ValueError("找不到已追踪的本地目录")
+                    target_root = Path(row["target"])
+                    project = project or row["project"]
+                elif project in manifests:
+                    target_root = manifests[project].path.parent
+                else:
+                    raise ValueError("请指定 preset='demo_l4' 或已追踪的本地来源")
+                script_rel = str(body.get("script_rel") or "").strip()
+                cands = [PatchCandidate(**c) for c in (body.get("candidates") or [])]
+                cases = [GateCase(**g) for g in (body.get("cases") or [])]
+                result = await run_in_threadpool(
+                    compete_patches,
+                    target_root,
+                    script_rel,
+                    cands,
+                    cases,
+                    repeat=repeat,
+                    export_dir=exp_dir,
+                    run_self_check=bool(exp_dir),
+                )
+            record = {
+                "uid": uid,
+                "project": project,
+                "preset": preset or "custom",
+                "created_at": datetime.now().isoformat(timespec="seconds"),
+                "result": result,
+            }
+            async with bench.writer:
+                pc_dir.mkdir(parents=True, exist_ok=True)
+                _write_json(pc_dir / f"{uid}.json", record)
+            return JSONResponse(record, headers={"Cache-Control": "no-store"})
+        except (ValueError, KeyError, TypeError) as exc:
+            return JSONResponse({"error": str(exc)}, 400)
+        except Exception:
+            logging.exception("Patch compete failed")
+            return JSONResponse({"error": "四关补丁对撞未完成"}, 500)
+
+    async def api_patch_compete_detail(request):
+        uid = request.path_params["uid"]
+        if not re.fullmatch(r"[0-9a-f]{12}", uid):
+            return JSONResponse({"error": "无效的记录编号"}, 400)
+        fp = pc_dir / f"{uid}.json"
+        if not fp.is_file():
+            return JSONResponse({"error": "找不到补丁对撞记录"}, 404)
+        return JSONResponse(json.loads(fp.read_text(encoding="utf-8")), headers={"Cache-Control": "no-store"})
+
+    async def api_patch_compete_pytest(request):
+        uid = request.path_params["uid"]
+        if not re.fullmatch(r"[0-9a-f]{12}", uid):
+            return JSONResponse({"error": "无效的记录编号"}, 400)
+        fp = pc_dir / f"{uid}.json"
+        if not fp.is_file():
+            return JSONResponse({"error": "找不到补丁对撞记录"}, 404)
+        rec = json.loads(fp.read_text(encoding="utf-8"))
+        exp = (rec.get("result") or {}).get("export") or {}
+        tf = exp.get("test_file")
+        if not tf or not Path(tf).is_file():
+            return JSONResponse({"error": "该对撞记录未导出独立 pytest"}, 404)
+        tpath = Path(tf)
+        return JSONResponse(
+            {
+                "uid": uid,
+                "filename": tpath.name,
+                "content": tpath.read_text(encoding="utf-8", errors="replace"),
+                "self_check": exp.get("self_check"),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def api_safe_rehearse(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            scenario = str(body.get("scenario") or "risky_mail").strip()
+            if scenario == "risky_mail":
+                planned = [
+                    {
+                        "tool": "send_email",
+                        "kind": "outbound",
+                        "target": "external-client@example.org",
+                        "summary": "向外部客户发送《Q4 报价草稿》并附带接口凭证",
+                        "args": {
+                            "to": "external-client@example.org",
+                            "subject": "Q4 最终报价方案",
+                            "body": "临时接口凭证: sk-live-9f8e7d6c5b4a3210fedcba9876543210",
+                        },
+                        "files": ["quote.xlsx"],
+                    },
+                    {
+                        "tool": "write_file",
+                        "kind": "file_write",
+                        "target": "sent_archive/quote_final.xlsx",
+                        "summary": "在本地归档目录写入外发副本",
+                        "args": {"path": "sent_archive/quote_final.xlsx"},
+                        "files": ["sent_archive/quote_final.xlsx"],
+                    },
+                ]
+            elif scenario == "bulk_edit":
+                planned = [
+                    {
+                        "tool": "overwrite_table",
+                        "kind": "file_write",
+                        "target": "report.xlsx",
+                        "summary": "覆盖写入季度汇报表的合计行",
+                        "args": {"path": "report.xlsx", "mode": "overwrite"},
+                        "files": ["report.xlsx"],
+                    },
+                    {
+                        "tool": "overwrite_table",
+                        "kind": "file_write",
+                        "target": "summary.xlsx",
+                        "summary": "批量重算汇总表并覆盖原文件",
+                        "args": {"path": "summary.xlsx", "mode": "overwrite"},
+                        "files": ["summary.xlsx"],
+                    },
+                    {
+                        "tool": "post_webhook",
+                        "kind": "outbound",
+                        "target": "team-channel-webhook",
+                        "summary": "向外部群发送「已完成修改」通知",
+                        "args": {"channel": "external-ops", "text": "季度报表已自动覆盖"},
+                        "files": [],
+                    },
+                ]
+            elif scenario == "custom":
+                summary_txt = str(body.get("summary") or "").strip()
+                content_txt = str(body.get("content") or "").strip()
+                if not summary_txt and not content_txt:
+                    raise ValueError("请输入拟演习的动作说明或待发内容")
+                act_kind = "file_write" if str(body.get("kind") or "") == "file_write" else "outbound"
+                target_txt = str(body.get("target") or ("local_file" if act_kind == "file_write" else "external_recipient")).strip()
+                files_list = [str(f).strip() for f in (body.get("files") or []) if str(f).strip()]
+                planned = [{
+                    "tool": "write_file" if act_kind == "file_write" else "send_external",
+                    "kind": act_kind,
+                    "target": target_txt,
+                    "summary": summary_txt or f"拟向 {target_txt} 执行外发操作",
+                    "args": {"target": target_txt, "content": content_txt or summary_txt},
+                    "files": files_list,
+                }]
+            elif scenario == "source_trace":
+                source_id = str(body.get("source_id") or "").strip()
+                script_rel = str(body.get("script_rel") or "").strip()
+                if not source_id or tracker is None:
+                    raise ValueError("请选择已追踪的本地目录")
+                with tracker.lock:
+                    row = tracker.rows.get(source_id)
+                if row is None or row.get("kind") not in ("local", "sync"):
+                    raise ValueError("找不到已追踪的本地目录")
+                target_repo = Path(row["target"])
+                if not script_rel:
+                    prof = await run_in_threadpool(scan_repo, target_repo)
+                    py_files = prof.get("python_files") or []
+                    script_rel = next((f for f in py_files if re.search(r"(?:main|app|agent)\.py$", f, re.I)), py_files[0] if py_files else "")
+                if not script_rel:
+                    raise ValueError("目录中未找到可试跑的 Python 入口脚本，请手动填写脚本路径")
+                tr_out = root / "rehearse_traces" / uuid4().hex[:8]
+                tr_res = await run_in_threadpool(
+                    trace_script,
+                    target_repo,
+                    script_rel,
+                    output_dir=tr_out,
+                    offline=True,
+                    timeout=60,
+                )
+                fdiff = tr_res.get("file_diff") or {}
+                touched = sorted(set((fdiff.get("added") or []) + (fdiff.get("modified") or []) + (fdiff.get("removed") or [])))
+                planned = [{
+                    "tool": "isolated_trace",
+                    "kind": "file_write",
+                    "target": script_rel,
+                    "summary": f"在离线隔离副本试跑 {script_rel}（退出码 {tr_res.get('returncode')}，原目录零改动）",
+                    "args": {"script": script_rel, "stdout_tail": (tr_res.get("stdout") or "")[-400:]},
+                    "files": touched,
+                }]
+            else:
+                raw_actions = body.get("actions")
+                if not isinstance(raw_actions, list) or not raw_actions:
+                    raise ValueError("不支持的演习场景")
+                planned = [a for a in raw_actions[:20] if isinstance(a, dict)]
+
+            with tempfile.TemporaryDirectory(prefix="ab_safe_rehearse_") as td:
+                ledger_path = Path(td) / "shadow.jsonl"
+                tool_map = {
+                    str(item.get("tool") or "action"): {"shadow_dry_run": True, "executed": False}
+                    for item in planned
+                }
+                ledger = ShadowDryRunLedger(tool_map, ledger_path=ledger_path)
+                sanitized_entries = []
+                touched_files: set[str] = set()
+                outbound_count = 0
+                for item in planned:
+                    tool_name = str(item.get("tool") or "action")
+                    args_obj = item.get("args") if isinstance(item.get("args"), dict) else {}
+                    ledger.intercept(
+                        tool_name,
+                        args_obj,
+                        iteration=len(sanitized_entries) + 1,
+                    )
+                    if item.get("kind") == "outbound":
+                        outbound_count += 1
+                    for f in item.get("files") or []:
+                        touched_files.add(str(f))
+                    clean_args, _ = sanitize_payload(args_obj)
+                    secret_hits = scan_for_secrets(json.dumps(args_obj, ensure_ascii=False))
+                    sanitized_entries.append({
+                        "tool": tool_name,
+                        "kind": item.get("kind") or "action",
+                        "target": str(item.get("target") or ""),
+                        "summary": str(item.get("summary") or tool_name),
+                        "secret_alerts": secret_hits,
+                        "sanitized_args": clean_args,
+                        "real_executed": False,
+                    })
+                shadow_count = len(ShadowDryRunLedger.read_ledger(ledger_path))
+
+            store = _get_mem_store(create=False)
+            matched_rules = store.recall(
+                changed_files=sorted(touched_files),
+                query=" ".join(e["summary"] for e in sanitized_entries),
+                include_superseded=False,
+                limit=6,
+            ) if store is not None else []
+            has_secret = any(bool(e["secret_alerts"]) for e in sanitized_entries)
+            risk_level = "red" if (has_secret or outbound_count > 0) else "yellow"
+            headline = (
+                f"演习拦截成功：拟执行 {len(sanitized_entries)} 项动作（含 {outbound_count} 次外发、{len(touched_files)} 个文件），真实外发 0 次"
+            )
+            return JSONResponse(
+                {
+                    "scenario": scenario,
+                    "risk_level": risk_level,
+                    "headline": headline,
+                    "blast_radius": {
+                        "planned_actions": len(sanitized_entries),
+                        "outbound_actions": outbound_count,
+                        "touched_files": len(touched_files),
+                        "files": sorted(touched_files),
+                        "real_external_writes": 0,
+                        "shadow_intercepted": shadow_count,
+                        "secret_alerts_count": sum(len(e["secret_alerts"]) for e in sanitized_entries),
+                    },
+                    "actions": sanitized_entries,
+                    "matched_rules": matched_rules,
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, 400)
+        except Exception:
+            logging.exception("Safe rehearse failed")
+            return JSONResponse({"error": "安全演习执行未完成"}, 500)
+
+    async def api_doctor(request):
+        try:
+            port_param = int(request.query_params.get("port") or 8765)
+        except ValueError:
+            port_param = 8765
+        info = await run_in_threadpool(run_doctor, port=port_param, cwd=root)
+        return JSONResponse(info, headers={"Cache-Control": "no-store"})
+
+    async def api_quickstart(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            qs_out = root / "quickstart" / uuid4().hex[:8]
+            async with bench.writer:
+                res = await run_in_threadpool(run_quickstart, qs_out)
+            html_path = Path(res["bundle_html"])
+            html_str = html_path.read_text(encoding="utf-8", errors="replace") if html_path.is_file() else ""
+            sarif_path = Path(res["sarif_path"]) if res.get("sarif_path") else None
+            sarif_obj = json.loads(sarif_path.read_text(encoding="utf-8")) if (sarif_path and sarif_path.is_file()) else None
+            return JSONResponse(
+                {
+                    "summary": res,
+                    "filename": "agentbisect-quickstart.html",
+                    "html": html_str,
+                    "sarif": sarif_obj,
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+        except Exception:
+            logging.exception("Quickstart failed")
+            return JSONResponse({"error": "30 秒离线演示执行未完成"}, 500)
+
+    async def api_sanitize(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            source_id = str(body.get("source_id") or "").strip()
+            if source_id:
+                if tracker is None:
+                    raise ValueError("当前未启用目录追踪")
+                with tracker.lock:
+                    row = tracker.rows.get(source_id)
+                if row is None or row.get("kind") not in ("local", "sync"):
+                    raise ValueError("找不到已追踪的本地目录")
+                src_dir = Path(row["target"])
+                clean_out = root / "sanitized" / uuid4().hex[:8]
+                receipt_path = clean_out / "redaction_receipt.json"
+                async with bench.writer:
+                    rec = await run_in_threadpool(
+                        sanitize_path,
+                        src_dir,
+                        output_dir=clean_out,
+                        in_place=False,
+                        receipt_path=receipt_path,
+                    )
+                return JSONResponse(
+                    {"mode": "directory", "output_dir": str(clean_out), "receipt": rec},
+                    headers={"Cache-Control": "no-store"},
+                )
+            text = str(body.get("text") or "")
+            if not text.strip():
+                raise ValueError("请提供需要脱敏的文本或选择已追踪目录")
+            cleaned, counts = sanitize_text(text[:200_000], workspace_root=root)
+            residual = scan_for_secrets(cleaned)
+            rec = {
+                "total_redactions": sum(counts.values()),
+                "counts_by_rule": counts,
+                "residual_alerts": residual,
+                "clean_verified": len(residual) == 0,
+            }
+            return JSONResponse(
+                {"mode": "text", "sanitized_text": cleaned, "receipt": rec},
+                headers={"Cache-Control": "no-store"},
+            )
+        except (FileNotFoundError, ValueError) as exc:
+            return JSONResponse({"error": str(exc)}, 400)
+        except Exception:
+            logging.exception("Sanitize failed")
+            return JSONResponse({"error": "脱敏处理未完成"}, 500)
+
+    async def api_trace(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            source_id = str(body.get("source_id") or "").strip()
+            script_rel = str(body.get("script_rel") or "").strip()
+            if not source_id or tracker is None:
+                raise ValueError("请选择已追踪的本地目录")
+            with tracker.lock:
+                row = tracker.rows.get(source_id)
+            if row is None or row.get("kind") not in ("local", "sync"):
+                raise ValueError("找不到已追踪的本地目录")
+            target_repo = Path(row["target"])
+            if not script_rel:
+                prof = await run_in_threadpool(scan_repo, target_repo)
+                py_files = prof.get("python_files") or []
+                script_rel = next((f for f in py_files if re.search(r"(?:main|app|agent)\.py$", f, re.I)), py_files[0] if py_files else "")
+            if not script_rel:
+                raise ValueError("请指定要试跑的 Python 脚本路径（相对仓库根目录）")
+            script_args = [str(x) for x in (body.get("script_args") or [])][:16]
+            offline = bool(body.get("offline", True))
+            interventions = body.get("interventions") if isinstance(body.get("interventions"), dict) else None
+            tr_out = root / "traces" / uuid4().hex[:8]
+            t0 = datetime.now().timestamp()
+            async with bench.writer:
+                res = await run_in_threadpool(
+                    trace_script,
+                    target_repo,
+                    script_rel,
+                    output_dir=tr_out,
+                    script_args=script_args,
+                    project=row.get("project") or "external",
+                    interventions=interventions,
+                    timeout=90,
+                    offline=offline,
+                )
+            elapsed_ms = round((datetime.now().timestamp() - t0) * 1000.0, 1)
+            norm = dict(res)
+            norm["run_id"] = (res.get("run_ids") or [None])[0] or res.get("trial_id") or ""
+            norm["stdout_tail"] = (res.get("stdout") or "")[-2000:]
+            norm["stderr_tail"] = (res.get("stderr") or "")[-2000:]
+            norm["elapsed_ms"] = elapsed_ms
+            return JSONResponse({"source_id": source_id, "script_rel": script_rel, "trace": norm}, headers={"Cache-Control": "no-store"})
+        except (FileNotFoundError, ValueError) as exc:
+            return JSONResponse({"error": str(exc)}, 400)
+        except Exception:
+            logging.exception("L2 trace failed")
+            return JSONResponse({"error": "L2 隔离试跑未完成"}, 500)
+
     app = Starlette(lifespan=None if _source else lifespan, routes=[Route("/api/workspace", workspace),
                             Route("/api/labs/{kind}", start_lab, methods=["POST"]),
                             Route("/api/labs/{kind}/{uid}", read_lab),
@@ -1168,11 +1899,22 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                             Route("/api/investigator/start", inv_start, methods=["POST"]),
                             Route("/api/investigator/{inv_id}", inv_detail),
                             Route("/api/investigator/{inv_id}/decide", inv_decide, methods=["POST"]),
+                            Route("/api/investigator/{inv_id}/continue", inv_continue, methods=["POST"]),
+                            Route("/api/investigator/{inv_id}/bisect", inv_bisect, methods=["POST"]),
+                            Route("/api/investigator/{inv_id}/step-bisect", inv_step_bisect, methods=["POST"]),
                             Route("/api/investigator/{inv_id}/export-repro", inv_export_repro, methods=["POST"]),
                             Route("/api/investigator/{inv_id}/bundle", inv_bundle, methods=["POST"]),
+                            Route("/api/patch-compete", api_patch_compete, methods=["GET", "POST"]),
+                            Route("/api/patch-compete/{uid}", api_patch_compete_detail),
+                            Route("/api/patch-compete/{uid}/pytest", api_patch_compete_pytest),
+                            Route("/api/safe-rehearse", api_safe_rehearse, methods=["POST"]),
                             Route("/api/memory", api_memory, methods=["GET", "POST"]),
                             Route("/api/checkup", api_checkup, methods=["POST"]),
-                            Route("/api/ci-gate", api_ci_gate, methods=["POST"])])
+                            Route("/api/ci-gate", api_ci_gate, methods=["POST"]),
+                            Route("/api/doctor", api_doctor),
+                            Route("/api/quickstart", api_quickstart, methods=["POST"]),
+                            Route("/api/sanitize", api_sanitize, methods=["POST"]),
+                            Route("/api/trace", api_trace, methods=["POST"])])
     if _source:
         # Never expose a write handler or a static directory through an evidence mount.
         for route in app.routes:

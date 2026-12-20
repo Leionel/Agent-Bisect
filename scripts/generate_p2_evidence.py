@@ -116,7 +116,21 @@ def run_blind_repos(out_dir: Path) -> dict[str, Any]:
             return json.loads(cp.stdout).get("total") == 60
 
         bisect_a = bisect_commits(repo_a, good_ref=c1, bad_ref=c5, predicate=pred_stale_cache)
-        gate_a = run_ci_gate(repo_a)
+        repro_a = root / "test_repo_a_repro.py"
+        repro_a.write_text(
+            "import json, subprocess, sys\n"
+            "from pathlib import Path\n"
+            f"REPO = Path({str(repo_a)!r})\n"
+            "def test_stale_cache_repro(tmp_path):\n"
+            "    data = tmp_path / 'input.txt'\n"
+            "    data.write_text('10 20', encoding='utf-8')\n"
+            "    subprocess.run([sys.executable, str(REPO / 'agent.py'), str(data)], cwd=str(tmp_path), check=True)\n"
+            "    data.write_text('10 20 30', encoding='utf-8')\n"
+            "    cp = subprocess.run([sys.executable, str(REPO / 'agent.py'), str(data)], cwd=str(tmp_path), check=True, capture_output=True, text=True)\n"
+            "    assert json.loads(cp.stdout)['total'] == 60\n",
+            encoding="utf-8",
+        )
+        gate_a = run_ci_gate(repo_a, repro_tests=[repro_a])
 
         bundle_payload = {
             "inv_id": "blind_repo_a_state_drift",
@@ -381,8 +395,15 @@ async def run_mcp_7_tools() -> dict[str, Any]:
             "tool_results": {
                 "1_scan_agent_repo": {"ok": bool(t1), "keys": sorted(list(t1.keys()))[:10]},
                 "2_snapshot_workspace": {"before_id": t2.get("snapshot_id"), "after_id": t2b.get("snapshot_id")},
-                "3_diff_snapshots": {"changed": t3.get("modified") or t3.get("changed") or list(t3.keys())},
-                "4_inspect_container_artifact": {"entries": t4.get("entry_count") or len(t4.get("entries") or [])},
+                "3_diff_snapshots": {
+                    "changed": (t3.get("files") or {}).get("modified") or [],
+                    "added": (t3.get("files") or {}).get("added") or [],
+                    "removed": (t3.get("files") or {}).get("removed") or [],
+                },
+                "4_inspect_container_artifact": {
+                    "part_count": t4.get("part_count", 0),
+                    "containers": t4.get("containers") or [],
+                },
                 "5_run_isolated_trial": {"plan_only_default": t5_plan.get("status"), "executed_status": t5.get("status"), "returncode": t5.get("returncode")},
                 "6_compare_runs": {"status": "ok", "keys": sorted(list(t6.keys()))[:10]},
                 "7_export_repro_test": {"self_check_passed": (t7.get("self_check") or {}).get("passed"), "keys": sorted(list(t7.keys()))[:10]},

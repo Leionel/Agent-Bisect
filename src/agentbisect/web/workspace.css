@@ -4,22 +4,23 @@
 #app .wb-side .brand{height:70px;margin-bottom:10px}
 .wb-side h4{font-size:12px;font-weight:500;color:#9db0d3;margin:22px 13px 3px;letter-spacing:.06em}
 .wb-side nav{gap:5px;padding:0;margin:0;border:none}
-#app .wb-side a,.wb-bottom button{display:flex;justify-content:flex-start;min-width:0;gap:12px;border-radius:9px;text-align:left;font-size:14px;line-height:1.6;padding:11px 13px;font-weight:500;color:#cfdbf3;overflow-wrap:anywhere}
+#app .wb-side a,.wb-bottom button{display:flex;justify-content:flex-start;min-width:0;gap:12px;border-radius:9px;text-align:left;font-size:14px;line-height:1.6;padding:11px 13px;font-weight:500;color:#cfdbf3;overflow-wrap:anywhere;transition:background-color 150ms cubic-bezier(.22,1,.36,1),color 150ms cubic-bezier(.22,1,.36,1)}
 #app .wb-side a.selected{color:white}
 .wb-side small{font-size:11px;display:block;opacity:.76;color:inherit;margin-top:3px}
 .wb-bottom{border-top:1px solid #ffffff20;padding-top:8px}
 .wb-body{min-width:0;min-height:0;display:flex;flex-direction:column}
-.wb-top{height:66px;flex-shrink:0;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;padding:0 var(--pad);border-bottom:1px solid var(--edge)}
+.wb-top{height:66px;flex-shrink:0;display:grid;grid-template-columns:minmax(140px,1fr) auto auto;gap:12px;align-items:center;padding:0 var(--pad);border-bottom:1px solid var(--edge);background:rgba(255,255,255,.94);backdrop-filter:blur(8px);box-shadow:0 1px 0 rgba(20,33,58,.04),0 6px 18px -12px rgba(20,33,58,.12);position:relative;z-index:4}
 .wb-flex,.wb-line,.wb-local,.wb-picker,.wb-context,.wb-kicker,.wb-mark,.wb-result,.wb-advisor h2,.wb-search{display:flex;align-items:center;gap:10px;min-width:0}
 .wb-picker{gap:7px;position:relative;color:var(--accent);min-width:0}
 #app .wb-picker select{display:block;padding:6px 22px 6px 0;-webkit-appearance:none;appearance:none;border:0;box-shadow:none;font:600 16px var(--font);background:transparent;cursor:pointer;color:var(--ink);min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #app .wb-picker select::picker-icon{display:none}
 .wb-picker svg:last-child{position:absolute;right:0;pointer-events:none;color:var(--muted)}
 .wb-spaces,.wb-tabs{display:flex;align-self:stretch;gap:clamp(12px,2.5vw,44px);justify-content:center}
-.wb-spaces a,.wb-tabs a{border-radius:0;color:#536381;border-bottom:3px solid transparent;padding:2px 9px 0;font-size:15px;font-weight:500}
+.wb-spaces a,.wb-tabs a{border-radius:0;color:#536381;border-bottom:3px solid transparent;padding:2px 9px 0;font-size:15px;font-weight:500;transition:color 160ms cubic-bezier(.22,1,.36,1),border-color 160ms cubic-bezier(.22,1,.36,1)}
 .wb-spaces .selected,.wb-tabs .active{color:var(--accent);border-color:var(--accent);font-weight:600}
-.wb-local{justify-self:end;color:var(--muted);font-size:13px}
-.wb-local i{width:7px;height:7px;border-radius:50%;background:#1ab892;box-shadow:0 0 0 4px #e9f9f5}
+.wb-local{justify-self:end;flex-shrink:0;padding:4px 10px;border-radius:999px;background:#f2fbf7;border:1px solid #cce9dc;color:#166449;font-size:12.5px;font-weight:500;gap:7px;white-space:nowrap}
+.wb-local i{width:7px;height:7px;border-radius:50%;background:#18b087;box-shadow:0 0 0 3px #18b08729;animation:statusPulse 2.6s ease-in-out infinite}
+@keyframes statusPulse{0%,100%{box-shadow:0 0 0 3px #18b08729}50%{box-shadow:0 0 0 5px #18b08710}}
 #wb-shade{display:none}
 #wb-main{flex:1;scrollbar-width:thin;scrollbar-color:#bdc9df transparent;overflow:auto;outline:none;overflow-wrap:anywhere;font-size:14.5px}
 #wb-main h1{font-size:clamp(22px,1.85vw,28px);letter-spacing:0;font-weight:600}
@@ -29,7 +30,8 @@
 #wb-main p{line-height:1.78;font-size:14px}
 #wb-main select{max-width:100%;min-width:0;text-overflow:ellipsis}
 #wb-main .wb-flex{flex-wrap:wrap}
-.wb-page{max-width:1310px;width:100%;margin:0 auto;padding:clamp(26px,2.5vw,44px) clamp(24px,3.3vw,68px) 56px}
+.wb-page{max-width:1310px;width:100%;margin:0 auto;padding:clamp(26px,2.5vw,44px) clamp(24px,3.3vw,68px) 56px;animation:pageEnter 180ms cubic-bezier(.22,1,.36,1)}
+@keyframes pageEnter{from{opacity:.72;transform:translateY(4px)}to{opacity:1;transform:none}}
 .wb-line,.wb-result{justify-content:space-between;flex-wrap:wrap}
 .wb-line>a:not(.primary,.border),.wb-page a:not([class]),.wb-run{color:var(--accent);font-size:14px}
 .wb-page>.wb-line:not(:first-child),.wb-page h2:not(:first-child){margin-top:30px}
@@ -63,7 +65,7 @@
 .wb-fork textarea:disabled{background:var(--side)}
 .wb-search{border:1px solid #cfdaee;color:var(--muted);padding:4px 8px 4px 14px;margin:22px 0;border-radius:9px}
 .wb-search input{flex:1;min-width:0;font-size:14px;background:transparent;border:none}
-.wb-context{padding:8px var(--pad);border-bottom:1px solid var(--edge);font-size:13px;color:var(--muted);flex-shrink:0;flex-wrap:wrap;gap:6px}
+.wb-context{padding:8px var(--pad);border-bottom:1px solid var(--edge);background:#fafcff;font-size:13px;color:var(--muted);flex-shrink:0;flex-wrap:wrap;gap:6px}
 .wb-context a:first-child{padding-left:0;color:#264da9}
 .wb-context code{font-size:12px;padding:3px 6px;border-radius:4px;background:#edf2fc}
 .wb-context .border{padding:6px 12px;color:var(--ink)}
@@ -117,7 +119,10 @@
 .wb-advisor details,.wb-page details,.wb-work details{margin:14px 0;min-width:0}
 .wb-advisor summary,.wb-page summary,.wb-work summary{font-size:14px;cursor:pointer;color:#264ca9;font-weight:600}
 .wb-error:not(:empty){margin:14px 0;color:#bb2f35;background:#fff2f1;padding:12px;border-radius:7px;font-size:14px}
-.wb-progress{position:fixed;left:50%;top:17px;transform:translateX(-50%);box-shadow:0 5px 25px #14213a22;border-radius:10px;background:#14213a;color:white;z-index:50;padding:12px 22px;font-size:14px}
+.wb-progress{position:fixed;left:50%;top:18px;transform:translateX(-50%);display:inline-flex;align-items:center;gap:10px;box-shadow:0 8px 28px #14213a2e;border:1px solid #2b426b;border-radius:999px;background:#14213a;color:white;z-index:130;padding:10px 20px;font-size:13.5px;font-weight:500;animation:wbSpinIn 180ms cubic-bezier(.22,1,.36,1)}
+.wb-spin{width:14px;height:14px;border-radius:50%;border:2px solid #ffffff40;border-top-color:#78a8ff;animation:wbSpin .8s linear infinite;flex:none}
+@keyframes wbSpin{to{transform:rotate(360deg)}}
+@keyframes wbSpinIn{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}
 .wb-run{display:flex;justify-content:flex-start;border-bottom:1px solid var(--edge);padding:12px 8px;border-radius:0}
 .wb-scroll{overflow:auto}
 .wb-matrix{width:100%;min-width:590px;border-collapse:collapse;text-align:left;font-size:14px}
@@ -181,7 +186,7 @@
   .wb-evidence .wb-line{font-size:13px}
 }
 @media(prefers-reduced-motion:reduce){
-  .wb-body *,.wb-side *{transition:none!important;animation:none!important}
+  .wb-body *,.wb-side *,.wb-page,.wb-local i{transition:none!important;animation:none!important}
 }
 #wb-main .wb-table a{color:var(--ink)}
 #wb-main .wb-table a:hover strong{color:#2556df}

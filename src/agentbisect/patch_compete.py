@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .checks import build_verdict
+from .checks import build_verdict, calibrate_trials
 from .repro_export import (
     TEST_NAME_RE,
     _normalize_assertion,
@@ -445,11 +445,14 @@ def compete_patches(
     candidates: list[PatchCandidate],
     cases: list[GateCase],
     *,
+    repeat: int = 1,
     export_dir: Path | str | None = None,
     suite_name: str = "l4_winner_gates",
     run_self_check: bool = True,
 ) -> dict[str, Any]:
     """Run all patch candidates through the 4 adversarial gates in isolated copies."""
+    if repeat < 1 or repeat > 10:
+        raise ValueError("repeat must be between 1 and 10")
     root = Path(repo_root).resolve()
     if not root.is_dir():
         raise ValueError(f"Repository directory does not exist: {repo_root}")
@@ -481,34 +484,88 @@ def compete_patches(
     cand_diff_map: dict[str, str] = {}
 
     for cand, overrides in clean_cands:
+        t0 = time.perf_counter()
         diff_text, patch_sha = _compute_unified_diff(root, overrides)
         cand_override_map[cand.name] = overrides
         cand_diff_map[cand.name] = diff_text
 
-        case_rows = [_run_case_for_candidate(root, norm_script, overrides, nc) for nc in norm_cases]
+        case_rows: list[dict[str, Any]] = []
+        has_flaky_case = False
+        all_outcomes: list[bool] = []
+        for nc in norm_cases:
+            if repeat == 1:
+                row = _run_case_for_candidate(root, norm_script, overrides, nc)
+                row["stability"] = "single_run"
+                row["pass_pow_k"] = None
+                all_outcomes.append(bool(row["passed"]))
+                case_rows.append(row)
+            else:
+                runs = [_run_case_for_candidate(root, norm_script, overrides, nc) for _ in range(repeat)]
+                outcomes = [bool(x["passed"]) for x in runs]
+                cal = calibrate_trials(outcomes, k=repeat)
+                if cal["stability"] == "flaky":
+                    has_flaky_case = True
+                all_outcomes.extend(outcomes)
+                row = dict(runs[-1])
+                row["passed"] = cal["stability"] == "stable_pass"
+                row["stability"] = cal["stability"]
+                row["pass_pow_k"] = cal["pass_pow_k"]
+                row["trials_passed"] = sum(1 for o in outcomes if o)
+                row["trials_total"] = len(outcomes)
+                case_rows.append(row)
+
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        if repeat == 1:
+            stability = "single_run"
+            pass_pow_k = None
+        elif has_flaky_case:
+            stability = "flaky"
+            pass_pow_k = calibrate_trials(all_outcomes, k=repeat)["pass_pow_k"]
+        else:
+            # All cases are individually deterministic across repeat trials:
+            # evaluate candidate stability consistently (avoid mixing passing and failing cases into "flaky").
+            if all(r["passed"] for r in case_rows):
+                stability = "stable_pass"
+                pass_pow_k = 1.0
+            elif all(not r["passed"] for r in case_rows):
+                stability = "stable_fail"
+                pass_pow_k = 0.0
+            else:
+                stability = "deterministic_mixed"
+                pass_pow_k = 0.0
+
         gate_status: dict[str, str] = {}
         for g in GATE_ORDER:
             g_rows = [r for r in case_rows if r["gate"] == g]
             if not g_rows:
                 gate_status[g] = "missing"
+            elif any(r["stability"] == "flaky" for r in g_rows):
+                gate_status[g] = "flaky"
             elif all(r["passed"] for r in g_rows):
                 gate_status[g] = "pass"
             else:
                 gate_status[g] = "fail"
 
         failed_gates = [g for g in GATE_ORDER if gate_status[g] == "fail"]
-        passed_all_present = all(gate_status[g] == "pass" for g in present_gates)
-        passed_all_four = all(gate_status[g] == "pass" for g in GATE_ORDER)
+        flaky_gates = [g for g in GATE_ORDER if gate_status[g] == "flaky"]
+        passed_all_present = all(gate_status[g] == "pass" for g in present_gates) and stability != "flaky"
+        passed_all_four = all(gate_status[g] == "pass" for g in GATE_ORDER) and stability != "flaky"
 
-        checks_map = {g: ("pass" if gate_status[g] == "pass" else "fail") for g in present_gates}
+        checks_map = {
+            g: ("pass" if gate_status[g] == "pass" else "abstained_missing_fact" if gate_status[g] == "flaky" else "fail")
+            for g in present_gates
+        }
         verdict = build_verdict(
             checks=checks_map,
             findings=[{"kind": f"failed_gate:{g}"} for g in failed_gates],
             counterfactuals=[],
+            stability="flaky" if stability == "flaky" else None,
         )
 
         rejection_reason = ""
-        if failed_gates:
+        if stability == "flaky":
+            rejection_reason = f"non_deterministic_flaky: {', '.join(flaky_gates) or 'repeat_variance'}"
+        elif failed_gates:
             rejection_reason = f"failed_gates: {', '.join(failed_gates)}"
         elif not passed_all_four:
             missing_gates = [g for g in GATE_ORDER if gate_status[g] == "missing"]
@@ -525,6 +582,9 @@ def compete_patches(
             "gates": gate_status,
             "passed_cases": sum(1 for r in case_rows if r["passed"]),
             "total_cases": len(case_rows),
+            "stability": stability,
+            "pass_pow_k": pass_pow_k,
+            "elapsed_ms": elapsed_ms,
             "passed_all_present_gates": passed_all_present,
             "passed_all_four_gates": passed_all_four,
             "rejection_reason": rejection_reason,
@@ -569,8 +629,10 @@ def compete_patches(
         "schema": 1,
         "repo_root": str(root),
         "script_rel": norm_script,
+        "repeat": int(repeat),
         "gates_present": [g for g in GATE_ORDER if g in present_gates],
         "winner": winner_name,
+        "has_flaky": any(r["stability"] == "flaky" for r in results),
         "candidates": results,
         "ranking": [r["name"] for r in ranked],
         "export": exported,

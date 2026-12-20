@@ -7,7 +7,9 @@ import {mountRelay} from './relay.js'
 import {mountPreflight} from './preflight.js'
 import {mountSdkView} from './sdk_view.js'
 import {mountInvestigatorPanel} from './investigator_panel.js'
+import {mountPatchCompetePanel} from './patch_compete_panel.js'
 import {mountSafeMode} from './safe_mode.js'
+import {installCommandPalette,openCommandPalette,openConfirmModal} from './command_palette.js'
 import {drawDiagnosis,verify,illustration} from './investigation.js'
 import {esc,url,link,button,when,roles,labels,checks,operations,mark,route,recordPath,request} from './shared.js'
 
@@ -106,7 +108,11 @@ function nav(c){
   const titleGroup=t==='verify'?'已保存的用例':'最近调查'
   const group=(t==='verify'?investigations.filter(x=>x.saved):investigations).slice(0,7)
   const tracking=c.index.tracking&&c.index.projects[p]
-  const navItems=project.standalone?item(home,'file','文件与仓库',true):t==='project'?
+  const navItems=project.standalone?
+    (t==='project'?item(home,'file','文件与仓库',q.view!=='about')+item({...home,view:'about'},'settings','项目与数据源',q.view==='about'):
+      t==='debug'?item({p,t:'debug'},'branch','调查单 (L3)',true)+item(home,'file','返回文件与仓库',false):
+      item({p,t:'verify'},'shield','补丁对撞 (L4)',true)+item(home,'file','返回文件与仓库',false)):
+    t==='project'?
     [['','layers','项目概览'],['runs','log','运行记录'],['list','branch','调查记录'],['watches','shield','关注的要求'],...(tracking?[['tracking','file','文件与仓库']]:[])].map(([v,i,l])=>item({...home,view:v},i,l,(q.view||'')===v)).join(''):
     t==='debug'&&r?.kind==='legacy'?Object.entries(views).map(([v,[i,l]])=>item({...q,view:v},i,l,(q.view||'graph')===v)).join(''):
     t==='debug'?item({...home,view:'list'},'branch','全部调查',false)+item({...home,view:'runs'},'log','运行记录',false):
@@ -121,8 +127,8 @@ function nav(c){
     <div class="wb-body"><div class="wb-top">
       <div class="wb-flex"><button class="hamburger" aria-label="展开侧栏">${ic('menu')}</button>
       <label class="wb-picker">${ic(project.icon||'box',20)}<select aria-label="切换项目">${[...projects].map(([id,obj])=>`<option value="${esc(id)}" ${p===id?'selected':''}>${esc(obj.title)}</option>`).join('')}</select>${ic('down',15)}</label></div>
-      <div class="wb-spaces">${Object.entries(spaces).filter(([k])=>!project.standalone||k==='project').map(([key,[i,l]])=>item(links[key],i,l,t===key)).join('')}</div>
-      <div class="wb-tools"><div class="wb-mode-switch" role="group" aria-label="界面模式"><button type="button" data-ui-mode="safe" aria-pressed="${getUiMode()==='safe'}">安心模式</button><button type="button" data-ui-mode="pro" aria-pressed="${getUiMode()==='pro'}">专业模式</button></div><span class="wb-local"><i></i>本地工作台</span><button class="ag-toggle" hidden>${ic("agent",17)}诊断 Agent</button></div></div><main id="wb-main" tabindex="-1"></main></div>`
+      <div class="wb-spaces">${Object.entries(spaces).map(([key,[i,l]])=>item(links[key],i,l,t===key)).join('')}</div>
+      <div class="wb-tools"><button type="button" class="wb-kbd-btn" data-cmd-palette title="快捷命令 (Ctrl+K)" aria-label="打开快捷命令面板">${ic('search',14)}<span>快捷跳转</span><kbd>Ctrl K</kbd></button><div class="wb-mode-switch" role="group" aria-label="界面模式"><button type="button" data-ui-mode="safe" aria-pressed="${getUiMode()==='safe'}">安心模式</button><button type="button" data-ui-mode="pro" aria-pressed="${getUiMode()==='pro'}">专业模式</button></div><span class="wb-local"><i></i>本地工作台</span><button class="ag-toggle" hidden>${ic("agent",17)}诊断 Agent</button></div></div><main id="wb-main" tabindex="-1"></main></div>`
 }
 function newActions(c){
   return c.project.capabilities.map((k,i)=>link(c.create(k),c.project.capabilities.length===1?'新建调查':'新建'+actionName(k),'plus',i?'border':'primary')).join('')
@@ -192,10 +198,13 @@ function section(c){
 }
 function browse(c){
   const {main,q,p,project,t,list,investigations,r,latest}=c
-  main.innerHTML=`<div class="wb-page">${section(c)}${t==='debug'&&!project.standalone?'<div class="inv-dock"></div>':''}</div>`
+  const extra=t==='debug'?'<div class="inv-dock"></div>':t==='verify'?'<div class="pc-dock"></div>':''
+  main.innerHTML=`<div class="wb-page">${section(c)}${extra}</div>`
   initHome(c)
   const dock=main.querySelector('.inv-dock')
   if(dock)mountInvestigatorPanel(dock,c)
+  const pcDock=main.querySelector('.pc-dock')
+  if(pcDock)mountPatchCompetePanel(pcDock,c)
   const input=main.querySelector('input[type=search]')
   if(input){
     const rows=(q.view==='runs'?list.filter(x=>['run','legacy'].includes(x.kind)):investigations).filter(x=>!q.old||x.kind===q.old)
@@ -216,11 +225,12 @@ function browse(c){
       btn.onclick=async()=>{await navigator.clipboard.writeText(btn.dataset.copyCli||'');c.say('已复制命令')}
     })
     main.querySelector('[data-about-safe]')?.addEventListener('click',()=>{setUiMode('safe');c.reload()})
-    request('/api/tracking').then(d=>{
+    request('/api/tracking',{action:'list',project:p}).then(d=>{
       const el=main.querySelector('#about-tracking-stat p')
       if(!el)return
-      const n=(d.sources||[]).length
-      el.textContent=n?`已接入 ${n} 个本地目录或仓库来源，支持漂移扫描与规则召回。`:'尚未添加追踪目录，可点击下方按钮添加本地文件夹或 Git 仓库。'
+      const rows=Array.isArray(d)?d:(d?.sources||[])
+      const n=rows.length
+      el.textContent=n?`已接入 ${n} 个本地目录或仓库来源，支持 L1 读仓、L2 试跑、漂移扫描与规则召回。`:'尚未添加追踪目录，可点击下方按钮添加本地文件夹或 Git 仓库。'
     }).catch(()=>{})
     request('/api/memory?include_superseded=1').then(d=>{
       const el=main.querySelector('#about-memory-stat p')
@@ -315,7 +325,7 @@ function scope(c){
     if(alert)alert.textContent=''
     const wait=document.createElement('div')
     wait.className='wb-progress';wait.role='status'
-    wait.textContent=message+'…'
+    wait.innerHTML=`<i class="wb-spin" aria-hidden="true"></i><span>${esc(message)}…</span>`
     root.after(wait)
     root.inert=true
     try{const result=await fn();c.invalidate();return result}
@@ -336,9 +346,19 @@ function scope(c){
       try{await navigator.clipboard.writeText(location.href);c.say('已复制当前记录链接')}catch{c.say('可从地址栏复制本页链接')}
     }
     if(cmd==='auto')c.experiment('auto')
-    if(cmd==='live'&&window.confirm('自动调查会将项目输入和工具结果发送至已配置的模型供应商，可能产生费用。最多 6 次运行，每次可能调用模型多次。确认继续？')){
-      const result=await c.execute('正在使用真实模型调查',()=>post('sdk/investigate',{project:p,mode:'live'}))
-      if(result)c.open('diag',result.diag_id)
+    if(cmd==='live'){
+      const ok=await openConfirmModal({
+        title:'确认调用真实模型调查',
+        message:'自动调查会将当前项目输入和工具结果发送至已配置的模型供应商，可能产生 API 费用。',
+        detail:'执行上限：最多 6 次运行（每次可能调用模型多次）。若只想零费用验证流程，请使用离线 stub 模式。',
+        confirmLabel:'确认并开始',
+        cancelLabel:'暂不调用',
+        tone:'warn',
+      })
+      if(ok){
+        const result=await c.execute('正在使用真实模型调查',()=>post('sdk/investigate',{project:p,mode:'live'}))
+        if(result)c.open('diag',result.diag_id)
+      }
     }
     if(cmd==='intervene')c.experiment(cmd,{id:r.id,index:Number(main.querySelector('#wb-choice').value)})
     if(cmd==='recheck')c.experiment(cmd,{id:r.id})
@@ -361,7 +381,7 @@ async function render(c,driver){
     else if(target==='debug')location.hash=url({p,t:'debug'})
     else c.reload()
   })
-  if(c.index.tracking&&c.index.projects[p]&&(project.standalone&&q.view!=='about'||t==='project'&&q.view==='tracking'))return mountTracking(c)
+  if(c.index.tracking&&c.index.projects[p]&&(project.standalone&&t==='project'&&q.view!=='about'||t==='project'&&q.view==='tracking'))return mountTracking(c)
   if(t==='project'||(!r&&!q.new))return browse(c)
   if(!r&&!project.capabilities.includes(q.new))throw Error('当前项目不支持这项操作')
   if(!r&&['sdk','legacy'].includes(q.new))return form(c)
@@ -370,11 +390,17 @@ async function render(c,driver){
   el.textContent='正在读取 '+(r?title(r):project.title)+'…'
   const k=r?.kind||q.new
   if(k==='review'||k==='memory')return mountLab(el,c,k)
-  if(t==='debug'&&!project.standalone){
+  if(t==='debug'){
     const dock=document.createElement('div')
     dock.className='inv-dock'
     main.append(dock)
     mountInvestigatorPanel(dock,c)
+  }
+  if(t==='verify'){
+    const pcDock=document.createElement('div')
+    pcDock.className='pc-dock'
+    main.append(pcDock)
+    mountPatchCompetePanel(pcDock,c)
   }
   if(t==='debug'&&k==='relay')return mountRelay(el,c)
   if(t==='debug'&&k==='preflight')return mountPreflight(el,c.say,c)
@@ -409,12 +435,21 @@ export function startWorkspace(driver){
       c.invalidate=()=>{cache=null}
       c.attach=d=>attach(c,d)
       root.innerHTML=nav(c)
+      root.querySelector('.wb-body')?.classList.toggle('is-safe-mode',getUiMode()==='safe')
       c.main=root.querySelector('main')
       c.say=driver.say
       c.reload=()=>{cache=null;launch()}
       document.title=spaces[c.t][1]+' · '+c.project.title+' | AgentBisect'
       root.querySelector('.wb-picker select').onchange=e=>location.hash=url({p:e.target.value,t:'project'})
       root.querySelectorAll('[data-ui-mode]').forEach(btn=>{btn.onclick=()=>{const m=btn.dataset.uiMode;if(m!==getUiMode()){setUiMode(m);launch()}}})
+      const setMode=(m,extra={})=>{
+        setUiMode(m)
+        if(extra.view)location.hash=url({p:c.p,t:'project',view:extra.view})
+        else launch()
+      }
+      installCommandPalette(()=>previous,{setMode})
+      const palBtn=root.querySelector('[data-cmd-palette]')
+      if(palBtn)palBtn.onclick=()=>openCommandPalette(c,{setMode})
       root.querySelector('.hamburger').onclick=()=>root.classList.toggle('menu')
       root.querySelector('#wb-shade').onclick=()=>root.classList.remove('menu')
       scope(c);c.update({})

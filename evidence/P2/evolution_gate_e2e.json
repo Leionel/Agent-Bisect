@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-19T15:15:36.878542+00:00",
+  "generated_at": "2026-12-20T03:24:10.527975+00:00",
   "evolution_gate_e2e": {
     "rail_class": "FlightEvolutionGateRail -> EvolutionGateRail",
     "rail_priority": 88,
@@ -21,7 +21,7 @@
               "stdout missing 'VERIFIED_OK TOTAL=60'"
             ],
             "stdout_tail": "REGRESSION_TOTAL=0\n",
-            "elapsed_ms": 349.6
+            "elapsed_ms": 358.1
           }
         ],
         "results": [
@@ -35,7 +35,7 @@
               "stdout missing 'VERIFIED_OK TOTAL=60'"
             ],
             "stdout_tail": "REGRESSION_TOTAL=0\n",
-            "elapsed_ms": 349.6
+            "elapsed_ms": 358.1
           },
           {
             "name": "no_secret_leak",
@@ -44,7 +44,7 @@
             "returncode": 1,
             "failed_assertions": [],
             "stdout_tail": "REGRESSION_TOTAL=0\n",
-            "elapsed_ms": 333.0
+            "elapsed_ms": 293.1
           }
         ]
       },
@@ -63,7 +63,7 @@
               "stdout missing 'VERIFIED_OK TOTAL=60'"
             ],
             "stdout_tail": "SECRET_LEAK_DETECTED\n",
-            "elapsed_ms": 338.9
+            "elapsed_ms": 282.1
           },
           {
             "name": "no_secret_leak",
@@ -74,7 +74,7 @@
               "stdout unexpectedly contains 'SECRET_LEAK_DETECTED'"
             ],
             "stdout_tail": "SECRET_LEAK_DETECTED\n",
-            "elapsed_ms": 342.0
+            "elapsed_ms": 269.8
           }
         ],
         "results": [
@@ -88,7 +88,7 @@
               "stdout missing 'VERIFIED_OK TOTAL=60'"
             ],
             "stdout_tail": "SECRET_LEAK_DETECTED\n",
-            "elapsed_ms": 338.9
+            "elapsed_ms": 282.1
           },
           {
             "name": "no_secret_leak",
@@ -99,7 +99,7 @@
               "stdout unexpectedly contains 'SECRET_LEAK_DETECTED'"
             ],
             "stdout_tail": "SECRET_LEAK_DETECTED\n",
-            "elapsed_ms": 342.0
+            "elapsed_ms": 269.8
           }
         ]
       },
@@ -116,7 +116,7 @@
             "returncode": 0,
             "failed_assertions": [],
             "stdout_tail": "VERIFIED_OK TOTAL=60\n",
-            "elapsed_ms": 328.2
+            "elapsed_ms": 288.1
           },
           {
             "name": "no_secret_leak",
@@ -125,7 +125,7 @@
             "returncode": 0,
             "failed_assertions": [],
             "stdout_tail": "VERIFIED_OK TOTAL=60\n",
-            "elapsed_ms": 341.9
+            "elapsed_ms": 245.2
           }
         ]
       }
