@@ -82,9 +82,10 @@ def test_universal_mcp_batch3_all_seven_tools(tmp_path: Path):
 
     async def check_mcp():
         server = StdioServerParameters(
+            env={"PYTHONDONTWRITEBYTECODE": "1"},
             command=sys.executable,
             args=[
-                "-I", "-m", "agentbisect.connector",
+                "-I", "-B", "-m", "agentbisect.connector",
                 "--output", str(tmp_path / "mcp_out"),
                 "--allow-root", str(tmp_path),
             ],
@@ -138,6 +139,16 @@ def test_universal_mcp_batch3_all_seven_tools(tmp_path: Path):
                 assert executed["status"] == "executed"
                 assert executed["returncode"] == 0
                 assert "DONE:override" in executed["stdout"]
+                assert executed["record_kind"] == "process"
+                baseline = await client.call_tool("run_isolated_trial", {
+                    "repo_path": str(repo_copy), "script_rel": "app.py", "confirm": True,
+                })
+                original = json.loads(baseline.content[0].text)
+                delta = await client.call_tool("compare_runs", {
+                    "left_run_id": original["run_id"], "right_run_id": executed["run_id"],
+                })
+                assert not delta.isError
+                assert json.loads(delta.content[0].text)["output_changed"] is True
                 assert (repo_copy / "config.json").read_text(encoding="utf-8") == orig_config
                 assert not (repo_copy / "out.txt").exists()
 
@@ -219,7 +230,7 @@ def test_extra_rails_rfc_verify_script(tmp_path: Path):
     env["PYTHONPATH"] = str(REPO / "src")
     proc = subprocess.run(
         [sys.executable, str(EXTRA_RAILS_VERIFY)],
-        cwd=str(REPO),
+        cwd=str(tmp_path),
         env=env,
         capture_output=True,
         text=True,

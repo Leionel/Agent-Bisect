@@ -361,22 +361,12 @@ async def run_mcp_7_tools() -> dict[str, Any]:
             "confirm": True,
             "file_overrides": {"data.txt": "20"},
         })
-        if t5.get("run_id") and t5b.get("run_id"):
-            t6 = await invoke("compare_runs", {
-                "left_run_id": t5["run_id"],
-                "right_run_id": t5b["run_id"],
-            })
-        else:
-            # Create two runs in RunStore to verify compare_runs explicitly
-            store = RunStore(out_dir / "runs_store")
-            r1 = store.start_run(project="external_demo", metadata={"val": 10})
-            store.finish_run(r1, status="ok")
-            r2 = store.start_run(project="external_demo", metadata={"val": 20})
-            store.finish_run(r2, status="ok")
-            t6 = await invoke("compare_runs", {
-                "left_run_id": r1,
-                "right_run_id": r2,
-            })
+        t6 = await invoke("compare_runs", {
+            "left_run_id": t5["run_id"],
+            "right_run_id": t5b["run_id"],
+        })
+        if not t6.get("output_changed"):
+            raise AssertionError("Expected distinct outputs from both isolated trials")
         t7 = await invoke("export_repro_test", {
             "name": "external_repro_check",
             "repo_path": str(ext_repo),

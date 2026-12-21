@@ -52,7 +52,7 @@ def test_preview_isolated(tmp_path):
 def test_stdio(tmp_path):
     async def check():
         server = StdioServerParameters(command=sys.executable,
-            args=["-I","-m","agentbisect.connector","--output",str(tmp_path)])
+            args=["-I","-B","-m","agentbisect.connector","--output",str(tmp_path)])
         async with stdio_client(server) as streams:
             async with ClientSession(*streams) as client:
                 await client.initialize()

@@ -209,7 +209,7 @@ def simulate_time_travel_fork(
     diverge_at: int,
     override_note: str = "",
 ) -> dict[str, Any]:
-    """Execute a real ReplayLLMProxy time-travel fork across a multi-step agent trajectory.
+    """Simulate a branch with a local delegate. No model or project code runs.
 
     Steps strictly before `diverge_at` are served from the recorded prefix cache at
     zero LLM cost (`llm_replay_hit`); steps from `diverge_at` onward diverge onto the
@@ -282,7 +282,7 @@ def simulate_time_travel_fork(
                 "summary": resp["summary"],
                 "output": resp["output"],
                 "mode": "replay_hit" if resp.get("replayed") else "diverged",
-                "llm_cost": 0 if resp.get("replayed") else 1,
+                "llm_cost": 0,
                 "is_first_divergence": idx == fork_step,
             })
         return forked
@@ -295,7 +295,7 @@ def simulate_time_travel_fork(
             "summary": str(t.get("summary") or f"步骤 {idx}"),
             "output": str(t.get("output") or "ok"),
             "mode": "original",
-            "llm_cost": 1,
+            "llm_cost": 0,
             "is_first_divergence": idx == fork_step,
         }
         for idx, t in enumerate(clean_turns, start=1)
@@ -304,8 +304,11 @@ def simulate_time_travel_fork(
     return {
         "diverge_at": fork_step,
         "total_steps": total,
-        "saved_llm_calls": st["hits"],
-        "live_calls": st["live_calls"],
+        "mode": "simulation",
+        "replayed_steps": st["hits"],
+        "simulated_steps": st.pop("live_calls"),
+        "saved_llm_calls": 0,
+        "live_calls": 0,
         "first_divergence_step": fork_step,
         "override_note": note,
         "left_steps": left_steps,

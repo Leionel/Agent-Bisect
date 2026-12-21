@@ -60,8 +60,9 @@ def test_module_f_time_travel_fork_uses_replay_proxy() -> None:
     res = simulate_time_travel_fork([], diverge_at=4, override_note="skip stale cache")
     assert res["total_steps"] == 6
     assert res["first_divergence_step"] == 4
-    assert res["saved_llm_calls"] == 3  # iterations 1, 2, 3 replayed at 0 cost
-    assert res["live_calls"] == 3       # iterations 4, 5, 6 diverged
+    assert res["mode"] == "simulation"
+    assert res["saved_llm_calls"] == res["live_calls"] == 0
+    assert res["replayed_steps"] == res["simulated_steps"] == 3
     assert res["right_steps"][0]["mode"] == "replay_hit"
     assert res["right_steps"][3]["is_first_divergence"] is True
 
@@ -123,7 +124,7 @@ def test_wave2_api_routes_and_readonly_evidence_guards(tmp_path: Path) -> None:
     # 3. POST /api/replay/fork
     rf = client.post("/api/replay/fork", headers=HEADERS, json={"diverge_at": 3, "override_note": "disable cache"})
     assert rf.status_code == 200
-    assert rf.json()["saved_llm_calls"] == 2
+    assert rf.json()["replayed_steps"] == 2
 
     # 4. GET /api/suite (read-only) & POST /api/suite
     su_get = client.get("/api/suite")

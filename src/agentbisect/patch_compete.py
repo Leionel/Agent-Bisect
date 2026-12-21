@@ -22,7 +22,7 @@ from typing import Any
 
 from .checks import build_verdict, calibrate_trials
 from .repro_export import (
-    TEST_NAME_RE,
+    TEST_NAME_RE, EXPORT_MODES, render_target,
     _normalize_assertion,
     validate_rel_override,
     validate_repo_script,
@@ -264,6 +264,7 @@ def render_compete_pytest(
     suite_name: str,
     script_rel: str,
     cases: list[dict[str, Any]],
+    mode: str = "continuous_regression",
 ) -> str:
     """Render a standalone zero-AgentBisect-import parametrized pytest suite."""
     case_payload = [
@@ -288,7 +289,7 @@ from pathlib import Path
 
 import pytest
 
-FIXTURE_DIR = Path(__file__).resolve().parent / "fixture"
+{render_target(mode)}
 SCRIPT_REL = {script_rel!r}
 CASES = {case_payload!r}
 _SAFE_ENV_KEYS = ("SystemRoot", "WINDIR", "PATH", "TEMP", "TMP", "HOME", "USERPROFILE")
@@ -306,7 +307,7 @@ def _clean_env(ws: Path) -> dict[str, str]:
 @pytest.mark.parametrize("case", CASES, ids=[f"{{c['gate']}}::{{c['name']}}" for c in CASES])
 def test_{suite_name}(tmp_path: Path, case: dict) -> None:
     ws = tmp_path / "ws"
-    shutil.copytree(FIXTURE_DIR, ws, dirs_exist_ok=True)
+    shutil.copytree(FIXTURE_DIR, ws, dirs_exist_ok=True, ignore=_skip if EXPORT_MODE == "continuous_regression" else None)
     for rel, content in case["file_overrides"].items():
         dest = ws / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -368,35 +369,46 @@ def export_compete_pytest(
     *,
     suite_name: str = "l4_winner_gates",
     run_self_check: bool = True,
+    mode: str = "continuous_regression",
 ) -> dict[str, Any]:
     """Export standalone zero-AgentBisect-import 4-gate pytest + unified diff for a winner."""
+    if mode not in EXPORT_MODES:
+        raise ValueError("Unknown export mode")
     if not TEST_NAME_RE.fullmatch(suite_name):
         raise ValueError(f"Invalid suite_name {suite_name!r}; must match {TEST_NAME_RE.pattern}")
     root = Path(repo_root).resolve()
     norm_script, _ = validate_repo_script(root, script_rel)
     target_dir = Path(out_dir).resolve()
-    if target_dir.exists():
-        shutil.rmtree(target_dir)
+    if target_dir.is_relative_to(root) or root.is_relative_to(target_dir):
+        raise ValueError("Use a separate directory for patch exports")
     target_dir.mkdir(parents=True, exist_ok=True)
 
     fixture_dir = target_dir / "fixture"
-    _copy_isolated(root, fixture_dir)
+    if fixture_dir.exists() or fixture_dir.is_symlink():
+        raise ValueError("Existing fixture directory. Choose a separate export directory.")
+    check_tmp = tempfile.TemporaryDirectory(prefix="ab_winner_")
+    winner = fixture_dir if mode == "historical_repro" else Path(check_tmp.name) / "winner"
+    _copy_isolated(root, winner)
     for rel, content in winner_overrides.items():
-        dest = fixture_dir / rel
+        dest = winner / validate_rel_override(rel)
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(content, encoding="utf-8")
 
     diff_file = target_dir / "winner.diff"
-    diff_file.write_text(winner_diff, encoding="utf-8")
+    if mode == "historical_repro":
+        diff_file.write_text(winner_diff, encoding="utf-8")
 
     test_file = target_dir / f"test_{suite_name}.py"
-    code = render_compete_pytest(suite_name=suite_name, script_rel=norm_script, cases=cases)
+    code = render_compete_pytest(suite_name=suite_name, script_rel=norm_script, cases=cases, mode=mode)
     test_file.write_text(code, encoding="utf-8")
 
     self_check: dict[str, Any] = {"ran": False, "returncode": None, "passed": False, "output": ""}
     if run_self_check:
         env = dict(os.environ)
         env.pop("PYTHONPATH", None)
+        env.pop("AGENTBISECT_TARGET_REPO", None)
+        if mode == "continuous_regression":
+            env["AGENTBISECT_TARGET_REPO"] = str(winner)
         env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
         proc = subprocess.run(
             [
@@ -428,12 +440,14 @@ def export_compete_pytest(
             "output": ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[-1000:],
         }
 
+    check_tmp.cleanup()
     return {
+        "mode": mode,
         "winner": winner_name,
         "suite_name": suite_name,
         "export_dir": str(target_dir),
         "test_file": str(test_file),
-        "diff_file": str(diff_file),
+        "diff_file": str(diff_file) if mode == "historical_repro" else None,
         "zero_agentbisect_import": "agentbisect" not in code,
         "self_check": self_check,
     }
@@ -447,6 +461,7 @@ def compete_patches(
     *,
     repeat: int = 1,
     export_dir: Path | str | None = None,
+    export_mode: str = "continuous_regression",
     suite_name: str = "l4_winner_gates",
     run_self_check: bool = True,
 ) -> dict[str, Any]:
@@ -636,6 +651,7 @@ def compete_patches(
             norm_cases,
             export_dir,
             suite_name=suite_name,
+            mode=export_mode,
             run_self_check=run_self_check,
         )
 

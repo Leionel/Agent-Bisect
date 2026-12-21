@@ -13,6 +13,7 @@ import {installCommandPalette,openCommandPalette,openConfirmModal} from './comma
 import {drawDiagnosis,verify,illustration} from './investigation.js'
 import {esc,url,link,button,when,roles,labels,checks,operations,mark,route,recordPath,request} from './shared.js'
 
+const PROMISE='当你的 Agent 做错了一件事，AgentBisect 能找到它为什么做错，验证怎样修好，并让它以后不再犯同样的错。'
 const UI_MODE_KEY='ab_ui_mode'
 const getUiMode=()=>{try{return localStorage.getItem(UI_MODE_KEY)==='safe'?'safe':'pro'}catch{return 'pro'}}
 const setUiMode=m=>{try{localStorage.setItem(UI_MODE_KEY,m)}catch{}}
@@ -236,8 +237,40 @@ function browse(c){
           <strong>${ic('shield',15)}3 分钟全链路体验快车道 <span class="inv-tag">已点亮 ${doneCnt}/5</span></strong>
           <button type="button" class="border" data-tour-toggle>${collapsed?'展开快车道':'收起'}</button>
         </div>
+        <p class="inv-note">${PROMISE}</p>
         ${collapsed?'':`<div class="wb-tour-steps">${steps.map(s=>`<a class="wb-tour-step ${s.done?'is-done':''}" href="${esc(s.href)}" data-tour-step="${esc(s.id)}"><b>${s.done?ic('check',13):''}${esc(s.title)}</b><small>${esc(s.desc)}</small></a>`).join('')}</div>`}
+        <details class="ab-real-fork"><summary>运行七步工具链 · 比较完整重跑与检查点恢复</summary>
+          <p>本地报价实验会读取金额、校验、求和、读取旧缓存、计价、审批并写出文件。缓存比正确金额多 15 元。</p>
+          <form class="wb-flex">
+            <label>金额 <input name="items" value="70,32,59" required></label>
+            <label>恢复位置 <select name="checkpoint"><option value="1">读取后</option><option value="2">校验后</option><option value="3">求和后</option><option value="4" selected>读取缓存后</option></select></label>
+            <label>干预 <select name="action"><option value="fresh">关闭缓存重算</option><option value="deny">拦截全部交付</option></select></label>
+            <button class="primary">运行对照</button>
+          </form>
+          <div role="status" class="ab-fork-result"></div>
+        </details>
       </section>`
+      const fork=slot.querySelector('.ab-real-fork form')
+      fork.oninput=()=>{slot.querySelector('.ab-fork-result').textContent='参数已更改，请重新运行对照。'}
+      fork.onsubmit=async ev=>{
+        ev.preventDefault()
+        const data=new FormData(fork), out=slot.querySelector('.ab-fork-result')
+        const values=String(data.get('items')).split(/[,，]/).map(s=>s.trim())
+        if(values.some(s=>!/^\d+$/.test(s))){out.textContent='请填写以逗号分隔的非负整数';return}
+        fork.inert=true
+        out.textContent='正在执行三条路径并读取交付文件…'
+        try{
+          const deny=data.get('action')==='deny'
+          const result=await request('/api/replay/fork',{mode:'local_tools',checkpoint:Number(data.get('checkpoint')),items:values.map(Number),block_all:deny,use_cache:deny})
+          const rows=Object.entries({original:'原始运行',full:'完整重跑',fork:'恢复分叉'}).map(([key,label])=>{
+            const row=result.runs[key]
+            return `<tr><th>${label}</th><td>${row.planner_calls}</td><td>${row.executed.length}</td><td>${row.elapsed_ms} ms</td><td>¥0</td><td>${esc(row.artifact)} · ${esc(row.content)}</td></tr>`
+          }).join('')
+          out.innerHTML=`<table><thead><tr><th>路径</th><th>本地规划调用</th><th>工具执行</th><th>耗时中位数</th><th>费用</th><th>交付物</th></tr></thead><tbody>${rows}</tbody></table>
+            <p>与完整重跑一致。少调用本地规划器 ${result.saved_planner_calls} 次，耗时${result.saved_ms>=0?'减少':'增加'} ${Math.abs(result.saved_ms)} ms。每条路径预热 1 次、计时 3 次，未调用付费模型。</p>
+            <pre>${esc(result.diff.join('\n')||'交付物无变化')}</pre>`
+        }catch(err){out.textContent=err.message}finally{fork.inert=false}
+      }
       slot.querySelector('[data-tour-toggle]')?.addEventListener('click',()=>{
         collapsed=!collapsed
         try{localStorage.setItem(TOUR_KEY,collapsed?'1':'0')}catch{}

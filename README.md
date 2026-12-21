@@ -1,6 +1,27 @@
 # AgentBisect
 
+**当你的 Agent 做错了一件事，AgentBisect 能找到它为什么做错，验证怎样修好，并让它以后不再犯同样的错。**
+
 AgentBisect 帮助开发者排查 openJiuwen 项目的运行差异。从报告中的错数、交接时丢失的字段或实际收件记录开始，比较不同条件下的结果，再保存用例并复验。
+
+## 历史复现和当前版本回归
+
+MCP 的 `export_repro_test` 和 L3 导出通过 `mode` 选择用途。L4 的 `compete_patches` 接受 `export_mode`，命令行使用 `--export-mode`。两种模式请使用不同的输出目录。
+
+- `continuous_regression` 是 CI 默认模式。导出物只有测试脚本，包含入口、输入覆盖和断言。直接运行 pytest 前须将 `AGENTBISECT_TARGET_REPO` 设置为当前项目根目录。目录缺失直接报错。CI 会自动设置，JSON、PR Markdown 和 SARIF 均报告 `tested_commit` 和 `dirty`。非 Git 项目不虚构提交号。
+- `historical_repro` 在导出目录保留隔离的 `fixture/`，包括当时的脚本和数据，排除凭据、链接与构建缓存。把整个目录拷到空目录后运行 `python -m pytest -q`。L4 历史包包含胜出补丁，演示默认导出历史包。工作台的历史复验不会将持续回归测试混入统计。
+
+运行前先安装 pytest 和目标项目自身依赖。仅运行可信项目和可信测试。
+
+```powershell
+python -m agentbisect ci-gate . --repro ../export/test_quote.py
+```
+
+将路径换成实际导出的测试文件。CI 在当前项目的临时副本上执行新版 MCP、调查单和四关补丁导出的测试，保留测试中的输入覆盖项和断言。补丁需要已应用到被测项目。旧版固定快照包需先重新导出。退出码 0 表示通过，1 表示拦截，2 表示暂缓。
+
+## 检查点分叉实验
+
+在首页快车道展开「运行七步工具链」，输入金额并选择恢复位置。关闭缓存会重新计价，拦截全部交付会生成拒绝文件。程序读回真实文件，比较完整重跑和恢复路径。使用本地确定性规划器和 ReplayLLMProxy，不调用付费模型。每条路径预热一次后计时三次，包含工具执行、状态读写及交付物读回，不含准备输入。耗时差可能为负。调查单里的「模拟演示（ReplayLLMProxy 协议演练）」单独展示协议。
 
 ## 本地工作台
 
@@ -77,7 +98,7 @@ uv venv .venv --python 3.12
 $py = ".\.venv\Scripts\python.exe"
 uv pip install --python $py --default-index https://pypi.org/simple -r requirements-win-py312.txt
 uv pip install --python $py --no-build-isolation --no-deps -e .
-& $py -m pytest -q
+& $py -B -m pytest -p no:cacheprovider -q
 & $py -m agentbisect selfcheck --output runs/check-01
 ```
 
@@ -288,7 +309,7 @@ mcp:
 `plugins/flight-recorder` 遵循 openJiuwen `agent-plugin` 规范，注册两条生命周期 Rail 与 3 个只读诊断工具：
 
 - `FlightRecorderRail`（`priority = 100`）：无侵入持久化 `run.json`、`events.jsonl`、工具 Schema 与工作区文件差分，设置 `FLIGHT_RECORDER=0` 一键关闭。
-- `FlightEvolutionGateRail`（`priority = 88`）：抢先于 `EvolutionInterruptRail`（`priority = 89`）拦截 `SKILL.md` 自进化写入，在隔离沙箱中验证通过后才放行审批，设置 `EVOLUTION_GATE=0` 一键关闭。
+- `FlightEvolutionGateRail`（`priority = 88`）：在 `EvolutionInterruptRail`（`priority = 89`）之后检查到达本钩子的写入，设置 `EVOLUTION_GATE=0` 一键关闭。
 
 生态集成明细、上游对齐记录与压测/盲测数据见 [docs/ECOSYSTEM_CONTRIBUTION.md](docs/ECOSYSTEM_CONTRIBUTION.md)。
 

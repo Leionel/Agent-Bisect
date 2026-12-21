@@ -1,6 +1,7 @@
 """Loopback workbench. Each experiment forks a frozen openJiuwen checkpoint."""
 import asyncio
 import base64
+from io import BytesIO
 from contextlib import asynccontextmanager
 from inspect import iscoroutinefunction
 from hashlib import sha256
@@ -41,6 +42,7 @@ from .regression_suite import RegressionSuiteRunner, build_postmortem_markdown
 from .runner import GenericRunner, Manifest, load_callable
 from .runs import Interventions, diff_runs, _write_json
 from .sanitize import sanitize_path, sanitize_payload, sanitize_text, scan_for_secrets, scan_prompt_injection, strip_zero_width
+from .checkpoint_fork import run_checkpoint_fork
 from .shadow_replay import ShadowDryRunLedger, simulate_time_travel_fork
 from .step_bisect import bisect_steps
 from .trace import trace_script
@@ -950,6 +952,28 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             logging.exception("Step bisect failed")
             return JSONResponse({"error": "步级二分定位未完成"}, 500)
 
+    def _pytest_download(exp):
+        tf = exp["test_file"]
+        tpath = Path(tf)
+        historical = exp.get("mode", "historical_repro") == "historical_repro"
+        package = None
+        if historical:
+            fixture = tpath.parent / "fixture"
+            if not fixture.is_dir():
+                raise FileNotFoundError("缺少历史副本")
+            buffer = BytesIO()
+            with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
+                archive.write(tpath, tpath.name)
+                for item in sorted(fixture.rglob("*")):
+                    if item.is_file() and not item.is_symlink() and item.resolve().is_relative_to(fixture.resolve()):
+                        archive.write(item, item.relative_to(tpath.parent).as_posix())
+            package = base64.b64encode(buffer.getvalue()).decode("ascii")
+        return {
+            "filename": tpath.stem + ".zip" if historical else tpath.name,
+            "zip_base64": package,
+            "content": tpath.read_text(encoding="utf-8", errors="replace"),
+        }
+
     async def inv_export_repro(request):
         if blocked := _guard_post(request):
             return blocked
@@ -966,10 +990,11 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                     assertions=body.get("assertions") if isinstance(body.get("assertions"), list) else None,
                     file_overrides=body.get("file_overrides") if isinstance(body.get("file_overrides"), dict) else None,
                     script_args=body.get("script_args") if isinstance(body.get("script_args"), list) else None,
+                    mode=body.get("mode", "continuous_regression"),
                     run_self_check=bool(body.get("run_self_check", True)),
                 )
             loaded = inv_store.load(request.path_params["inv_id"])
-            return JSONResponse({"export": record, "meta": loaded["meta"]}, headers={"Cache-Control": "no-store"})
+            return JSONResponse({"export": record, "meta": loaded["meta"], **_pytest_download(record)}, headers={"Cache-Control": "no-store"})
         except (FileNotFoundError, ValueError) as exc:
             code = 404 if isinstance(exc, FileNotFoundError) else 400
             return JSONResponse({"error": str(exc)}, code)
@@ -1305,7 +1330,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
 
     pc_dir = root / "patch_competes"
 
-    def _run_demo_l4_compete(repeat: int = 1, export_dir: Path | None = None) -> dict:
+    def _run_demo_l4_compete(repeat: int = 1, export_dir: Path | None = None, export_mode: str = "historical_repro") -> dict:
         with tempfile.TemporaryDirectory(prefix="ab_demo_l4_") as td:
             repo = Path(td) / "demo_repo"
             repo.mkdir()
@@ -1388,7 +1413,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                 candidates,
                 cases,
                 repeat=repeat,
-                export_dir=export_dir,
+                export_dir=export_dir, export_mode=export_mode,
                 run_self_check=bool(export_dir),
             )
 
@@ -1486,7 +1511,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             uid = uuid4().hex[:12]
             exp_dir = (pc_dir / f"{uid}_export") if export_pytest else None
             if preset == "demo_l4":
-                result = await run_in_threadpool(_run_demo_l4_compete, repeat, exp_dir)
+                result = await run_in_threadpool(_run_demo_l4_compete, repeat, exp_dir, body.get("export_mode", "historical_repro"))
             else:
                 target_root = None
                 source_id = body.get("source_id")
@@ -1511,7 +1536,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                     cands,
                     cases,
                     repeat=repeat,
-                    export_dir=exp_dir,
+                    export_dir=exp_dir, export_mode=body.get("export_mode", "continuous_regression"),
                     run_self_check=bool(exp_dir),
                 )
             record = {
@@ -1552,12 +1577,14 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
         tf = exp.get("test_file")
         if not tf or not Path(tf).is_file():
             return JSONResponse({"error": "该对撞记录未导出独立 pytest"}, 404)
-        tpath = Path(tf)
+        try:
+            download = _pytest_download(exp)
+        except FileNotFoundError as exc:
+            return JSONResponse({"error": str(exc)}, 404)
         return JSONResponse(
             {
                 "uid": uid,
-                "filename": tpath.name,
-                "content": tpath.read_text(encoding="utf-8", errors="replace"),
+                **download,
                 "self_check": exp.get("self_check"),
             },
             headers={"Cache-Control": "no-store"},
@@ -2091,6 +2118,12 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             body = await request.json()
             if not isinstance(body, dict):
                 raise ValueError("请求格式无效")
+            if body.get("mode") == "local_tools":
+                res = await run_checkpoint_fork(
+                    checkpoint=body.get("checkpoint", 4), items=body.get("items"),
+                    use_cache=body.get("use_cache", False), block_all=body.get("block_all", False),
+                )
+                return JSONResponse(res, headers={"Cache-Control": "no-store"})
             diverge_at = max(1, int(body.get("diverge_at") or 3))
             override_note = str(body.get("override_note") or "").strip()
             turns = body.get("steps") if isinstance(body.get("steps"), list) else []

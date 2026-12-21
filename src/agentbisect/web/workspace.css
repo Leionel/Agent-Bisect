@@ -211,3 +211,12 @@
   .wb-matrix td:last-child:nth-child(5):before{display:none}
   .wb-table i,.wb-seed i{border-radius:7px}
 }
+
+.ab-real-fork { margin-top:12px; font-size:14px; line-height:1.6 }
+.ab-real-fork summary { cursor:pointer; font-weight:600; color:#2459b8 }
+.ab-real-fork .wb-flex { display:flex; flex-wrap:wrap; gap:12px; align-items:end }
+.ab-real-fork label { display:grid; gap:4px }
+.ab-real-fork :is(select,input) { padding:7px; border:1px solid #cad5e4; border-radius:8px; background:white }
+.ab-fork-result { overflow-x:auto; max-width:100% }
+.ab-fork-result table { margin-top:12px; width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
+.ab-fork-result :is(th,td) { text-align:left; white-space:nowrap; padding:7px; border-bottom:1px solid #dde5f0 }

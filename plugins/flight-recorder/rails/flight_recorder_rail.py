@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from openjiuwen.harness.rails.base import DeepAgentRail
+from openjiuwen.core.sys_operation.cwd import get_workspace
 
 from agentbisect.rail import AgentBisectRail
 from agentbisect.runs import RunStore
@@ -57,7 +58,9 @@ class FlightRecorderRail(DeepAgentRail):
                 target_agent.__class__.__name__ if target_agent is not None else self._project
             )
             store = RunStore(self._store_dir)
-            ws = self._workspace if self._workspace is not None else Path.cwd().resolve()
+            root = (self._workspace or getattr(target_agent, "workspace", None)
+                    or get_workspace() or os.environ.get("FLIGHT_RECORDER_WORKSPACE"))
+            ws = Path(root).resolve() if root else None
             self._inner = AgentBisectRail(
                 store,
                 project=self._project,

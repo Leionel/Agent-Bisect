@@ -500,7 +500,7 @@ class AgentBisectRail(AgentRail):
 
 
 class EvolutionGateRail(AgentRail):
-    """Pre-approval self-evolution gate rail (priority=88 < 89) wrapping EvolutionVerificationGate."""
+    """Self-evolution gate rail (priority 88, after priority 89) wrapping EvolutionVerificationGate."""
 
     priority = 88
 

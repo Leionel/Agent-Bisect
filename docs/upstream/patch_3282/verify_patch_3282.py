@@ -5,13 +5,14 @@ and loads patched copies of models.py + delta.py in another subprocess.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-OUT_JSON = Path(r"D:\Competition\AgentBisect\evidence\V5-1221\verify_3282.json")
+DEFAULT_OUTPUT = Path(__file__).resolve().parents[3] / "runs" / "verify_3282.json"
 
 RUNNER_CODE = r"""
 import asyncio, importlib.util, json, sys, tempfile
@@ -171,6 +172,9 @@ def run_mode(mode: str) -> dict:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    output = parser.parse_args().output
     before = run_mode("unpatched")
     after = run_mode("patched")
     before_failures = [c for c in before["cases"] if c["restored_after"] != ["public"]]
@@ -187,8 +191,8 @@ def main() -> int:
         "after_failure_count": len(after_failures),
         "verified": len(before_failures) >= 1 and len(after_failures) == 0,
     }
-    OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
-    OUT_JSON.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["verified"] else 1
 

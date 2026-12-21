@@ -181,6 +181,7 @@ def test_p1_1_four_gate_matrix_prompt_vs_code_vs_lazy_and_standalone_export(tmp_
         candidates,
         cases,
         export_dir=export_dir,
+        export_mode="historical_repro",
         suite_name="note_keeper_l4",
         run_self_check=True,
     )

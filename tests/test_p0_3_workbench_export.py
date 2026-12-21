@@ -73,7 +73,7 @@ def test_p0_3_workbench_export_repro_endpoint(tmp_path: Path):
 
         # 3. Record a real RunStore run + trial + confirmed hypothesis
         rs = RunStore(store_root)
-        run_id = rs.start_run(project="buggy-note", origin="isolated_trial")
+        run_id = rs.start_run(project="buggy-note", origin="isolated_trial", workspace=repo)
         rs.finish_run(run_id, output="SAVED count=1 append_only=False")
         store.record_trial(
             inv_id,
@@ -114,3 +114,17 @@ def test_p0_3_workbench_export_repro_endpoint(tmp_path: Path):
         assert exp["self_check"]["passed"] is True
         assert Path(exp["test_file"]).is_file()
         assert len(payload["meta"]["exports"]) == 1
+        assert payload["filename"].endswith(".py") and payload["zip_base64"] is None
+        assert "AGENTBISECT_TARGET_REPO" in payload["content"]
+
+        import base64
+        from io import BytesIO
+        from zipfile import ZipFile
+        (repo / "main.py").unlink()
+        archived = client.post(f"/api/investigator/{inv_id}/export-repro",
+                               json={"hyp_id": "H1", "mode": "historical_repro"})
+        assert archived.status_code == 200, archived.text
+        data = archived.json()
+        assert data["filename"].endswith(".zip") and data["export"]["self_check"]["passed"]
+        with ZipFile(BytesIO(base64.b64decode(data["zip_base64"]))) as package:
+            assert {"fixture/main.py", "fixture/notes.json", Path(data["export"]["test_file"]).name} <= set(package.namelist())

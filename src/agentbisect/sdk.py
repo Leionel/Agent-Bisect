@@ -6,6 +6,7 @@ from .behavior_memory import BehaviorMemoryStore, BehaviorRule, parse_behavior_m
 from .bisect_git import bisect_commits, make_pytest_predicate, make_script_predicate
 from .bundle import export_html_bundle, render_incident_html
 from .chaos import run_chaos_suite, run_demo_chaos_suite
+from .checkpoint_fork import run_checkpoint_fork
 from .checks import RuleRef, build_verdict, calibrate_trials, classify_rule, detect_tool_loop, evidence
 from .ci_gate import build_sarif_report, render_ci_template, render_pr_markdown, run_ci_gate, run_doctor, run_quickstart
 from .contract_diff import diff_git_contracts, diff_profiles
@@ -120,6 +121,7 @@ __all__ = [
     "scan_repo",
     "scrub_container_artifact",
     "simulate_time_travel_fork",
+    "run_checkpoint_fork",
     "snapshot_sqlite",
     "snapshot_tree",
     "strip_zero_width",

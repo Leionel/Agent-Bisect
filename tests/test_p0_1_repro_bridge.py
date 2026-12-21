@@ -44,7 +44,7 @@ def test_pure_stdlib_top_level_imports_repro_export_and_investigator():
         "assert not bad, f'unexpected heavy imports: {bad}'"
     )
     proc = subprocess.run(
-        [sys.executable, "-c", code],
+        [sys.executable, "-B", "-c", code],
         cwd=str(REPO),
         env={"PYTHONPATH": str(REPO / "src"), "SystemRoot": r"C:\Windows"},
         stdin=subprocess.DEVNULL,
@@ -153,8 +153,15 @@ def test_l3_confirmed_hypothesis_exports_standalone_pytest_and_self_checks(tmp_p
     finally:
         _ACTIVE_CTX.reset(token)
 
+    (mini / "app.py").write_text("print('changed after incident')", encoding="utf-8")
+    historical = store.export_confirmed_repro_test(
+        inv_id, hyp_id="H1", mode="historical_repro", run_self_check=True,
+    )
+    assert historical["self_check"]["passed"], historical["self_check"]["output"]
+    assert "changed after incident" not in (Path(historical["fixture_dir"]) / "app.py").read_text()
+    assert test_path.is_file()
     loaded = store.load(inv_id)
-    assert len(loaded["meta"]["exports"]) == 2
+    assert len(loaded["meta"]["exports"]) == 3
     assert any(ev["kind"] == "export_repro" for ev in loaded["timeline"])
 
 

@@ -101,6 +101,7 @@ def main():
     pc_cmd.add_argument("repo", type=Path)
     pc_cmd.add_argument("--spec", type=Path, required=True, help="JSON spec with script_rel, candidates, and cases")
     pc_cmd.add_argument("--repeat", type=int, default=1, help="Repeats per (candidate, case) for pass^k stability")
+    pc_cmd.add_argument("--export-mode", choices=["historical_repro", "continuous_regression"], default="continuous_regression")
     pc_cmd.add_argument("--export-pytest", type=Path, help="Optional directory to export standalone winner pytest")
     pc_cmd.add_argument("--json", action="store_true", help="Output full JSON report")
 
@@ -304,7 +305,7 @@ def main():
                 cands,
                 cases,
                 repeat=args.repeat,
-                export_dir=args.export_pytest,
+                export_dir=args.export_pytest, export_mode=args.export_mode,
                 run_self_check=bool(args.export_pytest),
             )
             if args.json:

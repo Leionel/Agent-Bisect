@@ -122,19 +122,19 @@ export async function mountPatchCompetePanel(container,c){
           <label>本地来源<select name="source_id">${trackedLocal.map(s=>`<option value="${esc(s.id)}">${esc(s.target.split(/[\\/]/).pop()||s.target)}</option>`).join('')}</select></label>
           <label>入口脚本<input name="script_rel" value="app.py" required placeholder="例如：app.py"></label>
         </div>
-        <label>候选与门禁 JSON（含 candidates 与 cases）<textarea name="spec_json" rows="4" required placeholder='{"candidates":[{"name":"baseline","kind":"baseline"}],"cases":[{"gate":"regression","name":"base","assertions":[{"kind":"returncode","equals":0}]}]}'></textarea></label>
+        <label>导出模式<select name="export_mode"><option value="continuous_regression">持续回归</option><option value="historical_repro">历史复现包</option></select></label><label>候选与门禁 JSON（含 candidates 与 cases）<textarea name="spec_json" rows="4" required placeholder='{"candidates":[{"name":"baseline","kind":"baseline"}],"cases":[{"gate":"regression","name":"base","assertions":[{"kind":"returncode","equals":0}]}]}'></textarea></label>
         <div class="wb-flex"><button type="submit" class="primary">${ic('play',14)}运行自定义仓库对撞</button><span class="pc-custom-st" role="status"></span></div>
       </form>
     </details>`:''
 
     const histRows=suiteData.history||[]
     const lastSuite=histRows.length?histRows[histRows.length-1]:null
-    const suiteCard=`<section class="suite-card" aria-label="批量回归护航与健康度趋势">
+    const suiteCard=`<section class="suite-card" aria-label="历史样本复验与通过率">
       <div class="inv-head">
-        <div class="wb-flex"><h2>${ic('shield',18)}批量回归护航与健康度趋势</h2><span class="inv-tag">已发现 ${(suiteData.discovered_tests||[]).length} 个独立 pytest</span>${lastSuite&&typeof lastSuite.pass_rate==='number'?mark(lastSuite.failed?'fail':'pass',`最近通过率 ${Math.round(lastSuite.pass_rate*100)}%`):''}</div>
-        ${readonly?'':`<button type="button" class="primary" data-suite-run>${ic('play',14)}一键全跑回归套件</button>`}
+        <div class="wb-flex"><h2>${ic('shield',18)}历史样本复验与通过率</h2><span class="inv-tag">已发现 ${(suiteData.discovered_tests||[]).length} 个独立 pytest</span>${lastSuite&&typeof lastSuite.pass_rate==='number'?mark(lastSuite.failed?'fail':'pass',`最近通过率 ${Math.round(lastSuite.pass_rate*100)}%`):''}</div>
+        ${readonly?'':`<button type="button" class="primary" data-suite-run>${ic('play',14)}复验全部历史样本</button>`}
       </div>
-      ${histRows.length?renderSuiteSvg(histRows):'<p class="inv-empty">尚未运行批量回归套件。先在 L3 调查单或上方 L4 对撞台导出独立 pytest，再一键批量复跑跟踪跨版本趋势。</p>'}
+      ${histRows.length?renderSuiteSvg(histRows):'<p class="inv-empty">尚未运行批量回归套件。先在 L3 调查单或上方 L4 对撞台导出独立 pytest，再批量复验历史副本。检查当前版本请使用 CI Gate。</p>'}
       ${lastSuite?`<div class="suite-pills">${(lastSuite.tests||[]).map(t=>`${mark(t.passed?'pass':'fail',t.name)}`).join('')}</div>`:''}
     </section>`
 
@@ -142,7 +142,7 @@ export async function mountPatchCompetePanel(container,c){
       <div class="inv-head">
         <div class="wb-flex"><h2>${ic('compare',18)}L4 四关补丁对撞台</h2>${winner?mark('pass','赢家: '+winner):runResult?mark('fail','暂无合格赢家'):''}${runResult?.repeat>1?`<span class="inv-tag">repeat=${esc(runResult.repeat)} · pass^k</span>`:''}</div>
         <div class="wb-flex">
-          ${readonly?'':`<select class="border" data-pc-repeat aria-label="pass^k 重复轮次"><option value="1" ${repeatCount===1?'selected':''}>1 轮（快速）</option><option value="2" ${repeatCount===2?'selected':''}>2 轮（pass^2）</option><option value="3" ${repeatCount===3?'selected':''}>3 轮（pass^3）</option></select><button type="button" class="primary" data-pc-run>${ic('play',14)}运行四关对撞并导出 pytest</button>`}
+          ${readonly?'':`<select class="border" data-pc-repeat aria-label="pass^k 重复轮次"><option value="1" ${repeatCount===1?'selected':''}>1 轮（快速）</option><option value="2" ${repeatCount===2?'selected':''}>2 轮（pass^2）</option><option value="3" ${repeatCount===3?'selected':''}>3 轮（pass^3）</option></select><button type="button" class="primary" data-pc-run>${ic('play',14)}运行示例对撞并导出 pytest</button>`}
           ${hasExport?`<button type="button" class="border" data-pc-dl-pytest>${ic('file',14)}下载赢家独立 pytest</button>`:''}
           <button type="button" class="border" data-pc-refresh>${ic('refresh',14)}刷新</button>
         </div>
@@ -185,13 +185,13 @@ export async function mountPatchCompetePanel(container,c){
       dlPy.disabled=true
       try{
         const res=await request(`${prefix}/api/patch-compete/${encodeURIComponent(current.uid)}/pytest`)
-        const blob=new Blob([res.content||''],{type:'text/x-python;charset=utf-8'})
+        const blob=res.zip_base64?new Blob([Uint8Array.from(atob(res.zip_base64),c=>c.charCodeAt(0))],{type:'application/zip'}):new Blob([res.content||''],{type:'text/x-python;charset=utf-8'})
         const href=URL.createObjectURL(blob)
         const a=document.createElement('a')
         a.href=href;a.download=res.filename||'test_winner.py'
         document.body.append(a);a.click();a.remove()
         setTimeout(()=>URL.revokeObjectURL(href),1500)
-        c.say?.('已下载赢家独立回归 pytest')
+        c.say?.('已下载验收文件')
       }catch(ex){draw(ex.message)}
       finally{dlPy.disabled=false}
     }
@@ -203,8 +203,8 @@ export async function mountPatchCompetePanel(container,c){
       try{
         const created=await request('/api/patch-compete',{project:c.p,preset:'demo_l4',repeat:repeatCount,export_pytest:true})
         await loadRuns(created.uid)
-        draw(`已完成对撞（编号 ${created.uid}，赢家：${created.result?.winner||'无'}）`)
-        c.say?.('L4 四关补丁对撞完成并已导出独立 pytest')
+        draw(`已完成示例对撞（编号 ${created.uid}，赢家：${created.result?.winner||'无'}）`)
+        c.say?.('示例对撞完成并已导出独立 pytest')
       }catch(ex){
         runBtn.disabled=false
         runBtn.textContent=old
@@ -231,6 +231,7 @@ export async function mountPatchCompetePanel(container,c){
             cases:parsed.cases||[],
             repeat:repeatCount,
             export_pytest:true,
+            export_mode:fd.get("export_mode"),
           })
           await loadRuns(created.uid)
           draw(`已完成自定义仓库对撞（编号 ${created.uid}，赢家：${created.result?.winner||'无'}）`)

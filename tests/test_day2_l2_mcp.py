@@ -174,8 +174,9 @@ def test_universal_mcp_batch1_stdio(tmp_path):
 
     async def check():
         server = StdioServerParameters(
+            env={"PYTHONDONTWRITEBYTECODE": "1"},
             command=sys.executable,
-            args=["-I", "-m", "agentbisect.connector", "--output", str(out_dir), "--allow-root", str(ws)],
+            args=["-I", "-B", "-m", "agentbisect.connector", "--output", str(out_dir), "--allow-root", str(ws)],
         )
         async with stdio_client(server) as streams:
             async with ClientSession(*streams) as client:
@@ -261,3 +262,46 @@ def test_flight_recorder_plugin_manifest_and_rail(tmp_path, monkeypatch):
     assert not off_dir.exists()
     runs = RunStore(on_dir).list_runs(project="fr-test")
     assert len(runs) == 1 and runs[0]["error_count"] == 0
+
+
+def test_plugin_same_runtime_chain(tmp_path, monkeypatch):
+    from openjiuwen.harness.rails.evolution.evolution_interrupt_rail import EvolutionInterruptRail
+    from openjiuwen.core.single_agent import create_agent_session
+
+    def load(path):
+        spec = importlib.util.spec_from_file_location(path.stem, path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    monkeypatch.chdir(ws)
+    monkeypatch.setenv("FLIGHT_RECORDER_DIR", str(tmp_path / "runs"))
+    for key in ("FLIGHT_RECORDER_WORKSPACE", "EVOLUTION_GATE_WORKSPACE"):
+        monkeypatch.setenv(key, str(ws))
+    manifest = json.loads((PLUGIN_DIR / "manifest.json").read_text(encoding="utf-8"))
+    recorder, gate = [getattr(load(PLUGIN_DIR / row["file"]), row["class"])() for row in manifest["rails"]]
+    official = EvolutionInterruptRail()
+    assert (gate.priority, official.priority) == (88, 89)
+    calls = []
+
+    def observe(rail):
+        original = type(rail).before_tool_call
+
+        async def wrapped(self, ctx):
+            calls.append(type(self).__name__)
+            return await original(self, ctx)
+        monkeypatch.setattr(type(rail), "before_tool_call", wrapped)
+
+    async def invoke():
+        agent = load(FIXTURE_NOTE / "main.py").make_agent("chain-review")
+        for rail in (official, gate, recorder):
+            observe(rail)
+            await agent.register_rail(rail)
+        await agent.invoke({"query": "save"}, session=create_agent_session(session_id="chain-review"))
+
+    asyncio.run(invoke())
+    assert calls.index(type(official).__name__) < calls.index(type(gate).__name__)
+    assert type(recorder).__name__ in calls and recorder.last_run_id
+    assert "new finding 42" in (ws / "notes.md").read_text(encoding="utf8")

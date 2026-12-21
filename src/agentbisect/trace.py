@@ -58,7 +58,7 @@ def _copy_isolated(src: Path, dst: Path) -> None:
         rel_dir = cur.relative_to(src)
         dirnames[:] = [
             d for d in sorted(dirnames)
-            if d not in _SKIP_DIRS and not _is_link(cur / d)
+            if d not in _SKIP_DIRS and not _is_link(cur / d) and cur / d != dst
         ]
         out_dir = dst / rel_dir
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -200,7 +200,7 @@ def trace_script(
         stderr = proc.stderr
     except subprocess.TimeoutExpired as exc:
         rc = -1
-        stdout = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+        stdout = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
         stderr = f"trace timed out after {timeout}s"
 
     after_files = snapshot_tree(ws)
@@ -212,11 +212,21 @@ def trace_script(
             sqlite_diff[db_rel] = d
 
     new_runs = [
-        store.load_run(r["run_id"])["meta"]
-        for r in store.list_runs()
-        if r["run_id"] not in prior_ids
+        meta for r in store.list_runs() if r["run_id"] not in prior_ids
+        for meta in [store.load_run(r["run_id"])["meta"]]
+        if meta.get("metadata", {}).get("shim_entry") == trial_id
     ]
+    record_kind = "agent" if new_runs else "process"
+    if not new_runs:
+        rid = store.start_run(project=project or repo.name, agent_id="python_script", origin="script", initial_files=before_files,
+                              workspace=repo, snapshot_files=True, metadata={"trial_id": trial_id, "script": rel_posix or clean_module})
+        output = {"returncode": rc, "stdout": stdout[-4000:], "stderr": stderr[-4000:]}
+        store.append_event(rid, kind="system", name="process_exit", actor="python", payload=output)
+        new_runs.append(store.finish_run(rid, status="completed" if rc == 0 else "failed",
+                                         error_count=int(rc != 0), workspace=ws, snapshot_files=False, output=output))
     return {
+        "record_kind": record_kind,
+        "run_id": new_runs[0]["run_id"],
         "trial_id": trial_id,
         "project": project or repo.name,
         "script": rel_posix if rel_posix is not None else f"-m {clean_module}",

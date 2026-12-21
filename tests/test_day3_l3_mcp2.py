@@ -134,9 +134,10 @@ def test_universal_mcp_batch2_consistency_with_workbench(tmp_path):
 
     async def check_mcp():
         server = StdioServerParameters(
+            env={"PYTHONDONTWRITEBYTECODE": "1"},
             command=sys.executable,
             args=[
-                "-I", "-m", "agentbisect.connector",
+                "-I", "-B", "-m", "agentbisect.connector",
                 "--output", str(tmp_path / "mcp_out"),
                 "--allow-root", str(ws),
                 "--allow-root", str(store_dir),
@@ -330,14 +331,14 @@ def test_workbench_investigator_routes(tmp_path):
         assert len(decided.json()["meta"]["rule_refs"]) == 1
 
 
-def test_patch_3282_verification_report():
-    report_path = REPO.parent / "evidence" / "V5-1221" / "verify_3282.json"
-    if not report_path.is_file():
-        proc = subprocess.run(
-            [sys.executable, "-X", "utf8", str(REPO / "docs" / "upstream" / "patch_3282" / "verify_patch_3282.py")],
-            capture_output=True, text=True, timeout=120, check=False,
-        )
-        assert proc.returncode == 0, proc.stderr or proc.stdout
+def test_patch_3282_verification_report(tmp_path):
+    report_path = tmp_path / "verify_3282.json"
+    verifier = REPO / "docs" / "upstream" / "patch_3282" / "verify_patch_3282.py"
+    proc = subprocess.run(
+        [sys.executable, "-X", "utf8", str(verifier), "--output", str(report_path)],
+        capture_output=True, text=True, timeout=120, check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
     data = json.loads(report_path.read_text(encoding="utf-8"))
     assert data["verified"] is True
     assert data["before_reproduced_count"] >= 2

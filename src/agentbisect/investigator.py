@@ -471,6 +471,7 @@ class InvestigationStore:
         file_overrides: dict[str, str] | None = None,
         script_args: list[str] | None = None,
         run_self_check: bool = True,
+        mode: str = "continuous_regression",
     ) -> dict[str, Any]:
         """Export a standalone zero-AgentBisect-import pytest from a confirmed L3 hypothesis."""
         meta = self.load(inv_id)["meta"]
@@ -547,9 +548,15 @@ class InvestigationStore:
             slug = re.sub(r"[^a-z0-9_]+", "_", str(target_hyp.get("hyp_id") or "hyp").lower()).strip("_") or "hyp"
             safe_name = f"inv_{inv_id[:8]}_{slug}"[:48]
 
-        out_dir = self._dir(inv_id) / "exports" / safe_name
-        if out_dir.exists():
-            shutil.rmtree(out_dir)
+        if not re.fullmatch(r"[a-z0-9_]{1,48}", safe_name):
+            raise ValueError("Invalid test name")
+        if mode == "historical_repro":
+            store = _run_store_for_id(self, evidence_ref)
+            saved = store._run_dir(evidence_ref) / "artifacts_before"
+            if not (saved / script_rel).is_file():
+                raise ValueError("Missing original input snapshot for historical reproduction")
+            repo_root = saved
+        out_dir = self._dir(inv_id) / "exports" / uuid4().hex[:12]
         exported = export_repro_test_package(
             name=safe_name,
             repo_path=Path(repo_root),
@@ -558,12 +565,13 @@ class InvestigationStore:
             output_dir=out_dir,
             file_overrides=eff_overrides,
             script_args=eff_args,
-            run_self_check=run_self_check,
+            run_self_check=run_self_check, mode=mode,
         )
         record = {
             "hyp_id": target_hyp["hyp_id"],
             "evidence_ref": evidence_ref,
             "name": exported["name"],
+            "mode": mode,
             "test_file": exported["test_file"],
             "fixture_dir": exported["fixture_dir"],
             "zero_agentbisect_import": exported["zero_agentbisect_import"],
@@ -571,7 +579,7 @@ class InvestigationStore:
             "self_check": exported["self_check"],
             "utc": _utc_now(),
         }
-        exports = [e for e in (meta.get("exports") or []) if e.get("name") != record["name"]]
+        exports = [e for e in (meta.get("exports") or []) if (e.get("name"), e.get("mode", "historical_repro")) != (record["name"], mode)]
         exports.append(record)
         meta["exports"] = exports
         self._save_meta(meta)
@@ -834,6 +842,7 @@ def _tool_export_repro_test(
     file_overrides: dict[str, str] | None = None,
     script_args: list[str] | None = None,
     run_self_check: bool | None = True,
+    mode: str = "continuous_regression",
 ) -> str:
     ctx = _ACTIVE_CTX.get()
     assert ctx is not None
@@ -846,6 +855,7 @@ def _tool_export_repro_test(
         assertions=assertions,
         file_overrides=file_overrides,
         script_args=script_args,
+        mode=mode,
         run_self_check=True if run_self_check is None else bool(run_self_check),
     )
     return json.dumps(record, ensure_ascii=False)
@@ -914,6 +924,7 @@ def _ensure_inv_tools():
                 "assertions": {"type": "array", "items": {"type": "object"}},
                 "file_overrides": {"type": "object"},
                 "script_args": {"type": "array", "items": {"type": "string"}},
+                "mode": {"type": "string", "enum": ["continuous_regression", "historical_repro"]},
                 "run_self_check": {"type": "boolean"},
             },
         }, _tool_export_repro_test),

@@ -10,7 +10,7 @@
   },
   "display_description": {
     "en": "Records openJiuwen agent runs, tool schemas, context/memory events and workspace diffs with a one-flag kill switch.",
-    "zh": "无侵入录制 openJiuwen 智能体运行、工具参数定义、上下文与记忆事件及工作区文件差分，支持环境变量一键关闭。"
+    "zh": "记录智能体调用、工具参数、上下文与记忆事件及工作区文件变化，支持通过环境变量一键关闭。"
   },
   "category": "Engineering",
   "source": "local",
@@ -41,6 +41,10 @@
     {
       "en": "Where are the recorded run.json and events.jsonl files saved?",
       "zh": "录制的 run.json 和 events.jsonl 保存在哪里？"
+    },
+    {
+      "en": "Compare the last two runs and list changed files.",
+      "zh": "对比最近两次运行，列出发生变化的文件。"
     }
   ],
   "skills": [
@@ -108,8 +112,8 @@
         "zh": "自进化沙箱门禁 Rail"
       },
       "display_description": {
-        "en": "Runs at priority 88 ahead of EvolutionInterruptRail to verify proposed SKILL.md writes in an isolated sandbox before approval (disable with EVOLUTION_GATE=0).",
-        "zh": "以 priority=88 抢先于 EvolutionInterruptRail 拦截 SKILL.md 写入并在隔离沙箱中验证，支持 EVOLUTION_GATE=0 一键关闭。"
+        "en": "Runs at priority 88 after EvolutionInterruptRail to verify proposed SKILL.md writes in an isolated sandbox (disable with EVOLUTION_GATE=0).",
+        "zh": "以 priority=88 在 EvolutionInterruptRail 后 拦截 SKILL.md 写入并在隔离沙箱中验证，支持 EVOLUTION_GATE=0 一键关闭。"
       }
     }
   ]

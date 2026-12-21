@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -61,11 +62,17 @@ def _git_changed_files(repo: Path) -> list[str]:
     return []
 
 
-def _run_repro_pytest(test_file: Path, *, timeout: int = 120) -> dict[str, Any]:
+def _run_repro_pytest(test_file: Path, repo: Path, *, timeout: int = 120) -> dict[str, Any]:
     tf = test_file.resolve()
     if not tf.is_file():
         return {"test_file": tf.name, "passed": False, "returncode": 2, "detail": "test_file_not_found"}
     with tempfile.TemporaryDirectory(prefix="ab_ci_pytest_") as empty_cwd:
+        env = os.environ.copy()
+        env["AGENTBISECT_TARGET_REPO"] = str(repo)
+        source = tf.read_text(encoding="utf-8", errors="replace")
+        if "AgentBisect" in source and "FIXTURE_DIR =" in source and "EXPORT_MODE = 'continuous_regression'" not in source:
+            return {"test_file": tf.name, "passed": False, "returncode": 2,
+                    "detail": "Archived test only. Re-export for current-project regression."}
         cmd = [
             sys.executable,
             "-m",
@@ -82,6 +89,7 @@ def _run_repro_pytest(test_file: Path, *, timeout: int = 120) -> dict[str, Any]:
             proc = subprocess.run(
                 cmd,
                 cwd=empty_cwd,
+                env=env,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -230,6 +238,8 @@ def render_pr_markdown(report: dict[str, Any]) -> str:
     lines = [
         f"## AgentBisect CI Gate — `{icon}`",
         "",
+        f"tested_commit = {report.get('tested_commit') or 'unavailable'} · dirty = {report.get('dirty')}",
+        "",
         "| 维度 | 结论 |",
         "| --- | --- |",
         f"| 交付检查 (Delivery) | `{v['delivery']}` |",
@@ -284,6 +294,16 @@ def run_ci_gate(
     if not repo.is_dir():
         raise FileNotFoundError(f"Repository directory not found: {repo}")
 
+    tested_commit = None
+    dirty = None
+    if (repo / ".git").exists():
+        head = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "HEAD"],
+                              capture_output=True, text=True, timeout=10)
+        if head.returncode == 0:
+            tested_commit = head.stdout.strip()
+            status = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"],
+                                    capture_output=True, timeout=10)
+            dirty = bool(status.stdout) if status.returncode == 0 else None
     executed_probes = 0
     checks: dict[str, str] = {}
     findings: list[dict[str, Any]] = []
@@ -310,7 +330,7 @@ def run_ci_gate(
 
     repro_results: list[dict[str, Any]] = []
     for raw_t in repro_tests or []:
-        res = _run_repro_pytest(Path(raw_t))
+        res = _run_repro_pytest(Path(raw_t), repo)
         repro_results.append(res)
         executed_probes += 1
         checks[f"repro:{res['test_file']}"] = "pass" if res["passed"] else "fail"
@@ -345,7 +365,10 @@ def run_ci_gate(
         impacted_rules=impacted_rules,
         contract_diff=contract_diff_res,
     )
+    sarif["runs"][0]["properties"] = {"tested_commit": tested_commit, "dirty": dirty}
     report: dict[str, Any] = {
+        "tested_commit": tested_commit,
+        "dirty": dirty,
         "repo": repo.name,
         "executed_probes": executed_probes,
         "changed_files": changes,

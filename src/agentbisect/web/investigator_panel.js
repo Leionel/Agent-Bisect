@@ -106,7 +106,7 @@ function renderDetails(detail,list,readonly=false){
   </li>`).join('')}</ul>`:'<p class="inv-empty">暂无假设记录。</p>'
 
   const expRows=exportsList.length?`<ul class="inv-hyp-list">${exportsList.map(ex=>`<li>
-    <div class="inv-hyp-top">${mark(ex.self_check?.passed?'pass':ex.self_check?.ran?'fail':null,ex.self_check?.passed?'空目录自检通过':ex.self_check?.ran?'自检未通过':'未自检')}<code>${esc(ex.name)}</code><span class="inv-tag">零依赖 pytest</span></div>
+    <div class="inv-hyp-top">${mark(ex.self_check?.passed?'pass':ex.self_check?.ran?'fail':null,ex.self_check?.passed?'空目录自检通过':ex.self_check?.ran?'自检未通过':'未自检')}<code>${esc(ex.name)}</code><span class="inv-tag">${ex.mode==='continuous_regression'?'持续回归 · 需指定目标仓库':'历史复现包'}</span></div>
     <small>假设：<code>${esc(ex.hyp_id)}</code> · 证据：<code>${esc(String(ex.evidence_ref||'').slice(0,8))}</code></small>
     <small>文件：<code>${esc(ex.test_file)}</code></small>
   </li>`).join('')}</ul>`:''
@@ -198,13 +198,13 @@ function renderDetails(detail,list,readonly=false){
     <div class="inv-ctx-bar">${ctxItems.map(x=>`<div class="inv-ctx-seg ${heavySet.has(x.seq)?'is-heavy':''}" style="flex:${Math.max(1,x.bytes)}" title="${esc(x.label)} · ${x.bytes} chars"></div>`).join('')}</div>
   </div>`:''
 
-  const ttSection=!readonly?`<details><summary>时间旅行分叉重放（ReplayLLMProxy · 0 费复用前序响应）</summary>
+  const ttSection=!readonly?`<details><summary>模拟演示（ReplayLLMProxy 协议演练）</summary>
     <form class="inv-tt-form" data-inv-id="${esc(meta.inv_id)}">
       <div class="inv-form-row">
         <label>分叉起点步号 (diverge_at)<input name="diverge_at" type="number" min="1" max="10" value="3" required></label>
         <label>分叉干预说明<input name="override_note" maxlength="160" value="禁用历史过期缓存并改用干净状态" placeholder="说明从该步起的改动"></label>
       </div>
-      <div class="wb-flex"><button type="submit" class="primary">${ic('branch',14)}从第 N 步时间旅行分叉</button><span class="inv-tt-status" role="status"></span></div>
+      <div class="wb-flex"><button type="submit" class="primary">${ic('branch',14)}模拟从第 N 步分叉</button><span class="inv-tt-status" role="status"></span></div>
     </form>
     <div class="inv-tt-out"></div>
   </details>`:''
@@ -273,7 +273,7 @@ export async function mountInvestigatorPanel(container,c){
       `<div class="inv-action inv-action-idle">
         <strong>可决定动作</strong>
         <p>${readonly?'当前为只读归档视图。':hasConfirmed?'已证实假设可直接导出零依赖回归 pytest、离线证据页，或前往 L4 四关补丁对撞。':meta.status==='open'?'调查单已就绪，可继续运行下一轮离线探索，或导出当前证据页。':'可导出离线证据页留档，或补充新的反事实调查。'}</p>
-        ${readonly?'':`<div class="wb-flex">${meta.status==='open'?`<button type="button" class="primary" data-inv-op="continue">${ic('play',14)}继续本轮调查</button>`:''}${hasConfirmed?`<button type="button" class="primary" data-inv-op="export-repro">${ic('check',14)}导出独立 pytest</button><a class="border" href="#p=${encodeURIComponent(c.p)}&t=verify">${ic('compare',14)}去 L4 补丁对撞</a>`:''}<button type="button" class="border" data-inv-op="export-postmortem">${ic('clip',14)}导出复盘单 (.md)</button><button type="button" class="border" data-inv-op="export-bundle">${ic('file',14)}导出离线证据页 (.html)</button><button type="button" class="border" data-inv-op="toggle-new">${ic('plus',14)}发起新调查</button></div>`}
+        ${readonly?'':`<div class="wb-flex">${meta.status==='open'?`<button type="button" class="primary" data-inv-op="continue">${ic('play',14)}继续本轮调查</button>`:''}${hasConfirmed?`<select aria-label="导出模式" data-export-mode><option value="continuous_regression">持续回归</option><option value="historical_repro">历史复现包</option></select><button type="button" class="primary" data-inv-op="export-repro">${ic('check',14)}导出独立 pytest</button><a class="border" href="#p=${encodeURIComponent(c.p)}&t=verify">${ic('compare',14)}去 L4 补丁对撞</a>`:''}<button type="button" class="border" data-inv-op="export-postmortem">${ic('clip',14)}导出复盘单 (.md)</button><button type="button" class="border" data-inv-op="export-bundle">${ic('file',14)}导出离线证据页 (.html)</button><button type="button" class="border" data-inv-op="toggle-new">${ic('plus',14)}发起新调查</button></div>`}
       </div>`)
 
     container.innerHTML=`<section class="inv-card" aria-label="持久化调查单 (L3)">
@@ -334,13 +334,20 @@ export async function mountInvestigatorPanel(container,c){
           }catch(ex){btn.disabled=false;setNotice(ex.message)}
         }
         if(op==='export-repro'&&detail?.meta?.inv_id){
+          const mode=btn.parentElement.querySelector('[data-export-mode]').value
           btn.disabled=true
           setNotice('正在导出独立回归 pytest 并执行空目录自检…')
           try{
-            await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/export-repro`,{})
+            const res=await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/export-repro`,{mode})
+            const blob=res.zip_base64?new Blob([Uint8Array.from(atob(res.zip_base64),c=>c.charCodeAt(0))],{type:'application/zip'}):new Blob([res.content],{type:'text/x-python;charset=utf-8'})
+            const href=URL.createObjectURL(blob)
+            const link=document.createElement('a')
+            link.href=href;link.download=res.filename
+            document.body.append(link);link.click();link.remove()
+            setTimeout(()=>URL.revokeObjectURL(href),1500)
             await loadList()
             draw()
-            c.say?.('已导出零依赖回归 pytest')
+            c.say?.(mode==='historical_repro'?'已导出历史复现包':'已导出持续回归测试，请指定 AGENTBISECT_TARGET_REPO')
           }catch(ex){btn.disabled=false;setNotice(ex.message)}
         }
         if(op==='export-postmortem'&&detail?.meta?.inv_id){
@@ -511,7 +518,7 @@ export async function mountInvestigatorPanel(container,c){
         const fd=new FormData(ttForm)
         const invId=ttForm.dataset.invId
         ttForm.inert=true
-        st.textContent='正在通过 ReplayLLMProxy 执行时间旅行分叉…'
+        st.textContent='正在模拟分叉…'
         try{
           const res=await request('/api/replay/fork',{
             inv_id:invId,
@@ -524,12 +531,12 @@ export async function mountInvestigatorPanel(container,c){
           </div>`).join('')
           const rightHtml=(res.right_steps||[]).map(s=>`<div class="tt-step ${s.is_first_divergence?'is-first':s.mode==='replay_hit'?'is-replay':'is-diverged'}">
             <div><strong>#${esc(s.iteration)} ${esc(s.tool)}</strong><div>${esc(s.summary)}</div></div>
-            <span class="tt-badge">${s.mode==='replay_hit'?'0 费复用':s.is_first_divergence?'首次分叉':'重算'}</span>
+            <span class="tt-badge">${s.mode==='replay_hit'?'复用':s.is_first_divergence?'首次分叉':'模拟'}</span>
           </div>`).join('')
-          if(outBox)outBox.innerHTML=`<p class="inv-note"><strong>分叉完成</strong> · 第 ${esc(res.first_divergence_step)} 步切入新分支 · <strong>节省 ${esc(res.saved_llm_calls)} 次模型调用</strong>（仅实际调用 ${esc(res.live_calls)} 次）</p>
+          if(outBox)outBox.innerHTML=`<p class="inv-note"><strong>分叉模拟完成</strong> · 第 ${esc(res.first_divergence_step)} 步切入新分支 · <strong>复用 ${esc(res.replayed_steps)} 步，模拟 ${esc(res.simulated_steps)} 步</strong>（未调用模型）</p>
             <div class="tt-grid"><div class="tt-col"><h4>原始时间线（共 ${esc(res.total_steps)} 步）</h4>${leftHtml}</div><div class="tt-col"><h4>分叉新时间线（ReplayLLMProxy）</h4>${rightHtml}</div></div>`
           st.textContent=''
-          c.say?.(`时间旅行分叉完成，0 费复用 ${res.saved_llm_calls} 步`)
+          c.say?.(`模拟完成，复用 ${res.replayed_steps} 步`)
         }catch(ex){st.textContent=ex.message}
         finally{ttForm.inert=false}
       }

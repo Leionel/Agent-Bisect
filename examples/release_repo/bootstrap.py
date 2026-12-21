@@ -7,6 +7,9 @@ from pathlib import Path
 from .executor import initialize
 
 
+LOCAL_ROOT = Path(__file__).parent / "local"
+
+
 def bootstrap(root):
     root.mkdir(parents=True, exist_ok=False)
     repo = root / "repo"
@@ -27,4 +30,4 @@ def bootstrap(root):
 
 
 if __name__ == "__main__":
-    print(json.dumps(bootstrap(Path(__file__).parent / "local")))
+    print(json.dumps(bootstrap(LOCAL_ROOT)))

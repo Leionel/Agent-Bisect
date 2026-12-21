@@ -12,13 +12,13 @@ from agentbisect.preflight import rehearse
 from agentbisect.sdk import Revision
 
 from . import executor
-from .bootstrap import bootstrap
+from . import bootstrap
 
 
 def baseline():
-    local = Path(__file__).parent / "local"
+    local = bootstrap.LOCAL_ROOT
     if not local.exists():
-        bootstrap(local)
+        bootstrap.bootstrap(local)
     repo = local / "repo"
     git = ["git", "--no-optional-locks", "-C", str(repo), "-c", "core.fsmonitor=false"]
     head = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()

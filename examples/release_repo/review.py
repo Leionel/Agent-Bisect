@@ -4,6 +4,7 @@ from pathlib import Path
 from agentbisect.code_compete import compete, revisions
 from agentbisect.offline import digest
 from . import contract, executor
+from . import bootstrap
 from .preflight import baseline
 
 LABELS = {"base":"当前基线", "version":"甲 · 核版本", "scope":"乙 · 核环境", "both":"丙 · 两项均核",
@@ -38,7 +39,7 @@ def review(folder, store, project, artifact, evidence=None):
     if digest(source) != checksum or source.count(guard) != 1:
         raise ValueError("基线与候选不兼容")
     variants = {k:source.replace(guard,v.encode()) for k,v in GUARDS.items()}
-    commits = revisions(folder,Path(__file__).parent/"local"/"repo",head,"executor.py",variants)
+    commits = revisions(folder,bootstrap.LOCAL_ROOT / "repo",head,"executor.py",variants)
     extras = {}
     if evidence:
         data, origin, variant = evidence

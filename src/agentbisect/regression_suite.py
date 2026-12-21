@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -37,6 +38,7 @@ class RegressionSuiteRunner:
         seen: set[Path] = set()
         patterns = (
             "sdk_store/investigations/*/exports/test_*.py",
+            "sdk_store/investigations/*/exports/*/test_*.py",
             "patch_competes/*_export/test_*.py",
             "exports/test_*.py",
         )
@@ -44,6 +46,8 @@ class RegressionSuiteRunner:
             for fp in sorted(self.root.glob(pat)):
                 rp = fp.resolve()
                 if rp.is_file() and rp not in seen:
+                    if "EXPORT_MODE = 'continuous_regression'" in rp.read_text(encoding="utf-8", errors="replace"):
+                        continue
                     seen.add(rp)
                     found.append(rp)
         for raw in extra_tests or []:
@@ -106,6 +110,7 @@ class RegressionSuiteRunner:
                     cp = subprocess.run(
                         cmd,
                         cwd=empty_cwd,
+                        env={k: v for k, v in os.environ.items() if k != "AGENTBISECT_TARGET_REPO"},
                         capture_output=True,
                         text=True,
                         encoding="utf-8",

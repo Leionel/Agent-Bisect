@@ -218,6 +218,7 @@ class RunStore:
         workspace: Path | None = None,
         snapshot_files: bool = True,
         metadata: dict[str, Any] | None = None,
+        initial_files: dict[str, str] | None = None,
     ) -> str:
         if not _SAFE_NAME_RE.fullmatch(project):
             raise ValueError(f"Invalid project name: {project!r}")
@@ -239,7 +240,7 @@ class RunStore:
         run_id = uuid4().hex
         folder = self._run_dir(run_id)
         folder.mkdir(parents=True, exist_ok=False)
-        files_before = snapshot_tree(workspace)
+        files_before = snapshot_tree(workspace) if initial_files is None else dict(initial_files)
         if snapshot_files and workspace is not None and files_before:
             copy_workspace(workspace, folder / "artifacts_before", files_before)
         meta = {

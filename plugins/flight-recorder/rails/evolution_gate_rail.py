@@ -1,8 +1,8 @@
 """FlightEvolutionGateRail: openJiuwen agent-plugin rail wrapping EvolutionGateRail.
 
-Priority 88 (runs ahead of openJiuwen's EvolutionInterruptRail at priority 89) to
+Priority 88 (runs after openJiuwen's EvolutionInterruptRail at priority 89) to
 verify proposed SKILL.md / agent self-evolution writes inside an isolated sandbox
-before approval or persistence.
+when the official rail allows the chain to continue.
 
 Set EVOLUTION_GATE=0 to disable gating with zero side effects.
 Set FLIGHT_RECORDER_DIR to customize the RunStore directory for verdict logs.
@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from openjiuwen.harness.rails.base import DeepAgentRail
+from openjiuwen.core.sys_operation.cwd import get_workspace
 
 from agentbisect.evolution_gate import EvolutionVerificationGate, PendingSkillChange
 from agentbisect.rail import EvolutionGateRail
@@ -63,7 +64,7 @@ class _CallableGateAdapter:
 
 
 class FlightEvolutionGateRail(DeepAgentRail):
-    """Pre-approval self-evolution gate rail (priority=88) for openJiuwen plugins."""
+    """Self-evolution gate rail (priority=88) for openJiuwen plugins."""
 
     priority = 88
 
@@ -79,8 +80,7 @@ class FlightEvolutionGateRail(DeepAgentRail):
         default_skill_rel_path: str = "SKILL.md",
     ) -> None:
         super().__init__()
-        env_ws = os.environ.get("EVOLUTION_GATE_WORKSPACE")
-        self._workspace = Path(workspace or env_ws or Path.cwd()).resolve()
+        self._workspace = Path(workspace).resolve() if workspace else None
         self._script_rel = script_rel
         self._cases = list(cases or [])
         env_dir = os.environ.get("FLIGHT_RECORDER_DIR")
@@ -102,14 +102,18 @@ class FlightEvolutionGateRail(DeepAgentRail):
         if not _is_enabled():
             return None
         if self._inner is None:
+            root = self._workspace or get_workspace() or os.environ.get("EVOLUTION_GATE_WORKSPACE")
+            if not root and self._script_rel and self._cases:
+                raise ValueError("Evolution gate requires an agent workspace or EVOLUTION_GATE_WORKSPACE")
+            workspace = Path(root).resolve() if root else self._store_dir
             if self._script_rel and self._cases:
                 gate: Any = EvolutionVerificationGate(
-                    self._workspace,
+                    workspace,
                     self._script_rel,
                     self._cases,
                 )
             else:
-                gate = _CallableGateAdapter(self._workspace, self._eval_fn)
+                gate = _CallableGateAdapter(workspace, self._eval_fn)
             store = RunStore(self._store_dir)
             self._inner = EvolutionGateRail(
                 gate,

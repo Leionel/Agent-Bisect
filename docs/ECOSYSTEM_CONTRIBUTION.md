@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 生命周期无侵入观测 | `AgentRail` / `DeepAgentRail`、`CallbackFramework` (`ContextEvents`, `MemoryEvents`) | `AgentBisectRail` 与 `FlightRecorderRail`（`priority=100`）以零改码方式落盘 `run.json`、`events.jsonl`、工具 Schema 与工作区文件差分，支持 `FLIGHT_RECORDER=0` 一键关闭。 |
 | 工具级反事实与影子预演 | `ctx.extra["_skip_tool_calls"]`、`ToolMessage`、`Interventions` | `ShadowDryRunLedger` 在 `before_tool_call` 拦截高风险外部写工具（如发邮件、写生产库、发起支付），以影子台账记录参数与影响面而不产生真实外部副作用。 |
-| 自进化沙箱门禁 | `EvolutionInterruptRail`（`priority=89`）协作机制 | `EvolutionGateRail` 与插件封装 `FlightEvolutionGateRail` 以 `priority=88` 抢先运行，在隔离沙箱验证 `SKILL.md` 候选写入（含敏感密钥扫描与回归评估）通过后才进入人工审批，支持 `EVOLUTION_GATE=0` 一键关闭。 |
+| 自进化沙箱门禁 | `EvolutionInterruptRail`（`priority=89`）协作机制 | `EvolutionGateRail` 与插件封装 `FlightEvolutionGateRail` 以 `priority=88` 在官方 89 钩子之后运行，在隔离沙箱验证 `SKILL.md` 候选写入（含敏感密钥扫描与回归评估），支持 `EVOLUTION_GATE=0` 一键关闭。 |
 | 会话检查点与分支分叉 | `JsonlBackend`、`Session`、`ContextEngine`、`SkillTool` | `checkpoint.py` 将会话、VCS 日志、工作区文件与 SQLite 账本绑定为可冷恢复的检查点，支持从任意历史步骤分叉（`fork`）做局部对照实验。 |
 | 多 Agent 与宿主互操作 | `JiuwenSwarm` MCP (`agentbisect-mcp`)、`ReActAgent` | 默认启用 `--universal --allow-root` 暴露 **7 个零业务硬编码通用原子工具**（`scan_agent_repo`、`snapshot_workspace`、`diff_snapshots`、`compare_runs`、`inspect_container_artifact`、`run_isolated_trial`、`export_repro_test`）；旧版 3 个工单演示工具仅在 `--include-demo-tools` 兼容开关下启用。L3 调查官基于 `ReActAgent` 驱动持久化假设账本、Bisect 二分与人工裁决。 |
 

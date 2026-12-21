@@ -117,91 +117,6 @@ def _apply_file_overrides(ws: Path, overrides: dict[str, str] | None) -> list[st
     return sorted(applied)
 
 
-def _render_standalone_pytest(
-    *,
-    name: str,
-    script_rel: str,
-    script_args: list[str],
-    file_overrides: dict[str, str],
-    assertions: list[dict],
-) -> str:
-    return f'''"""Standalone reproduction test exported by AgentBisect (zero AgentBisect imports)."""
-from __future__ import annotations
-
-import shutil
-import subprocess
-import sys
-from pathlib import Path
-
-FIXTURE_DIR = Path(__file__).resolve().parent / "fixture"
-SCRIPT_REL = {script_rel!r}
-SCRIPT_ARGS = {script_args!r}
-FILE_OVERRIDES = {file_overrides!r}
-ASSERTIONS = {assertions!r}
-
-
-def _copy_fixture(dst: Path) -> None:
-    shutil.copytree(FIXTURE_DIR, dst, dirs_exist_ok=True)
-
-
-def _run_case(ws: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, str(ws / SCRIPT_REL), *SCRIPT_ARGS],
-        cwd=str(ws),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=120,
-    )
-
-
-def test_{name}(tmp_path: Path) -> None:
-    ws = tmp_path / "case"
-    _copy_fixture(ws)
-    before_bytes = {{}}
-    for item in ASSERTIONS:
-        if item.get("kind") == "file_changed":
-            target = ws / str(item["path"])
-            before_bytes[str(item["path"])] = target.read_bytes() if target.is_file() else None
-    for rel, content in FILE_OVERRIDES.items():
-        dest = ws / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(content, encoding="utf-8")
-    proc = _run_case(ws)
-    stdout = (proc.stdout or "") + "\\n" + (proc.stderr or "")
-    for item in ASSERTIONS:
-        kind = item.get("kind")
-        if kind == "returncode":
-            assert proc.returncode == int(item["equals"]), f"returncode {{proc.returncode}} != {{item['equals']}}: {{stdout}}"
-        elif kind == "stdout_contains":
-            assert str(item["text"]) in stdout, f"missing stdout text {{item['text']!r}}: {{stdout}}"
-        elif kind == "stdout_not_contains":
-            assert str(item["text"]) not in stdout, f"unexpected stdout text {{item['text']!r}}: {{stdout}}"
-        elif kind == "file_exists":
-            p = ws / str(item["path"])
-            want = bool(item.get("equals", True))
-            assert p.is_file() is want, f"file_exists({{p.name}}) expected {{want}}"
-        elif kind == "file_contains":
-            p = ws / str(item["path"])
-            text = p.read_text(encoding="utf-8", errors="replace")
-            assert str(item["text"]) in text, f"missing {{item['text']!r}} in {{item['path']}}"
-        elif kind == "file_not_contains":
-            p = ws / str(item["path"])
-            text = p.read_text(encoding="utf-8", errors="replace")
-            assert str(item["text"]) not in text, f"unexpected {{item['text']!r}} in {{item['path']}}"
-        elif kind == "file_changed":
-            rel = str(item["path"])
-            p = ws / rel
-            after = p.read_bytes() if p.is_file() else None
-            want = bool(item.get("equals", True))
-            assert (after != before_bytes.get(rel)) is want, f"file_changed({{rel}}) expected {{want}}"
-        else:
-            raise AssertionError(f"Unsupported assertion kind: {{kind}}")
-'''
-
-
 def _discover_sqlite_files(ws: Path, explicit: list[str] | None = None) -> list[tuple[str, Path]]:
     found: list[tuple[str, Path]] = []
     if explicit is not None:
@@ -394,6 +309,7 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
             return json.dumps({
                 "status": "executed",
                 "confirmed": True,
+                "record_kind": res["record_kind"],
                 "store_dir": res.get("store_dir"),
                 "run_id": (res.get("run_ids") or [None])[0],
                 "run_ids": res.get("run_ids") or [],
@@ -419,6 +335,7 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
             script_args: list[str] | None = None,
             output_dir: str = "",
             run_self_check: bool = True,
+            mode: str = "continuous_regression",
         ) -> str:
             """Export a standalone zero-AgentBisect-import pytest reproduction package and optionally self-check it in an empty cwd."""
             target = _resolve_allowed(repo_path, allowed, expect_dir=True)
@@ -431,10 +348,7 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
                     raise ValueError("output_dir is outside allowed roots")
                 out_dir.mkdir(parents=True, exist_ok=True)
             else:
-                out_dir = root / "exported_tests" / name
-                if out_dir.exists():
-                    shutil.rmtree(out_dir)
-                out_dir.mkdir(parents=True, exist_ok=True)
+                out_dir = root / "exported_tests" / uuid4().hex
 
             exported = export_repro_test_package(
                 name=name,
@@ -444,9 +358,10 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
                 output_dir=out_dir,
                 file_overrides=file_overrides,
                 script_args=script_args,
-                run_self_check=run_self_check,
+                run_self_check=run_self_check, mode=mode,
             )
             return json.dumps({
+                "mode": exported["mode"],
                 "name": exported["name"],
                 "test_file": exported["test_file"],
                 "fixture_dir": exported["fixture_dir"],

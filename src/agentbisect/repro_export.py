@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -48,6 +47,27 @@ def validate_repo_script(repo: Path, script_rel: str) -> tuple[str, Path]:
     return resolved.relative_to(repo).as_posix(), resolved
 
 
+EXPORT_MODES = ("historical_repro", "continuous_regression")
+
+
+def render_target(mode: str) -> str:
+    if mode not in EXPORT_MODES:
+        raise ValueError(f"Unknown export mode: {mode}")
+    header = f"EXPORT_MODE = {mode!r}\n"
+    if mode == "historical_repro":
+        return header + 'FIXTURE_DIR = Path(__file__).resolve().parent / "fixture"'
+    return header + '''target = os.environ.get("AGENTBISECT_TARGET_REPO", "").strip()
+if not target or not Path(target).is_dir():
+    raise RuntimeError("AGENTBISECT_TARGET_REPO must point to the current project")
+FIXTURE_DIR = Path(target).resolve()
+
+
+def _skip(root, names):
+    return [name for name in names if name in (".git", ".venv", "__pycache__", "node_modules", ".pytest_cache")
+            or name.startswith(".env") or (Path(root) / name).is_symlink()
+            or (Path(root) / name).is_junction()]'''
+
+
 def render_standalone_pytest(
     *,
     name: str,
@@ -55,16 +75,18 @@ def render_standalone_pytest(
     script_args: list[str],
     file_overrides: dict[str, str],
     assertions: list[dict[str, Any]],
+    mode: str = "continuous_regression",
 ) -> str:
     return f'''"""Standalone reproduction test exported by AgentBisect (zero AgentBisect imports)."""
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-FIXTURE_DIR = Path(__file__).resolve().parent / "fixture"
+{render_target(mode)}
 SCRIPT_REL = {script_rel!r}
 SCRIPT_ARGS = {script_args!r}
 FILE_OVERRIDES = {file_overrides!r}
@@ -72,7 +94,7 @@ ASSERTIONS = {assertions!r}
 
 
 def _copy_fixture(dst: Path) -> None:
-    shutil.copytree(FIXTURE_DIR, dst, dirs_exist_ok=True)
+    shutil.copytree(FIXTURE_DIR, dst, dirs_exist_ok=True, ignore=_skip if EXPORT_MODE == "continuous_regression" else None)
 
 
 def _run_case(ws: Path) -> subprocess.CompletedProcess[str]:
@@ -175,8 +197,11 @@ def export_repro_test_package(
     file_overrides: dict[str, str] | None = None,
     script_args: list[str] | None = None,
     run_self_check: bool = True,
+    mode: str = "continuous_regression",
 ) -> dict[str, Any]:
     """Export a standalone zero-AgentBisect-import pytest package and optionally self-check it."""
+    if mode not in EXPORT_MODES:
+        raise ValueError(f"Unknown export mode: {mode}")
     if not TEST_NAME_RE.fullmatch(name):
         raise ValueError(f"Invalid test name {name!r}; must match ^[a-z0-9_]{{1,48}}$")
     if not assertions or not isinstance(assertions, list):
@@ -191,11 +216,14 @@ def export_repro_test_package(
     args_list = [str(a) for a in (script_args or [])]
 
     out_dir = Path(output_dir).resolve()
+    if mode == "historical_repro" and out_dir.is_relative_to(target):
+        raise ValueError("Historical output must be outside the project")
     out_dir.mkdir(parents=True, exist_ok=True)
     fixture_dir = out_dir / "fixture"
-    if fixture_dir.exists():
-        shutil.rmtree(fixture_dir)
-    _copy_isolated(target, fixture_dir)
+    if fixture_dir.exists() or fixture_dir.is_symlink():
+        raise ValueError("Existing fixture directory. Choose a separate export directory.")
+    if mode == "historical_repro":
+        _copy_isolated(target, fixture_dir)
 
     test_file = out_dir / f"test_{name}.py"
     source = render_standalone_pytest(
@@ -204,6 +232,7 @@ def export_repro_test_package(
         script_args=args_list,
         file_overrides=norm_overrides,
         assertions=norm_asserts,
+        mode=mode,
     )
     assert "import agentbisect" not in source and "from agentbisect" not in source
     test_file.write_text(source, encoding="utf-8")
@@ -211,7 +240,9 @@ def export_repro_test_package(
     self_check: dict[str, Any] = {"ran": False, "returncode": None, "passed": False, "output": ""}
     if run_self_check:
         with tempfile.TemporaryDirectory(prefix="ab_repro_empty_") as empty_cwd:
-            clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+            clean_env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "AGENTBISECT_TARGET_REPO")}
+            if mode == "continuous_regression":
+                clean_env["AGENTBISECT_TARGET_REPO"] = str(target)
             proc = subprocess.run(
                 [
                     sys.executable,
@@ -244,7 +275,8 @@ def export_repro_test_package(
     return {
         "name": name,
         "test_file": str(test_file),
-        "fixture_dir": str(fixture_dir),
+        "mode": mode,
+        "fixture_dir": str(fixture_dir) if mode == "historical_repro" else None,
         "zero_agentbisect_import": True,
         "script_rel": rel_script,
         "script_args": args_list,
