@@ -1,0 +1,92 @@
+# AgentBisect｜第二阶段外部陌生仓自主发现对照协议
+
+> **目标**：用完全独立于 AgentBisect 团队开发的开源 Python Agent / MCP 项目，验证核心承诺——  
+> **「当你的 Agent 做错了一件事，AgentBisect 能找到它为什么做错，验证怎样修好，并让它以后不再犯同样的错。」**
+
+---
+
+## 一、选定的外部目标仓（首选 1 个 + 互补备选 2 个）
+
+| 优先级 | 仓库 | 协议 | 语言 / 栈 | 为什么选它 |
+| --- | --- | --- | --- | --- |
+| **#1 首选主测仓** | [`GongRzhe/Office-PowerPoint-MCP-Server`](https://github.com/GongRzhe/Office-PowerPoint-MCP-Server) | **MIT** | Python + `mcp` + `python-pptx` | 与 `.venv` 依赖高度重合、100% 本地离线可跑；包含 30+ 真实 PPTX / 图表 / 备注 / 路径处理工具，零 `agentbisect` / `openjiuwen` 导入，极易触发真实的容器产物查漏、路径边界与工具契约验证 |
+| **#2 互补备选（SQLite 状态）** | [`prayanks/mcp-sqlite-server`](https://github.com/prayanks/mcp-sqlite-server)（或 [`modelcontextprotocol/servers-archived`](https://github.com/modelcontextprotocol/servers-archived) 中 `src/sqlite`） | **MIT** | Python + SQLite + MCP | 轻量纯 Python SQLite MCP Server，专测 `snapshot_sqlite` / `diff_sqlite` 状态差分、只读规则越权与持续回归拦截 |
+| **#3 生态备选（openJiuwen 原生）** | [`openJiuwen-ai/agent-plugin`](https://github.com/openJiuwen-ai/agent-plugin)（`plugins/web-to-markdown`、`plugins/example-plugin`） | **Apache 2.0** | Python + openJiuwen | 官方插件仓，同时完成 `plugins/flight-recorder` 的官方 `scripts/validate.py` L0–L2 校验与生态原生兼容验证 |
+
+*(最终实测前须先在目标仓根目录记录精确 `git rev-parse HEAD` 提交号，写入 `manifest.json` 永久冻结。)*
+
+---
+
+## 二、6 条防自欺与合规硬规则（对齐赛题 FAQ Q41）
+
+1. **先冻结再扫描**：开始任何扫描或调查前，先记录 `repo_url`、`license`、`frozen_commit_sha`，**绝不修改目标仓源码**（所有试跑、干预与补丁均在隔离临时副本中执行）。
+2. **零特调红线**：严禁在 `src/agentbisect/` 中针对目标仓写死文件名、函数名、规则正则或特调 Prompt。
+3. **同模型、同预算公平对照**：Arm B（普通 LLM 读代码/日志）与 Arm C（AgentBisect 自主反事实调查）使用**完全相同的模型与预算上限**（默认 `max_llm_calls=6`、`max_steps=10`、`max_trials=6`）。
+4. **“发现真实 Bug”硬门槛**：任何宣称发现真实问题的结论，必须同时具备：
+   - 隔离实验的真实 `run_id` 与原始输出；
+   - 反向撤销/对照核验（`reverse_checked: true`）；
+   - 导出的零 `agentbisect` 导入独立 `pytest`（须明确区分 `historical_repro` 与 `continuous_regression`）；
+   - 针对修复前后版本实测 `ci-gate` 阻断回归（exit code `1`）与修复后放行（exit code `0`）。
+5. **诚实公开全量分母**：无论结果是检出、漏报、误报、`missing_fact` 还是 `needs_rule`，全部原始计数、耗时与模型调用次数原样落盘。
+6. **强制脱敏留档**：所有进入 `evidence/`、技术报告、PPT 与视频的 JSON/Markdown/HTML，必须经 `agentbisect sanitize` 或 `sanitize_payload` 校验零高危残留。
+
+---
+
+## 三、同预算三方法对照设计
+
+| 对照组 | 可用能力 | 模型调用预算 | 核心记录指标 |
+| --- | --- | --- | --- |
+| **Arm A｜固定静态检查** | 仅运行 `scan_repo` + `run_ci_gate` | `0` | 工具数、静态漂移疑点数、推荐算子数、CI 结论、耗时 |
+| **Arm B｜普通 LLM 读代码/日志** | 将同一份 L1 静态摘要与源片段/运行日志交给同一模型直接归因；**禁用**隔离执行、文件差分与反事实工具 | `<= 1..6`（同上限） | 原始假设列表、是否含可复现证据、误报/幻觉风险、调用数、耗时 |
+| **Arm C｜AgentBisect 自主反事实调查** | L1 静态简报 → `openJiuwen ReActAgent` 自主读仓、提出假设、调用隔离试跑与反事实干预、反向核验 → 导出 `continuous_regression` 回归测试并跑 `ci-gate` | `<= 6`（同上限，`max_steps=10`） | 调查单状态、假设总数/已证实/已证伪/`missing_fact`、真实试跑次数、导出回归数、模型调用数、耗时 |
+
+---
+
+## 四、标准输出目录与复现命令
+
+每次实验统一落盘至 `evidence/phase2/external_benchmark/<slug>/`：
+
+```text
+evidence/phase2/external_benchmark/<slug>/
+├── manifest.json          # 仓地址、冻结 SHA、零 agentbisect 导入校验、预算配置
+├── arm_a_static.json      # Arm A 静态检查原始结果
+├── arm_b_passive_llm.json # Arm B 普通 LLM 读代码/日志原始结果
+├── arm_c_agentbisect.json # Arm C 自主调查单摘要与假设/试跑计数
+├── summary.json           # 三组并列汇总表（已脱敏、零高危残留回执）
+├── inv_store/             # Arm C 持久化调查单与 RunStore 原始记录（本地留查）
+└── exports/               # 导出的独立回归测试（continuous_regression / historical_repro）
+```
+
+### 离线预检（零模型费用，先验证流程与冻结信息）
+
+```powershell
+Set-Location D:\Competition\AgentBisect\agentbisect
+.\.venv\Scripts\python.exe scripts\run_external_benchmark.py `
+  --repo D:\ExternalRepos\Office-PowerPoint-MCP-Server `
+  --slug office-pptx-mcp `
+  --output ..\evidence\phase2\external_benchmark\office-pptx-mcp `
+  --mode offline
+```
+
+### 受控真模型实测（须显式加 `--confirm-live` 并设预算上限）
+
+```powershell
+.\.venv\Scripts\python.exe scripts\run_external_benchmark.py `
+  --repo D:\ExternalRepos\Office-PowerPoint-MCP-Server `
+  --slug office-pptx-mcp-live `
+  --output ..\evidence\phase2\external_benchmark\office-pptx-mcp-live `
+  --mode live --confirm-live `
+  --provider openai --max-llm-calls 6 --max-steps 10
+```
+
+---
+
+## 五、外部开发者试用记录模板（配合生态 40 分）
+
+邀请 1–2 位独立开发者按 README 安装 `agentbisect` wheel 后，记录以下 5 项脱敏数据写入技术报告：
+
+1. 环境（OS / Python 版本 / 接入方式：SDK 或 7 工具 MCP）；
+2. 从安装到跑出第一份结果耗时（分钟）；
+3. 被测项目简介（语言 / 大致行数 / 零 `agentbisect` 导入确认）；
+4. 实际发现的问题或行为差分（附独立复现结果）；
+5. 遇到的真实问题与我们已完成的修复提交号。
