@@ -516,6 +516,36 @@ def _scan_python_file(
                             if ckw.arg == "id":
                                 agent_id = _const_str(ckw.value)
                 agents.append({"file": rel, "line": node.lineno, "class_name": short, "id": agent_id or short})
+            if short == "Tool":
+                kw_map = {kw.arg: kw.value for kw in node.keywords if kw.arg}
+                if "name" in kw_map and ({"inputSchema", "input_schema", "description"} & set(kw_map)):
+                    name_node = kw_map["name"]
+                    tname = _const_str(name_node)
+                    if not tname and isinstance(name_node, ast.Attribute):
+                        if name_node.attr == "value" and isinstance(name_node.value, ast.Attribute):
+                            tname = name_node.value.attr.lower()
+                        else:
+                            tname = name_node.attr.lower()
+                    schema_node = kw_map.get("inputSchema") or kw_map.get("input_schema")
+                    schema_val = _extract_dict_literal(schema_node)
+                    desc_val = _const_str(kw_map.get("description")) or ""
+                    hint_text = f"{tname or ''} {desc_val}".lower()
+                    if re.search(r"\b(write|create|delete|update|remove|insert|append|commit|push|checkout|reset|init|add|save|edit|modify)\b", hint_text):
+                        eff, ev = "local_write", ["mcp_tool_schema"]
+                    elif re.search(r"\b(read|list|get|describe|search|find|query|status|log|diff|show|fetch)\b", hint_text):
+                        eff, ev = "read_only", ["mcp_tool_schema"]
+                    else:
+                        eff, ev = "unknown", ["mcp_tool_schema"]
+                    if tname and not any(t["name"] == tname and t["file"] == rel for t in tools):
+                        tools.append({
+                            "name": tname,
+                            "func": tname,
+                            "file": rel,
+                            "line": node.lineno,
+                            "bool_params": _bool_params_from_schema(schema_val),
+                            "effect": eff,
+                            "effect_evidence": ev,
+                        })
             if cname in {"Runner.run_agent", "Runner.run_agent_streaming", "Runner.run_workflow"}:
                 entrypoints.append({"file": rel, "line": node.lineno, "kind": cname})
             elif short == "invoke" and node.func != ast.Name("invoke"):

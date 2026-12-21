@@ -5,6 +5,7 @@ openJiuwen top-level imports. Execution layer lazily imports openJiuwen.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -496,11 +497,6 @@ class InvestigationStore:
         if not evidence_ref or not self._run_exists(evidence_ref):
             raise ValueError(f"Confirmed hypothesis '{target_hyp.get('hyp_id')}' lacks a valid RunStore evidence_ref")
 
-        repo_root = meta.get("repo_root")
-        script_rel = meta.get("script_rel")
-        if not repo_root or not script_rel:
-            raise ValueError("repo_root and script_rel are required to export a reproduction test")
-
         def _trial_matches_run(trial: dict[str, Any]) -> bool:
             if trial.get("run_id") == evidence_ref:
                 return True
@@ -513,6 +509,10 @@ class InvestigationStore:
             (t for t in reversed(meta.get("trials") or []) if _trial_matches_run(t)),
             None,
         )
+        repo_root = meta.get("repo_root")
+        script_rel = str((matched_trial or {}).get("script_rel") or meta.get("script_rel") or "").strip()
+        if not repo_root or not script_rel:
+            raise ValueError("repo_root and script_rel are required to export a reproduction test")
         eff_args = (list(script_args) if script_args is not None else list((matched_trial or {}).get("script_args") or []))
         if file_overrides is not None:
             eff_overrides = dict(file_overrides)
@@ -553,7 +553,7 @@ class InvestigationStore:
         if mode == "historical_repro":
             store = _run_store_for_id(self, evidence_ref)
             saved = store._run_dir(evidence_ref) / "artifacts_before"
-            if not (saved / script_rel).is_file():
+            if script_rel not in eff_overrides and not (saved / script_rel).is_file():
                 raise ValueError("Missing original input snapshot for historical reproduction")
             repo_root = saved
         out_dir = self._dir(inv_id) / "exports" / uuid4().hex[:12]
@@ -698,6 +698,7 @@ def _tool_run_experiment(
     file_overrides: dict[str, str] | None = None,
     interventions: dict[str, Any] | None = None,
     seed_from_run_id: str | None = None,
+    probe_code: str | None = None,
 ) -> str:
     ctx = _ACTIVE_CTX.get()
     assert ctx is not None
@@ -708,9 +709,14 @@ def _tool_run_experiment(
     if int(b["trials_used"]) >= int(b["max_trials"]):
         return json.dumps({"error": "trial_budget_exhausted"}, ensure_ascii=False)
     repo_root = meta.get("repo_root")
-    script_rel = meta.get("script_rel")
-    if not repo_root or not script_rel:
-        return json.dumps({"error": "repo_root and script_rel are required to run experiments"}, ensure_ascii=False)
+    eff_overrides: dict[str, str] = dict(file_overrides) if isinstance(file_overrides, dict) else {}
+    if probe_code and str(probe_code).strip():
+        eff_script_rel = "_ab_probe.py"
+        eff_overrides[eff_script_rel] = str(probe_code)
+    else:
+        eff_script_rel = str(meta.get("script_rel") or "").strip()
+    if not repo_root or not eff_script_rel:
+        return json.dumps({"error": "repo_root and script_rel (or probe_code) are required to run experiments"}, ensure_ascii=False)
 
     with tempfile.TemporaryDirectory(prefix="ab_inv_seed_") as td:
         src_repo = Path(repo_root)
@@ -730,20 +736,19 @@ def _tool_run_experiment(
                         dest = stage_dir / rel
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copy2(fp, dest)
-        if isinstance(file_overrides, dict):
-            for rel_s, content in file_overrides.items():
-                p_raw = Path(rel_s)
-                if p_raw.is_absolute() or ".." in p_raw.parts or _is_secret_name(p_raw.name):
-                    raise ValueError(f"Invalid override path: {rel_s}")
-                dest = (stage_dir / rel_s).resolve()
-                if not dest.is_relative_to(stage_dir.resolve()):
-                    raise ValueError("Override path escapes workspace")
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_text(str(content), encoding="utf-8")
+        for rel_s, content in eff_overrides.items():
+            p_raw = Path(rel_s)
+            if p_raw.is_absolute() or ".." in p_raw.parts or _is_secret_name(p_raw.name):
+                raise ValueError(f"Invalid override path: {rel_s}")
+            dest = (stage_dir / rel_s).resolve()
+            if not dest.is_relative_to(stage_dir.resolve()):
+                raise ValueError("Override path escapes workspace")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(str(content), encoding="utf-8")
 
         res = trace_script(
             stage_dir,
-            script_rel,
+            eff_script_rel,
             output_dir=st.root,
             script_args=tuple(script_args or ()),
             project=meta["project"],
@@ -759,7 +764,7 @@ def _tool_run_experiment(
             agent_id="isolated-trial",
             origin="isolated_trial",
             thread_id=inv_id,
-            revisions={"script_rel": script_rel, "script_args": list(script_args or ())},
+            revisions={"script_rel": eff_script_rel, "script_args": list(script_args or ())},
             metadata={"label": label, "returncode": res["returncode"]},
         )
         rs.append_event(
@@ -768,7 +773,7 @@ def _tool_run_experiment(
             name="trace_script",
             actor="agentbisect",
             payload={
-                "script_rel": script_rel,
+                "script_rel": eff_script_rel,
                 "script_args": list(script_args or ()),
                 "returncode": res["returncode"],
                 "file_diff": res["file_diff"],
@@ -785,9 +790,10 @@ def _tool_run_experiment(
     trial_summary = {
         "label": label,
         "run_id": run_id,
+        "script_rel": eff_script_rel,
         "returncode": res["returncode"],
         "script_args": list(script_args or ()),
-        "file_overrides": dict(file_overrides) if isinstance(file_overrides, dict) else {},
+        "file_overrides": eff_overrides,
         "seed_from_run_id": seed_from_run_id,
         "interventions": interventions,
         "file_diff": res["file_diff"],
@@ -887,7 +893,7 @@ def _ensure_inv_tools():
             "properties": {"left_run_id": {"type": "string"}, "right_run_id": {"type": "string"}},
             "required": ["left_run_id", "right_run_id"],
         }, _tool_compare_runs),
-        ("ab.inv.run_experiment", "inv_run_experiment", "Run an isolated offline experiment from clean or seeded state.", {
+        ("ab.inv.run_experiment", "inv_run_experiment", "Run an isolated offline experiment from clean or seeded state. For libraries or MCP servers without a direct CLI entry script, pass probe_code (short Python script written to _ab_probe.py inside the isolated copy with repo root and src/ on PYTHONPATH) to verify behavior directly.", {
             "type": "object",
             "properties": {
                 "label": {"type": "string"},
@@ -895,6 +901,7 @@ def _ensure_inv_tools():
                 "file_overrides": {"type": "object"},
                 "interventions": {"type": "object"},
                 "seed_from_run_id": {"type": "string"},
+                "probe_code": {"type": "string", "description": "Optional Python probe script executed as _ab_probe.py inside the isolated copy (useful for libraries/MCP servers without a CLI entry script)."},
             },
             "required": ["label"],
         }, _tool_run_experiment),
@@ -1003,7 +1010,9 @@ async def run_investigation(
         "你是 AgentBisect 首席调查 Agent。只能通过工具读取仓库、执行隔离实验并更新假设账本。"
         "严禁在没有真实 run_id 的情况下将假设标为 confirmed。"
         "若下方 L1 静态预检简报已给出高危漂移疑点与建议实验，优先直接读取对应行并设计隔离对照实验，不必重复盲扫拓扑。"
+        "若目标仓库是库或 MCP Server 无直接 CLI 入口，可通过 inv_run_experiment(probe_code=...) 在隔离副本中运行短小 Python 反事实探针脚本，导入目标模块验证干净输入与触发输入差异。"
         "假设 confirmed 后，可调用 inv_export_repro_test 导出零依赖回归 pytest。"
+        "思考过程保持简明，每轮优先直接发起工具调用；拿到实证 run_id 后及时调用 inv_record_hypothesis 更新账本，若已 confirmed 则调用 inv_export_repro_test 导出持续回归测试并简洁收尾。"
         "涉及缺失业务规则或需要审批时，调用 inv_request_decision。"
         + _format_intake_brief_for_prompt(meta.get("intake_brief"))
     )
@@ -1110,7 +1119,47 @@ async def run_investigation(
 
     token = _ACTIVE_CTX.set({"store": store, "inv_id": inv_id, "repo_root": meta.get("repo_root")})
     try:
-        await agent.invoke({"query": meta["question"]}, session=create_agent_session(session_id=f"inv-{inv_id}"))
+        query_text = meta["question"]
+        for attempt in range(2):
+            try:
+                await agent.invoke(
+                    {"query": query_text},
+                    session=create_agent_session(session_id=f"inv-{inv_id}-a{attempt}"),
+                )
+                break
+            except Exception as exc:
+                err_msg = str(exc)
+                transient = any(
+                    k in err_msg
+                    for k in ("APIConnectionError", "Connection error", "Timeout", "finish_reason=length")
+                )
+                store.append_event(
+                    inv_id,
+                    "transient_retry" if (transient and attempt == 0) else "last_error",
+                    "investigator",
+                    {"attempt": attempt, "error": err_msg[:500]},
+                )
+                if transient and attempt == 0 and not rail.budget_hit:
+                    cur = store.load(inv_id)["meta"]
+                    trials_brief = [
+                        {"label": t.get("label"), "run_id": t.get("run_id"), "returncode": t.get("returncode"), "stdout": str(t.get("stdout") or "")[-300:]}
+                        for t in (cur.get("trials") or [])[-5:]
+                    ]
+                    hyps_brief = [
+                        {"hyp_id": h.get("hyp_id"), "status": h.get("status"), "evidence_ref": h.get("evidence_ref")}
+                        for h in (cur.get("hypotheses") or [])
+                    ]
+                    query_text = (
+                        "请基于当前调查单已有试跑证据与假设账本，继续完成剩余核验、更新假设状态并视情况导出回归测试。"
+                        f"\n已有试跑: {json.dumps(trials_brief, ensure_ascii=False)}"
+                        f"\n当前假设: {json.dumps(hyps_brief, ensure_ascii=False)}"
+                    )
+                    await asyncio.sleep(2.0)
+                    continue
+                cur = store.load(inv_id)["meta"]
+                if (cur.get("trials") or cur.get("budget", {}).get("steps_used", 0) > 0):
+                    break
+                raise
     finally:
         _ACTIVE_CTX.reset(token)
 

@@ -130,7 +130,8 @@ async def _run_arm_b_live(
     )
     resp = await model.invoke([UserMessage(content=prompt)])
     elapsed = round(time.perf_counter() - t0, 3)
-    text = str(getattr(resp, "content", resp))
+    text = str(getattr(resp, "content", resp) or "")
+    reasoning = str(getattr(resp, "reasoning_content", "") or "")
     return {
         "mode": "live",
         "skipped": False,
@@ -139,6 +140,7 @@ async def _run_arm_b_live(
         "llm_calls": 1,
         "elapsed_s": elapsed,
         "response_excerpt": text[:4000],
+        "reasoning_excerpt": reasoning[:1500] if (not text.strip() and reasoning) else "",
     }
 
 

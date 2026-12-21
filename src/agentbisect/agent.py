@@ -82,12 +82,14 @@ def model_settings(env_file, provider=None):
     return provider, base.rstrip("/"), name, key, timeout
 
 
-def configured_model(env_file, provider=None):
+def configured_model(env_file, provider=None, *, max_tokens: int | None = None):
     provider, base, name, key, timeout = model_settings(env_file, provider)
+    eff_max_tokens = int(max_tokens or os.environ.get("AGENTBISECT_MAX_TOKENS") or 8192)
+    eff_timeout = max(float(timeout), 90.0)
     client = ModelClientConfig(client_provider="OpenAI", api_key=key, api_base=base.rstrip("/"),
-                               timeout=timeout, stream_first_chunk_timeout=timeout,
-                               max_retries=0, use_shared_llm_http_client=False)
-    model = Model(client, ModelRequestConfig(model=name, max_tokens=1600))
+                               timeout=eff_timeout, stream_first_chunk_timeout=eff_timeout,
+                               max_retries=1, use_shared_llm_http_client=False)
+    model = Model(client, ModelRequestConfig(model=name, max_tokens=eff_max_tokens))
     return model, dict(provider=provider, model=name)
 
 

@@ -98,9 +98,17 @@ def _copy_fixture(dst: Path) -> None:
 
 
 def _run_case(ws: Path) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    pp_parts = [str(ws)]
+    if (ws / "src").is_dir():
+        pp_parts.append(str(ws / "src"))
+    if env.get("PYTHONPATH"):
+        pp_parts.append(env["PYTHONPATH"])
+    env["PYTHONPATH"] = os.pathsep.join(pp_parts)
     return subprocess.run(
         [sys.executable, str(ws / SCRIPT_REL), *SCRIPT_ARGS],
         cwd=str(ws),
+        env=env,
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -211,8 +219,11 @@ def export_repro_test_package(
     target = Path(repo_path).resolve()
     if not target.is_dir():
         raise ValueError(f"Repository directory does not exist: {repo_path}")
-    rel_script, _ = validate_repo_script(target, script_rel)
     norm_overrides = {validate_rel_override(k): str(v) for k, v in (file_overrides or {}).items()}
+    if script_rel in norm_overrides:
+        rel_script = validate_rel_override(script_rel)
+    else:
+        rel_script, _ = validate_repo_script(target, script_rel)
     args_list = [str(a) for a in (script_args or [])]
 
     out_dir = Path(output_dir).resolve()

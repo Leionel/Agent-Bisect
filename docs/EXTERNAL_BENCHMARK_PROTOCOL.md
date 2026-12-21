@@ -5,15 +5,15 @@
 
 ---
 
-## 一、选定的外部目标仓（首选 1 个 + 互补备选 2 个）
+## 一、选定的外部目标仓（国内源已冻结 + 海外等价源）
 
-| 优先级 | 仓库 | 协议 | 语言 / 栈 | 为什么选它 |
-| --- | --- | --- | --- | --- |
-| **#1 首选主测仓** | [`GongRzhe/Office-PowerPoint-MCP-Server`](https://github.com/GongRzhe/Office-PowerPoint-MCP-Server) | **MIT** | Python + `mcp` + `python-pptx` | 与 `.venv` 依赖高度重合、100% 本地离线可跑；包含 30+ 真实 PPTX / 图表 / 备注 / 路径处理工具，零 `agentbisect` / `openjiuwen` 导入，极易触发真实的容器产物查漏、路径边界与工具契约验证 |
-| **#2 互补备选（SQLite 状态）** | [`prayanks/mcp-sqlite-server`](https://github.com/prayanks/mcp-sqlite-server)（或 [`modelcontextprotocol/servers-archived`](https://github.com/modelcontextprotocol/servers-archived) 中 `src/sqlite`） | **MIT** | Python + SQLite + MCP | 轻量纯 Python SQLite MCP Server，专测 `snapshot_sqlite` / `diff_sqlite` 状态差分、只读规则越权与持续回归拦截 |
-| **#3 生态备选（openJiuwen 原生）** | [`openJiuwen-ai/agent-plugin`](https://github.com/openJiuwen-ai/agent-plugin)（`plugins/web-to-markdown`、`plugins/example-plugin`） | **Apache 2.0** | Python + openJiuwen | 官方插件仓，同时完成 `plugins/flight-recorder` 的官方 `scripts/validate.py` L0–L2 校验与生态原生兼容验证 |
+| 优先级 | 仓库与子目标 | 协议 | 语言 / 栈 | 冻结 Commit SHA | 为什么选它 |
+| --- | --- | --- | --- | --- | --- |
+| **#1 跨框架 MCP 主测** | [`mirrors_docker/mcp-servers`](https://gitee.com/mirrors_docker/mcp-servers.git) → `src/sqlite`（海外等价：`modelcontextprotocol/servers-archived`） | **MIT** | Python + `mcp` + `sqlite3` + `pydantic` | `6f7c7f069e7d44991ab205ea3fad221f746d2dd5` | 与 `.venv` 依赖 100% 重合、纯本地离线可跑；包含 6 个真实 SQLite MCP 工具与 `PRAGMA` / SQL 读写路径，零 `agentbisect` / `openjiuwen` 导入 |
+| **#2 openJiuwen 社区主测** | [`openJiuwen/agent-store`](https://gitcode.com/openJiuwen/agent-store.git) → `community/tomato-reviewer` | **Apache 2.0 / 社区** | Python + openJiuwen（19 `.py`） | `b01d95783d6d1cc4776f7ac0957c04379a861bce` | 真实外部 openJiuwen 社区代码审查/修复项目（`reviewer.py` / `fixer.py` / `searcher.py`），零 `agentbisect` 导入，L1 已检出 3 条 `weak_cache_key_drift` 疑点 |
+| **#3 离线静态对照（依赖受限）** | [`mirrors_docker/mcp-servers`](https://gitee.com/mirrors_docker/mcp-servers.git) → `src/git` | **MIT** | Python + `mcp` + `GitPython`（4 `.py`） | `6f7c7f069e7d44991ab205ea3fad221f746d2dd5` | 离线 L1 已检出 1 条 `weak_cache_key_drift` 疑点；当前 `.venv` 未安装 `GitPython`（`git` 模块），故仅保留离线预检基线，避免无效真模型调用 |
 
-*(最终实测前须先在目标仓根目录记录精确 `git rev-parse HEAD` 提交号，写入 `manifest.json` 永久冻结。)*
+*(注：原拟海外仓 `GongRzhe/Office-PowerPoint-MCP-Server` 因本机 GitHub 直连频繁中断，已切换为上述 GitCode / Gitee 国内高速源并冻结精确 `git rev-parse HEAD` 提交号。)*
 
 ---
 
@@ -62,21 +62,30 @@ evidence/phase2/external_benchmark/<slug>/
 ```powershell
 Set-Location D:\Competition\AgentBisect\agentbisect
 .\.venv\Scripts\python.exe scripts\run_external_benchmark.py `
-  --repo D:\ExternalRepos\Office-PowerPoint-MCP-Server `
-  --slug office-pptx-mcp `
-  --output ..\evidence\phase2\external_benchmark\office-pptx-mcp `
+  --repo D:\Competition\Agentbisect-expo\mcp-servers\src\sqlite `
+  --slug mcp-server-sqlite `
+  --output D:\Competition\AgentBisect\evidence\phase2\external_benchmark\mcp-server-sqlite `
   --mode offline
 ```
 
 ### 受控真模型实测（须显式加 `--confirm-live` 并设预算上限）
 
+默认预算上限：单目标 `--max-llm-calls 8 --max-steps 12`（Arm A 0 次、Arm B 1 次、Arm C ≤ 8 次；两主测目标合计 ≤ 18 次轻量模型调用）。
+
 ```powershell
 .\.venv\Scripts\python.exe scripts\run_external_benchmark.py `
-  --repo D:\ExternalRepos\Office-PowerPoint-MCP-Server `
-  --slug office-pptx-mcp-live `
-  --output ..\evidence\phase2\external_benchmark\office-pptx-mcp-live `
+  --repo D:\Competition\Agentbisect-expo\mcp-servers\src\sqlite `
+  --slug mcp-server-sqlite-live `
+  --output D:\Competition\AgentBisect\evidence\phase2\external_benchmark\mcp-server-sqlite-live `
   --mode live --confirm-live `
-  --provider openai --max-llm-calls 6 --max-steps 10
+  --provider openai --max-llm-calls 8 --max-steps 12
+
+.\.venv\Scripts\python.exe scripts\run_external_benchmark.py `
+  --repo D:\Competition\Agentbisect-expo\openjiuwen-agent-store\community\tomato-reviewer `
+  --slug tomato-reviewer-live `
+  --output D:\Competition\AgentBisect\evidence\phase2\external_benchmark\tomato-reviewer-live `
+  --mode live --confirm-live `
+  --provider openai --max-llm-calls 8 --max-steps 12
 ```
 
 ---
