@@ -48,6 +48,7 @@ def validate_repo_script(repo: Path, script_rel: str) -> tuple[str, Path]:
 
 
 EXPORT_MODES = ("historical_repro", "continuous_regression")
+EXPORT_INTENTS = ("guard_fix", "reproduce_bug")
 
 
 def render_target(mode: str) -> str:
@@ -76,8 +77,13 @@ def render_standalone_pytest(
     file_overrides: dict[str, str],
     assertions: list[dict[str, Any]],
     mode: str = "continuous_regression",
+    intent: str = "guard_fix",
 ) -> str:
-    return f'''"""Standalone reproduction test exported by AgentBisect (zero AgentBisect imports)."""
+    if intent not in EXPORT_INTENTS:
+        raise ValueError(f"Unknown export intent: {intent}")
+    return f'''"""Standalone reproduction test exported by AgentBisect (zero AgentBisect imports).
+Intent: {intent} | Mode: {mode}
+"""
 from __future__ import annotations
 
 import os
@@ -87,6 +93,7 @@ import sys
 from pathlib import Path
 
 {render_target(mode)}
+EXPORT_INTENT = {intent!r}
 SCRIPT_REL = {script_rel!r}
 SCRIPT_ARGS = {script_args!r}
 FILE_OVERRIDES = {file_overrides!r}
@@ -195,6 +202,70 @@ def _normalize_assertion(item: Any) -> dict[str, Any]:
     return out
 
 
+def evaluate_assertions(
+    assertions: list[dict[str, Any]],
+    *,
+    returncode: int,
+    stdout: str = "",
+    stderr: str = "",
+    workspace: Path | None = None,
+    file_diff: dict[str, Any] | None = None,
+) -> tuple[bool, list[dict[str, Any]]]:
+    """Deterministically evaluate normalized repro assertions against a trial outcome."""
+    norm = [_normalize_assertion(item) for item in assertions]
+    combined = (stdout or "") + "\n" + (stderr or "")
+    changed_set: set[str] = set()
+    if isinstance(file_diff, dict):
+        for bucket in ("added", "modified", "removed"):
+            for rel in file_diff.get(bucket) or []:
+                changed_set.add(str(rel).replace("\\", "/").lstrip("./"))
+    results: list[dict[str, Any]] = []
+    all_ok = True
+    for item in norm:
+        kind = item["kind"]
+        ok = False
+        detail = ""
+        if kind == "returncode":
+            want = int(item["equals"])
+            ok = int(returncode) == want
+            detail = f"returncode={returncode} expected={want}"
+        elif kind == "stdout_contains":
+            needle = str(item["text"])
+            ok = needle in combined
+            detail = f"needle={'found' if ok else 'missing'}"
+        elif kind == "stdout_not_contains":
+            needle = str(item["text"])
+            ok = needle not in combined
+            detail = f"needle={'absent' if ok else 'present'}"
+        elif kind == "file_exists":
+            rel = str(item["path"]).replace("\\", "/").lstrip("./")
+            want = bool(item.get("equals", True))
+            exists = bool(workspace and (workspace / rel).is_file())
+            ok = exists is want
+            detail = f"exists={exists} expected={want}"
+        elif kind == "file_changed":
+            rel = str(item["path"]).replace("\\", "/").lstrip("./")
+            want = bool(item.get("equals", True))
+            changed = rel in changed_set
+            ok = changed is want
+            detail = f"changed={changed} expected={want}"
+        elif kind in ("file_contains", "file_not_contains"):
+            rel = str(item["path"]).replace("\\", "/").lstrip("./")
+            needle = str(item["text"])
+            p = (workspace / rel) if workspace else None
+            if p and p.is_file():
+                body = p.read_text(encoding="utf-8", errors="replace")
+                ok = (needle in body) if kind == "file_contains" else (needle not in body)
+                detail = f"file_match={ok}"
+            else:
+                ok = False
+                detail = f"file_missing:{rel}"
+        if not ok:
+            all_ok = False
+        results.append({"assertion": item, "passed": ok, "detail": detail})
+    return all_ok, results
+
+
 def export_repro_test_package(
     *,
     name: str,
@@ -206,10 +277,13 @@ def export_repro_test_package(
     script_args: list[str] | None = None,
     run_self_check: bool = True,
     mode: str = "continuous_regression",
+    intent: str = "guard_fix",
 ) -> dict[str, Any]:
     """Export a standalone zero-AgentBisect-import pytest package and optionally self-check it."""
     if mode not in EXPORT_MODES:
         raise ValueError(f"Unknown export mode: {mode}")
+    if intent not in EXPORT_INTENTS:
+        raise ValueError(f"Unknown export intent: {intent}")
     if not TEST_NAME_RE.fullmatch(name):
         raise ValueError(f"Invalid test name {name!r}; must match ^[a-z0-9_]{{1,48}}$")
     if not assertions or not isinstance(assertions, list):
@@ -244,6 +318,7 @@ def export_repro_test_package(
         file_overrides=norm_overrides,
         assertions=norm_asserts,
         mode=mode,
+        intent=intent,
     )
     assert "import agentbisect" not in source and "from agentbisect" not in source
     test_file.write_text(source, encoding="utf-8")
@@ -287,6 +362,7 @@ def export_repro_test_package(
         "name": name,
         "test_file": str(test_file),
         "mode": mode,
+        "intent": intent,
         "fixture_dir": str(fixture_dir) if mode == "historical_repro" else None,
         "zero_agentbisect_import": True,
         "script_rel": rel_script,

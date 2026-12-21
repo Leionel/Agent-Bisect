@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import importlib.util
 import json
 import os
 import re
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -907,6 +909,35 @@ def _detect_spec_code_drift(
     return suspects[:20]
 
 
+def _detect_missing_imports(root: Path, imports: set[str]) -> list[str]:
+    """Read-only environment check for missing third-party top-level imports."""
+    local_mods: set[str] = set()
+    for base in (root, root / "src"):
+        if not base.is_dir():
+            continue
+        try:
+            for item in base.iterdir():
+                if item.name.startswith(".") or item.name in _SKIP_DIRS:
+                    continue
+                if item.is_dir():
+                    local_mods.add(item.name)
+                elif item.is_file() and item.suffix == ".py":
+                    local_mods.add(item.stem)
+        except OSError:
+            continue
+    stdlib = set(getattr(sys, "stdlib_module_names", ())) | {"__future__", "builtins"}
+    missing: list[str] = []
+    for mod in sorted(imports):
+        if not mod or mod.startswith("_") or mod in stdlib or mod in local_mods:
+            continue
+        try:
+            if importlib.util.find_spec(mod) is None:
+                missing.append(mod)
+        except (ValueError, ModuleNotFoundError):
+            missing.append(mod)
+    return missing
+
+
 def scan_repo(repo_path: Path | str) -> dict[str, Any]:
     """Statically inspect a repository without importing or executing its code."""
     root = Path(repo_path).resolve()
@@ -921,6 +952,7 @@ def scan_repo(repo_path: Path | str) -> dict[str, Any]:
     env_vars: list[str] = []
     rules: list[dict[str, Any]] = []
     frameworks: list[str] = []
+    all_imports: set[str] = set()
     symbols: set[str] = set()
     agents: list[dict[str, Any]] = []
     entrypoints: list[dict[str, Any]] = []
@@ -993,6 +1025,7 @@ def scan_repo(repo_path: Path | str) -> dict[str, Any]:
                 for fw in parsed["frameworks"]:
                     if fw not in frameworks:
                         frameworks.append(fw)
+                all_imports.update(parsed.get("imports") or [])
                 symbols.update(parsed["symbols"])
                 agents.extend(parsed["agents"])
                 entrypoints.extend(parsed["entrypoints"])
@@ -1042,6 +1075,9 @@ def scan_repo(repo_path: Path | str) -> dict[str, Any]:
     external_tools = [t["name"] for t in dedup_tools if t["effect"] == "external_irreversible"]
     if external_tools:
         missing_reqs.append(f"存在外部不可逆工具需先隔离或 Mock：{', '.join(external_tools)}")
+    missing_imports = _detect_missing_imports(root, all_imports)
+    if missing_imports:
+        missing_reqs.append(f"当前 Python 环境缺少第三方依赖：{', '.join(missing_imports)}")
 
     dedup_state_paths = _dedup_keep_order(state_paths)
     drift_suspects = _detect_spec_code_drift(
@@ -1061,6 +1097,7 @@ def scan_repo(repo_path: Path | str) -> dict[str, Any]:
         "python_files": python_files,
         "skipped_files": skipped_files,
         "frameworks": frameworks,
+        "missing_imports": missing_imports,
         "classification": classification,
         "agents": agents,
         "entrypoints": entrypoints,

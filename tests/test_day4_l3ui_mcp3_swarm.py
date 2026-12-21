@@ -27,6 +27,8 @@ EXPECTED_UNIVERSAL_TOOLS = {
     "inspect_container_artifact",
     "run_isolated_trial",
     "export_repro_test",
+    "verify_patch_candidate",
+    "run_ci_gate_check",
 }
 
 

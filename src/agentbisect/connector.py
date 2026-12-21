@@ -19,8 +19,9 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import BaseModel, ConfigDict, Field
 from . import sandbox as sb
 from .artifacts import compare_containers, inspect_container
+from .ci_gate import run_ci_gate
 from .intake import draft_manifest, scan_repo
-from .repro_export import export_repro_test_package
+from .repro_export import evaluate_assertions, export_repro_test_package
 from .runs import RunStore, diff_runs, diff_sqlite, diff_trees, snapshot_sqlite, snapshot_tree
 from .trace import _copy_isolated, trace_script
 
@@ -246,7 +247,7 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
         @app.tool()
         def run_isolated_trial(
             repo_path: str,
-            script_rel: str,
+            script_rel: str = "",
             confirm: bool = False,
             script_args: list[str] | None = None,
             file_overrides: dict[str, str] | None = None,
@@ -255,13 +256,20 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
             attach_rail: bool = False,
             offline: bool = True,
             timeout_s: int = 120,
+            probe_code: str = "",
         ) -> str:
-            """Run a repository script inside an isolated temp copy with optional AgentBisectRail. Defaults to confirm=false (plan only)."""
+            """Run a repository script or counterfactual probe_code inside an isolated temp copy with optional AgentBisectRail. Defaults to confirm=false (plan only)."""
             target = _resolve_allowed(repo_path, allowed, expect_dir=True)
-            rel_script, _ = _validate_repo_script(target, script_rel)
             if timeout_s < 1 or timeout_s > 600:
                 raise ValueError("timeout_s must be between 1 and 600")
             norm_overrides = {_validate_rel_override(k): v for k, v in (file_overrides or {}).items()}
+            if probe_code and str(probe_code).strip():
+                rel_script = "_ab_probe.py"
+                norm_overrides[rel_script] = str(probe_code)
+            elif script_rel in norm_overrides:
+                rel_script = _validate_rel_override(script_rel)
+            else:
+                rel_script, _ = _validate_repo_script(target, script_rel)
             args_list = [str(a) for a in (script_args or [])]
             interventions: dict = {}
             if tool_arg_overrides:
@@ -272,6 +280,7 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
             plan = {
                 "repo_path": str(target),
                 "script_rel": rel_script,
+                "used_probe_code": bool(probe_code and str(probe_code).strip()),
                 "script_args": args_list,
                 "file_overrides": sorted(norm_overrides.keys()),
                 "interventions": interventions,
@@ -310,6 +319,7 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
                 "status": "executed",
                 "confirmed": True,
                 "record_kind": res["record_kind"],
+                "script_rel": rel_script,
                 "store_dir": res.get("store_dir"),
                 "run_id": (res.get("run_ids") or [None])[0],
                 "run_ids": res.get("run_ids") or [],
@@ -336,6 +346,7 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
             output_dir: str = "",
             run_self_check: bool = True,
             mode: str = "continuous_regression",
+            intent: str = "guard_fix",
         ) -> str:
             """Export a standalone zero-AgentBisect-import pytest reproduction package and optionally self-check it in an empty cwd."""
             target = _resolve_allowed(repo_path, allowed, expect_dir=True)
@@ -358,15 +369,161 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
                 output_dir=out_dir,
                 file_overrides=file_overrides,
                 script_args=script_args,
-                run_self_check=run_self_check, mode=mode,
+                run_self_check=run_self_check,
+                mode=mode,
+                intent=intent,
             )
             return json.dumps({
                 "mode": exported["mode"],
+                "intent": exported["intent"],
                 "name": exported["name"],
                 "test_file": exported["test_file"],
                 "fixture_dir": exported["fixture_dir"],
                 "zero_agentbisect_import": exported["zero_agentbisect_import"],
                 "self_check": exported["self_check"],
+            }, ensure_ascii=False)
+
+        @app.tool()
+        def verify_patch_candidate(
+            repo_path: str,
+            patch_overrides: dict[str, str],
+            assertions: list[dict],
+            script_rel: str = "",
+            probe_code: str = "",
+            file_overrides: dict[str, str] | None = None,
+            script_args: list[str] | None = None,
+            confirm: bool = False,
+            offline: bool = True,
+            timeout_s: int = 120,
+        ) -> str:
+            """Compare unpatched vs patched isolated temp copies against deterministic assertions without modifying the original repo. Defaults to confirm=false (plan only)."""
+            target = _resolve_allowed(repo_path, allowed, expect_dir=True)
+            if timeout_s < 1 or timeout_s > 600:
+                raise ValueError("timeout_s must be between 1 and 600")
+            if not patch_overrides or not isinstance(patch_overrides, dict):
+                raise ValueError("patch_overrides must be a non-empty dict of relative file paths to patched contents")
+            if not assertions or not isinstance(assertions, list):
+                raise ValueError("assertions must be a non-empty list")
+
+            base_overrides = {_validate_rel_override(k): str(v) for k, v in (file_overrides or {}).items()}
+            norm_patch = {_validate_rel_override(k): str(v) for k, v in patch_overrides.items()}
+            if probe_code and str(probe_code).strip():
+                rel_script = "_ab_probe.py"
+                base_overrides[rel_script] = str(probe_code)
+            elif script_rel in base_overrides or script_rel in norm_patch:
+                rel_script = _validate_rel_override(script_rel)
+            else:
+                rel_script, _ = _validate_repo_script(target, script_rel)
+            args_list = [str(a) for a in (script_args or [])]
+            plan = {
+                "repo_path": str(target),
+                "script_rel": rel_script,
+                "used_probe_code": bool(probe_code and str(probe_code).strip()),
+                "base_overrides": sorted(base_overrides.keys()),
+                "patch_overrides": sorted(norm_patch.keys()),
+                "assertions_count": len(assertions),
+                "offline": bool(offline),
+                "timeout_s": int(timeout_s),
+                "writes_original_repo": False,
+            }
+            if not confirm:
+                return json.dumps({
+                    "status": "plan_only",
+                    "confirmed": False,
+                    "plan": plan,
+                    "message": "默认仅返回补丁对撞验证计划；确认在两份隔离副本执行请设置 confirm=true",
+                }, ensure_ascii=False)
+
+            def _run_side(overrides_map: dict[str, str]) -> dict:
+                staged_root = root / "mcp_patch_verify"
+                staged_root.mkdir(parents=True, exist_ok=True)
+                staged_repo = staged_root / f"stage_{uuid4().hex[:12]}"
+                _copy_isolated(target, staged_repo)
+                try:
+                    applied = _apply_file_overrides(staged_repo, overrides_map)
+                    res = trace_script(
+                        staged_repo,
+                        rel_script,
+                        output_dir=root,
+                        script_args=args_list,
+                        attach_rail=False,
+                        timeout=int(timeout_s),
+                        offline=bool(offline),
+                    )
+                    ws_after = Path(res["workspace"]) if res.get("workspace") else None
+                    passed, checks = evaluate_assertions(
+                        assertions,
+                        returncode=int(res["returncode"]),
+                        stdout=str(res.get("stdout") or ""),
+                        stderr=str(res.get("stderr") or ""),
+                        workspace=ws_after,
+                        file_diff=res.get("file_diff"),
+                    )
+                    return {
+                        "run_id": (res.get("run_ids") or [None])[0],
+                        "returncode": res.get("returncode"),
+                        "passed": passed,
+                        "assertion_results": checks,
+                        "stdout": str(res.get("stdout") or "")[:3000],
+                        "stderr": str(res.get("stderr") or "")[:2000],
+                        "file_overrides_applied": applied,
+                        "file_diff": res.get("file_diff"),
+                        "sqlite_diff": res.get("sqlite_diff"),
+                    }
+                finally:
+                    shutil.rmtree(staged_repo, ignore_errors=True)
+
+            unpatched = _run_side(base_overrides)
+            patched_overrides = dict(base_overrides)
+            patched_overrides.update(norm_patch)
+            patched = _run_side(patched_overrides)
+
+            if (not unpatched["passed"]) and patched["passed"]:
+                verdict = "fix_verified"
+            elif unpatched["passed"] and patched["passed"]:
+                verdict = "already_passing"
+            elif (not unpatched["passed"]) and (not patched["passed"]):
+                verdict = "patch_still_failing"
+            else:
+                verdict = "regression_introduced"
+
+            return json.dumps({
+                "status": "executed",
+                "confirmed": True,
+                "verdict": verdict,
+                "script_rel": rel_script,
+                "patch_files": sorted(norm_patch.keys()),
+                "unpatched": unpatched,
+                "patched": patched,
+                "writes_original_repo": False,
+            }, ensure_ascii=False)
+
+        @app.tool()
+        def run_ci_gate_check(
+            repo_path: str,
+            repro_tests: list[str] | None = None,
+            fail_on_high_drift: bool = True,
+        ) -> str:
+            """Run fail-closed AgentBisect CI Gate against an allowlisted repository and optional continuous regression pytest files."""
+            target = _resolve_allowed(repo_path, allowed, expect_dir=True)
+            checked_tests: list[Path] = []
+            for raw_tf in repro_tests or []:
+                tf = _resolve_allowed(raw_tf, allowed, expect_dir=False)
+                checked_tests.append(tf)
+            result = run_ci_gate(
+                target,
+                repro_tests=checked_tests or None,
+                fail_on_high_drift=bool(fail_on_high_drift),
+            )
+            return json.dumps({
+                "repo_path": str(target),
+                "tested_commit": result.get("tested_commit"),
+                "dirty": result.get("dirty"),
+                "executed_probes": result.get("executed_probes", 0),
+                "release": (result.get("verdict") or {}).get("release"),
+                "verdict": result.get("verdict"),
+                "repro_results": result.get("repro_results") or [],
+                "high_drift_count": result.get("high_drift_count", 0),
             }, ensure_ascii=False)
 
     if register_demo:

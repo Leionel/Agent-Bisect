@@ -51,6 +51,14 @@
     {
       "dir": "./skills/flight-recorder",
       "mode": "all"
+    },
+    {
+      "dir": "./skills/mcp-server-audit",
+      "mode": "all"
+    },
+    {
+      "dir": "./skills/patch-verify-and-guard",
+      "mode": "all"
     }
   ],
   "tools": [

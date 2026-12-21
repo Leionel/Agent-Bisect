@@ -1165,7 +1165,7 @@ async def run_investigation(
 
     final_loaded = store.load(inv_id)
     fmeta = final_loaded["meta"]
-    if fmeta["status"] == "open" and not rail.budget_hit:
+    if fmeta["status"] in {"open", "budget_exhausted"}:
         hyps = fmeta.get("hypotheses") or []
         confirmed = [h for h in hyps if h.get("status") == "confirmed"]
         needs_rule = [h for h in hyps if h.get("status") == "needs_rule"]
@@ -1190,5 +1190,22 @@ async def run_investigation(
             rule_refs=fmeta.get("rule_refs") or [],
             has_reverse_check=has_rev,
         )
-        store.set_status(inv_id, "completed", verdict=verdict)
+        if rail.budget_hit or fmeta["status"] == "budget_exhausted":
+            reasons = list(verdict.get("reasons") or [])
+            if "budget_exhausted" not in reasons:
+                reasons.append("budget_exhausted")
+            verdict["reasons"] = reasons
+            if confirmed and not (fmeta.get("exports") or []):
+                try:
+                    store.export_confirmed_repro_test(
+                        inv_id,
+                        hyp_id=str(confirmed[-1].get("hyp_id") or "") or None,
+                        mode="continuous_regression",
+                        run_self_check=False,
+                    )
+                except Exception:
+                    pass
+            store.set_status(inv_id, "budget_exhausted", verdict=verdict)
+        else:
+            store.set_status(inv_id, "completed", verdict=verdict)
     return store.load(inv_id)
