@@ -72,6 +72,83 @@ function renderDecision(meta,readonly){
   </form>`
 }
 
+function renderSwarmCompareCard(meta,readonly){
+  const sc=meta.swarm_context
+  const escInfo=meta.review_escalation
+  const hyps=meta.hypotheses||[]
+  const refuted=hyps.filter(h=>h.status==='refuted')
+  const confirmed=hyps.filter(h=>h.status==='confirmed')
+  const pending=hyps.filter(h=>h.status==='pending'||h.status==='needs_rule'||h.status==='missing_fact')
+  const modeLabel=(meta.execution_mode==='swarm_3role')?'三角色独立复核':'单 Agent 顺序排查'
+  const shouldSuggestEscalate=!escInfo&&(hyps.length>=2||refuted.length>0||Boolean(sc?.diagnosis))
+
+  const parts=[]
+  if(sc){
+    const diag=sc.diagnosis||null
+    const hostClaims=(diag?.reward_failure_causes||[]).map(c=>`[${c.dimension}] ${c.summary}`).concat(
+      (diag?.evolution_judge||[]).map(e=>`[进化·${e.category}] ${e.summary}`)
+    )
+    const warnings=sc.integrity?.warnings||[]
+    const metaLine=`会话 ${sc.session_id||'-'} · 归档 v${sc.archive_version??'?'} · ${sc.replay_mode==='rerun_from_scratch'?'无本地世界快照，需从头重跑':'支持快照分叉'}`
+    parts.push(`<div class="inv-swarm-card" aria-label="JiuwenSwarm 官方诊断与实验复核对比">
+      <div class="inv-swarm-head">
+        <div class="wb-flex"><strong>JiuwenSwarm 官方初诊与实验复核</strong>${mark(sc.causal_evidence_eligible?'pass':null,sc.causal_evidence_eligible?'归档校验通过':'存在完整性告警')}</div>
+        <span class="inv-swarm-meta">${esc(metaLine)}</span>
+      </div>
+      <div class="inv-swarm-grid">
+        <div class="inv-swarm-col">
+          <small>宿主判断（待证输入）</small>
+          <p>${hostClaims.length?esc(hostClaims.join('；')):esc(diag?.trajectory_summary||'仅导入官方轨迹归档，宿主未附带诊断归因。')}</p>
+        </div>
+        <div class="inv-swarm-col">
+          <small>AgentBisect 实验复核</small>
+          <p>${confirmed.length?`已凭隔离回执证实：${esc(confirmed[0].statement)}`:(meta.trials?.length?`已执行 ${meta.trials.length} 次隔离试跑，等待最终裁决。`:'已将宿主判断转为待证假设，待隔离实验核验。')}</p>
+        </div>
+        <div class="inv-swarm-col">
+          <small>推翻项与剩余不确定性</small>
+          <p>${refuted.length?`已推翻 ${refuted.length} 条解释：${esc(refuted[0].statement)}`:'尚无被推翻假设。'}${warnings.length?` 归档告警 ${warnings.length} 条（${esc(warnings[0])}）。`:''}${pending.length?` 仍有 ${pending.length} 项待决。`:''}</p>
+        </div>
+      </div>
+    </div>`)
+  }
+
+  const dec=escInfo?.decisive_counterexample
+  parts.push(`<div class="inv-mode-bar" aria-label="运行模式与独立复核">
+    <div class="inv-mode-info">
+      ${mark(meta.execution_mode==='swarm_3role'?'pass':null,modeLabel)}
+      <span>${escInfo?`沿用 ${escInfo.reused_evidence_count??0} 条已有证据与剩余预算（步 ${escInfo.remaining_budget?.steps??'-'} · 试跑 ${escInfo.remaining_budget?.trials??'-'}）`:'默认单 Agent 排查；存在竞争解释或补丁疑似影响正常场景时可按需触发独立复核。'}</span>
+    </div>
+    ${!readonly?`<div class="wb-flex">${!escInfo?`<button type="button" class="${shouldSuggestEscalate?'primary':'border'}" data-inv-op="escalate-review">${ic('branch',14)}请独立复核</button>`:''}<button type="button" class="border" data-inv-op="export-rsi">${ic('file',14)}导出 RSI 评测题</button></div>`:''}
+  </div>`)
+
+  if(escInfo){
+    parts.push(`<div class="inv-escalation-box">
+      <div class="inv-esc-head"><strong>独立复核分工</strong><span class="inv-swarm-meta">运行模式：${esc(escInfo.execution_mode)}</span>${escInfo.prerequisites_warning?mark('fail',escInfo.prerequisites_warning):''}</div>
+      ${dec?`<p class="inv-decisive"><strong>改变结论的关键反例：</strong><code>${esc(dec.case_id||'counterexample')}</code>：${esc(dec.impact||dec.summary||'')}</p>`:''}
+      <ol class="inv-role-list">${(escInfo.roles_plan||[]).map(r=>`<li><strong>${esc(r.role)}</strong><span>${esc(r.task)}</span></li>`).join('')}</ol>
+      <small>${esc(escInfo.withdrawal_policy||'')}</small>
+    </div>`)
+  }
+  return parts.join('')
+}
+
+function renderSwarmImportBox(readonly){
+  if(readonly)return ''
+  return `<details class="inv-swarm-import"><summary>导入 JiuwenSwarm 官方轨迹归档（.trajectory.zip / .jsonl + 可选诊断 JSON）</summary>
+    <form class="inv-swarm-form">
+      <div class="inv-form-row">
+        <label>轨迹归档文件（.zip / .jsonl）<input type="file" name="archive_file" accept=".zip,.jsonl,.json" required></label>
+        <label>官方诊断记录 JSON（可选，须同 session_id）<input type="file" name="diagnosis_file" accept=".json"></label>
+      </div>
+      <div class="wb-flex">
+        <button type="submit" class="border">${ic('file',14)}只读导入并发起复核</button>
+        <small>只读解析、限解压量、默认脱敏，不执行归档指令、不改写原库。</small>
+      </div>
+      <span class="inv-swarm-status" role="status"></span>
+    </form>
+  </details>`
+}
+
 function renderStartForm(project,readonly){
   if(readonly)return ''
   return `<form class="inv-form">
@@ -209,6 +286,12 @@ function renderDetails(detail,list,readonly=false){
     <div class="inv-tt-out"></div>
   </details>`:''
 
+  const rsiList=meta.rsi_exports||[]
+  const rsiRows=rsiList.length?`<ul class="inv-hyp-list">${rsiList.map(r=>`<li>
+    <div class="inv-hyp-top">${mark('pass',`${r.case_count||0} 道 RSI 评测题`)}<code>${esc((r.case_ids||[]).join(', '))}</code></div>
+    <small>SHA-256：<code>${esc(String(r.sha256||'').slice(0,16))}</code> · 输入与参考答案已严格分离（格式兼容，非模型能力提升声明）</small>
+  </li>`).join('')}</ul>`:''
+
   return `${shadowCard}${ctxBar}<div class="inv-folds">
     ${driftRows?`<details><summary>L1 静态漂移疑点（${suspects.length}）</summary>${driftRows}</details>`:''}
     ${shadowRows?`<details><summary>Shadow 影子预演记录（${shadowEvents.length}）</summary>${shadowRows}</details>`:''}
@@ -217,6 +300,7 @@ function renderDetails(detail,list,readonly=false){
     ${sbBox||sbForm?`<details ${sbBox?'open':''}><summary>O(log K) 轨迹步级二分${sbBox?'（已完成）':''}</summary>${sbBox}${sbForm}</details>`:''}
     <details><summary>假设账本（${hyps.length}）</summary>${hypRows}</details>
     ${expRows?`<details open><summary>已导出回归测试（${exportsList.length}）</summary>${expRows}</details>`:''}
+    ${rsiRows?`<details open><summary>已导出 JiuwenSwarm RSI 评测集（${rsiList.length}）</summary>${rsiRows}</details>`:''}
     <details><summary>事件时间线（${tl.length}）</summary>${tlRows}</details>
     ${histRows?`<details><summary>历史调查单（${list.length}）</summary>${histRows}</details>`:''}
   </div>`
@@ -259,6 +343,7 @@ export async function mountInvestigatorPanel(container,c){
         ${error?`<p class="inv-err" role="alert">${esc(error)}</p>`:''}
         <p class="inv-empty">当前项目还没有持久化调查单。发起后，假设账本、隔离运行证据与人工裁决都会保存在本地 JSONL。</p>
         ${renderStartForm(project,readonly)}
+        ${renderSwarmImportBox(readonly)}
         <p class="inv-note" role="status"></p>
       </section>`
       bind()
@@ -306,6 +391,8 @@ export async function mountInvestigatorPanel(container,c){
         </div>
       </div>
       ${showNew&&decisionBlock?renderStartForm(project,readonly):''}
+      ${renderSwarmCompareCard(meta,readonly)}
+      ${renderSwarmImportBox(readonly)}
       ${renderDetails(detail,list,readonly)}
       <p class="inv-note" role="status"></p>
     </section>`
@@ -380,6 +467,37 @@ export async function mountInvestigatorPanel(container,c){
             const redCount=res.redaction_receipt?.total_redactions??0
             setNotice(`已导出 ${res.filename}（自动脱敏 ${redCount} 处敏感片段）`)
             c.say?.('已下载离线 HTML 证据页')
+          }catch(ex){setNotice(ex.message)}
+          finally{btn.disabled=false}
+        }
+        if(op==='escalate-review'&&detail?.meta?.inv_id){
+          btn.disabled=true
+          setNotice('正在沿用已有证据与剩余预算升级为独立复核…')
+          try{
+            await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/escalate`,{
+              reason:'存在竞争解释或需核对正常场景反例，请求三角色独立复核',
+              host_supports_swarm:true,
+            })
+            await loadList()
+            draw()
+            c.say?.('已切换为三角色独立复核（复用现有证据与剩余预算）')
+          }catch(ex){btn.disabled=false;setNotice(ex.message)}
+        }
+        if(op==='export-rsi'&&detail?.meta?.inv_id){
+          btn.disabled=true
+          setNotice('正在导出 JiuwenSwarm RSI 评测集 (cases.json)…')
+          try{
+            const res=await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/export-rsi`,{})
+            const blob=new Blob([res.content||'{}'],{type:'application/json;charset=utf-8'})
+            const href=URL.createObjectURL(blob)
+            const a=document.createElement('a')
+            a.href=href;a.download=res.filename||'cases.json'
+            document.body.append(a);a.click();a.remove()
+            setTimeout(()=>URL.revokeObjectURL(href),1500)
+            await loadList()
+            draw()
+            setNotice(`已导出 ${res.case_count} 道 RSI 评测题（${(res.case_ids||[]).join(', ')}），输入与参考答案已分离`)
+            c.say?.('已下载 JiuwenSwarm RSI 评测集 cases.json')
           }catch(ex){setNotice(ex.message)}
           finally{btn.disabled=false}
         }
@@ -539,6 +657,32 @@ export async function mountInvestigatorPanel(container,c){
           c.say?.(`模拟完成，复用 ${res.replayed_steps} 步`)
         }catch(ex){st.textContent=ex.message}
         finally{ttForm.inert=false}
+      }
+    }
+    const swarmForm=container.querySelector('.inv-swarm-form')
+    if(swarmForm){
+      swarmForm.onsubmit=async e=>{
+        e.preventDefault()
+        const st=swarmForm.querySelector('.inv-swarm-status')
+        const archFile=swarmForm.elements.archive_file?.files?.[0]
+        const diagFile=swarmForm.elements.diagnosis_file?.files?.[0]
+        if(!archFile){if(st)st.textContent='请先选择 .trajectory.zip 或 .jsonl 文件';return}
+        swarmForm.inert=true
+        if(st)st.textContent='正在只读校验并导入官方轨迹归档…'
+        try{
+          const bytes=new Uint8Array(await archFile.arrayBuffer())
+          let bin='';for(let i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i])
+          const payload={project,filename:archFile.name,archive_b64:btoa(bin)}
+          if(diagFile)payload.diagnosis_json=await diagFile.text()
+          const res=await request('/api/swarm/import',payload)
+          activeId=res.meta?.inv_id||activeId
+          await loadList()
+          draw()
+          c.say?.('已只读导入 JiuwenSwarm 轨迹归档并生成待证调查单')
+        }catch(ex){
+          swarmForm.inert=false
+          if(st)st.textContent=ex.message
+        }
       }
     }
   }

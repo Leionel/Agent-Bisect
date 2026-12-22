@@ -45,6 +45,7 @@ from .sanitize import sanitize_path, sanitize_payload, sanitize_text, scan_for_s
 from .checkpoint_fork import run_checkpoint_fork
 from .shadow_replay import ShadowDryRunLedger, simulate_time_travel_fork
 from .step_bisect import bisect_steps
+from .swarm_bridge import import_swarm_trajectory_archive
 from .trace import trace_script
 from .workspace import Source, experiment, frozen_workspace, input_preview
 from . import assistant
@@ -2195,6 +2196,125 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             logging.exception("Postmortem generation failed")
             return JSONResponse({"error": "复盘单生成未完成"}, 500)
 
+    async def api_swarm_import(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            project = str(body.get("project") or "swarm-session").strip()
+            filename = str(body.get("filename") or "trajectory.jsonl").strip()
+            archive_b64 = body.get("archive_b64")
+            archive_text = body.get("archive_text")
+            if isinstance(archive_b64, str) and archive_b64.strip():
+                raw_bytes = base64.b64decode(archive_b64.strip())
+            elif isinstance(archive_text, str) and archive_text.strip():
+                raw_bytes = archive_text.encode("utf-8")
+            else:
+                raise ValueError("请提供 JiuwenSwarm 轨迹归档内容（archive_b64 或 archive_text）")
+
+            diag_payload = body.get("diagnosis_json")
+            if isinstance(diag_payload, str):
+                diag_payload = json.loads(diag_payload) if diag_payload.strip() else None
+            elif diag_payload is not None and not isinstance(diag_payload, dict):
+                raise ValueError("diagnosis_json 必须为 JSON 对象")
+
+            parsed = await run_in_threadpool(
+                import_swarm_trajectory_archive,
+                raw_bytes,
+                filename=filename,
+                diagnosis_payload=diag_payload,
+                redact=True,
+            )
+            question = str(body.get("question") or "").strip()
+            if not question:
+                diag_summary = (parsed.get("diagnosis") or {}).get("trajectory_summary") or ""
+                if diag_summary:
+                    question = f"复核 JiuwenSwarm 会话 {parsed.get('session_id') or '-'}：{diag_summary[:200]}"
+                else:
+                    question = f"复核 JiuwenSwarm 轨迹归档 {parsed.get('session_id') or filename}（{parsed['integrity']['finished_records']} 条 span）"
+
+            repo_root = None
+            source_id = body.get("source_id")
+            if source_id and tracker is not None:
+                with tracker.lock:
+                    row = tracker.rows.get(source_id)
+                if row and row.get("kind") in ("local", "sync"):
+                    repo_root = row["target"]
+            elif project in manifests:
+                repo_root = str(manifests[project].path.parent)
+
+            async with bench.writer:
+                created = inv_store.create(
+                    project,
+                    question,
+                    repo_root=repo_root,
+                    script_rel=str(body.get("script_rel")).strip() if body.get("script_rel") else None,
+                    source_id=str(source_id) if source_id else None,
+                    auto_intake=bool(repo_root),
+                    swarm_context=parsed,
+                )
+            return JSONResponse(inv_store.load(created["inv_id"]), headers={"Cache-Control": "no-store"})
+        except (ValueError, json.JSONDecodeError) as exc:
+            return JSONResponse({"error": str(exc)}, 400)
+        except Exception:
+            logging.exception("Swarm trajectory archive import failed")
+            return JSONResponse({"error": "Swarm 轨迹归档导入未完成"}, 500)
+
+    async def inv_escalate(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            inv_id = request.path_params["inv_id"]
+            body = await request.json()
+            if not isinstance(body, dict):
+                body = {}
+            reason = str(body.get("reason") or "").strip()
+            host_supports_swarm = bool(body.get("host_supports_swarm", True))
+            decisive = body.get("decisive_counterexample")
+            async with bench.writer:
+                esc = inv_store.escalate_to_independent_review(
+                    inv_id,
+                    reason=reason,
+                    host_supports_swarm=host_supports_swarm,
+                    decisive_counterexample=decisive if isinstance(decisive, dict) else None,
+                )
+            loaded = inv_store.load(inv_id)
+            return JSONResponse({**loaded, "escalation": esc}, headers={"Cache-Control": "no-store"})
+        except FileNotFoundError as exc:
+            return JSONResponse({"error": str(exc)}, 404)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, 400)
+        except Exception:
+            logging.exception("Independent review escalation failed")
+            return JSONResponse({"error": "独立复核升级未完成"}, 500)
+
+    async def inv_export_rsi(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            inv_id = request.path_params["inv_id"]
+            body = await request.json()
+            if not isinstance(body, dict):
+                body = {}
+            async with bench.writer:
+                exported = await run_in_threadpool(
+                    inv_store.export_rsi_cases,
+                    inv_id,
+                    case_id_prefix=str(body.get("case_id_prefix") or "").strip() or None,
+                    normal_control_input=str(body.get("normal_control_input") or "").strip() or None,
+                    normal_control_rubric=str(body.get("normal_control_rubric") or "").strip() or None,
+                )
+            return JSONResponse(exported, headers={"Cache-Control": "no-store"})
+        except FileNotFoundError as exc:
+            return JSONResponse({"error": str(exc)}, 404)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, 400)
+        except Exception:
+            logging.exception("RSI export failed")
+            return JSONResponse({"error": "RSI 评测集导出未完成"}, 500)
+
     app = Starlette(lifespan=None if _source else lifespan, routes=[Route("/api/workspace", workspace),
                             Route("/api/labs/{kind}", start_lab, methods=["POST"]),
                             Route("/api/labs/{kind}/{uid}", read_lab),
@@ -2231,6 +2351,9 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                             Route("/api/investigator/{inv_id}/export-repro", inv_export_repro, methods=["POST"]),
                             Route("/api/investigator/{inv_id}/bundle", inv_bundle, methods=["POST"]),
                             Route("/api/investigator/{inv_id}/postmortem", inv_postmortem, methods=["POST"]),
+                            Route("/api/investigator/{inv_id}/escalate", inv_escalate, methods=["POST"]),
+                            Route("/api/investigator/{inv_id}/export-rsi", inv_export_rsi, methods=["POST"]),
+                            Route("/api/swarm/import", api_swarm_import, methods=["POST"]),
                             Route("/api/patch-compete", api_patch_compete, methods=["GET", "POST"]),
                             Route("/api/patch-compete/{uid}", api_patch_compete_detail),
                             Route("/api/patch-compete/{uid}/pytest", api_patch_compete_pytest),

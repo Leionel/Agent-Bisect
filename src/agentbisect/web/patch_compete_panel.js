@@ -96,18 +96,22 @@ export async function mountPatchCompetePanel(container,c){
       <span>最高 pass^k <b>${bestPassK>=0?bestPassK.toFixed(2):'单轮'}</b></span>
       <span class="${winnerRow?'is-ok':''}">赢家 Diff <b>${winnerRow?winnerRow.diff_lines+' 行':'—'}</b></span>
     </div>`:''
+    const verdictCell=row=>{
+      if(row.name===winner)return mark('pass','建议采用')
+      const label=row.stability==='flaky'?'波动暂缓':'未入选'
+      const reason=row.rejection_reason?`<small>${esc(row.rejection_reason)}</small>`:''
+      return `${mark(row.stability==='flaky'?null:'fail',label)}${reason}`
+    }
     const matrix=cands.length?`${kpiStrip}<div class="pc-table-wrap"><table class="pc-table">
-      <thead><tr><th>候选</th><th>类型</th><th>${GATE_LABELS.regression}</th><th>${GATE_LABELS.repro}</th><th>${GATE_LABELS.anti_lazy}</th><th>${GATE_LABELS.mutation}</th><th>稳定性 pass^k</th><th>耗时 / 开销</th><th>结论</th></tr></thead>
+      <thead><tr><th>候选</th><th>${GATE_LABELS.regression}</th><th>${GATE_LABELS.repro}</th><th>${GATE_LABELS.anti_lazy}</th><th>${GATE_LABELS.mutation}</th><th>稳定 / 耗时</th><th>结论</th></tr></thead>
       <tbody>${cands.map(row=>`<tr class="${row.name===winner?'pc-win':''}">
-        <td class="pc-col-cand"><code>${esc(row.name)}</code><small>${esc(row.description||'')}</small></td>
-        <td class="pc-col-kind"><span class="inv-tag">${esc(KIND_LABELS[row.kind]||row.kind)}</span></td>
+        <td class="pc-col-cand"><div class="pc-cand-head"><code>${esc(row.name)}</code><span class="pc-kind-txt">${esc(KIND_LABELS[row.kind]||row.kind)}</span></div><small>${esc(row.description||'')}</small></td>
         <td class="pc-col-gate">${gatePill(row.gates?.regression)}</td>
         <td class="pc-col-gate">${gatePill(row.gates?.repro)}</td>
         <td class="pc-col-gate">${gatePill(row.gates?.anti_lazy)}</td>
         <td class="pc-col-gate">${gatePill(row.gates?.mutation)}</td>
-        <td class="pc-col-num">${esc(stabilityText(row))}</td>
-        <td class="pc-col-num"><code>${esc(row.elapsed_ms??'-')} ms</code>${typeof row.elapsed_ratio==='number'&&row.kind!=='baseline'?` <span class="${row.overhead_warning?'pc-oh-warn':'inv-tag'}">${row.overhead_warning?'⚠ ':''}${row.elapsed_ratio.toFixed(1)}x</span>`:''}</td>
-        <td class="pc-col-verdict">${row.name===winner?mark('pass','建议采用'):mark(row.stability==='flaky'?null:'fail',row.rejection_reason||'未入选')}</td>
+        <td class="pc-col-num"><div>${esc(stabilityText(row))}</div><small>${esc(row.elapsed_ms??'-')} ms${typeof row.elapsed_ratio==='number'&&row.kind!=='baseline'?` · ${row.overhead_warning?'⚠ ':''}${row.elapsed_ratio.toFixed(1)}x`:''}</small></td>
+        <td class="pc-col-verdict">${verdictCell(row)}</td>
       </tr>`).join('')}</tbody>
     </table></div>
     <div class="inv-folds">${cands.filter(x=>x.diff).map((x,idx)=>`<details><summary>查看 <code>${esc(x.name)}</code> 补丁 Diff（${esc(x.diff_lines)} 行）</summary><div class="pc-diff-head"><span>${esc(x.modified_files?.join(', ')||'')}</span><button type="button" class="border pc-copy-btn" data-copy-diff="${idx}">${ic('copy',13)}复制补丁 Diff</button></div><pre class="pc-diff">${esc(x.diff)}</pre></details>`).join('')}</div>`

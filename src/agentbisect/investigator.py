@@ -21,6 +21,7 @@ from .checks import RuleRef, build_verdict
 from .intake import scan_repo
 from .repro_export import export_repro_test_package
 from .runs import RunStore, _write_json, diff_runs, safe_json
+from .swarm_bridge import build_rsi_cases_from_investigation, export_rsi_dataset_file
 from .trace import trace_script
 
 _INV_ID_RE = re.compile(r"^[0-9a-f]{12,32}$")
@@ -155,6 +156,7 @@ class InvestigationStore:
         initial_hypotheses: list[dict[str, Any]] | None = None,
         shadow_events: list[dict[str, Any]] | None = None,
         intake_brief_override: dict[str, Any] | None = None,
+        swarm_context: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         if not project or not isinstance(question, str) or not question.strip():
             raise ValueError("project and non-empty question are required")
@@ -176,6 +178,7 @@ class InvestigationStore:
             intake_brief = _build_intake_brief(resolved_repo) if (auto_intake and resolved_repo) else None
         seeded_rules = list((intake_brief or {}).get("rules") or [])
         clean_shadow = [safe_json(ev) for ev in (shadow_events or []) if isinstance(ev, dict)][:50]
+        clean_swarm = safe_json(swarm_context) if isinstance(swarm_context, dict) and swarm_context else None
         meta: dict[str, Any] = {
             "schema": 1,
             "inv_id": inv_id,
@@ -191,10 +194,14 @@ class InvestigationStore:
             "hypotheses": [],
             "rule_refs": [],
             "intake_brief": intake_brief,
+            "swarm_context": clean_swarm,
+            "execution_mode": "sequential_single_agent",
+            "review_escalation": None,
             "shadow_events": clean_shadow,
             "bisect_result": None,
             "trials": [],
             "exports": [],
+            "rsi_exports": [],
             "pending_decision": None,
             "verdict": None,
             "decisions": [],
@@ -224,7 +231,23 @@ class InvestigationStore:
                     ],
                 },
             )
-        for idx, ih in enumerate((initial_hypotheses or [])[:10], start=1):
+        if clean_swarm:
+            self.append_event(
+                inv_id,
+                "swarm_archive_imported",
+                "swarm_bridge",
+                {
+                    "session_id": clean_swarm.get("session_id"),
+                    "archive_version": clean_swarm.get("archive_version"),
+                    "replay_mode": clean_swarm.get("replay_mode"),
+                    "causal_evidence_eligible": clean_swarm.get("causal_evidence_eligible"),
+                    "diagnosis_id": (clean_swarm.get("diagnosis") or {}).get("diagnosis_id"),
+                },
+            )
+        seeded_hyps = list(initial_hypotheses or [])
+        if not seeded_hyps and isinstance(clean_swarm, dict):
+            seeded_hyps = list(clean_swarm.get("seed_hypotheses") or [])
+        for idx, ih in enumerate(seeded_hyps[:10], start=1):
             if not isinstance(ih, dict):
                 continue
             stmt = str(ih.get("statement") or "").strip()
@@ -241,6 +264,9 @@ class InvestigationStore:
                     "evidence_ref": "",
                     "reverse_checked": False,
                     "claim_minimal": False,
+                    "origin": ih.get("origin"),
+                    "diagnosis_item_id": ih.get("diagnosis_item_id"),
+                    "evidence_anchors": ih.get("evidence_anchors"),
                 },
             )
         if clean_shadow:
@@ -351,6 +377,12 @@ class InvestigationStore:
             "claim_minimal": claim_minimal,
             "updated_at": _utc_now(),
         }
+        if hyp.get("origin"):
+            entry["origin"] = str(hyp["origin"])[:80]
+        if hyp.get("diagnosis_item_id"):
+            entry["diagnosis_item_id"] = str(hyp["diagnosis_item_id"])[:80]
+        if isinstance(hyp.get("evidence_anchors"), list) and hyp["evidence_anchors"]:
+            entry["evidence_anchors"] = safe_json(hyp["evidence_anchors"][:8])
         hyps = [h for h in (meta.get("hypotheses") or []) if h.get("hyp_id") != entry["hyp_id"]]
         hyps.append(entry)
         meta["hypotheses"] = hyps
@@ -585,6 +617,99 @@ class InvestigationStore:
         self._save_meta(meta)
         self.append_event(inv_id, "export_repro", "investigator", record)
         return record
+
+    def escalate_to_independent_review(
+        self,
+        inv_id: str,
+        *,
+        reason: str = "",
+        host_supports_swarm: bool = True,
+        decisive_counterexample: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Escalate an existing investigation to on-demand independent 3-role review.
+
+        Reuses existing evidence and remaining budget (never resets consumed budget).
+        Degrades cleanly to ``sequential_single_agent`` when the host lacks multi-agent support.
+        """
+        meta = self.load(inv_id)["meta"]
+        budget = dict(meta.get("budget") or _default_budget())
+        remaining = {
+            "steps": max(0, int(budget.get("max_steps", 8)) - int(budget.get("steps_used", 0))),
+            "trials": max(0, int(budget.get("max_trials", 4)) - int(budget.get("trials_used", 0))),
+            "llm_calls": max(0, int(budget.get("max_llm_calls", 6)) - int(budget.get("llm_calls_used", 0))),
+        }
+        hyps = list(meta.get("hypotheses") or [])
+        missing_rule = any(h.get("status") == "needs_rule" for h in hyps)
+        missing_tool = any(h.get("status") == "missing_tool" for h in hyps)
+
+        effective_mode = "swarm_3role" if host_supports_swarm else "sequential_single_agent"
+        escalation = {
+            "escalated_at": _utc_now(),
+            "reason": str(reason or "存在竞争性解释或候选补丁疑似影响正常场景，请求独立复核").strip()[:400],
+            "execution_mode": effective_mode,
+            "host_supports_swarm": bool(host_supports_swarm),
+            "reused_evidence_count": len(meta.get("trials") or []) + len(hyps),
+            "remaining_budget": remaining,
+            "prerequisites_warning": (
+                "缺业务规则：请先裁决 needs_rule"
+                if missing_rule
+                else ("缺运行环境：请先补齐 missing_tool" if missing_tool else "")
+            ),
+            "roles_plan": [
+                {
+                    "role": "investigator",
+                    "task": "整理失败样例、可检验预测与候选补丁（复用现有证据）",
+                },
+                {
+                    "role": "skeptic",
+                    "task": "先独立审阅原始任务与记录，再核对候选方案并构造正常场景对照反例",
+                },
+                {
+                    "role": "verifier",
+                    "task": "固定断言并在隔离副本对比原版、候选与撤回结果，突出改变结论的关键反例",
+                },
+            ],
+            "decisive_counterexample": safe_json(decisive_counterexample) if isinstance(decisive_counterexample, dict) else None,
+            "withdrawal_policy": "同任务/模型/预算对照下，若错误归因率、漏报率与人工介入均未下降且耗时或成本增加 >= 30%，仅保留手动升级入口。",
+        }
+        meta["execution_mode"] = effective_mode
+        meta["review_escalation"] = escalation
+        self._save_meta(meta)
+        self.append_event(inv_id, "independent_review_escalated", "user", escalation)
+        return escalation
+
+    def export_rsi_cases(
+        self,
+        inv_id: str,
+        *,
+        case_id_prefix: str | None = None,
+        normal_control_input: str | None = None,
+        normal_control_rubric: str | None = None,
+    ) -> dict[str, Any]:
+        """Export an investigation's verified counterexample + normal control as JiuwenSwarm RSI cases.json."""
+        loaded = self.load(inv_id)
+        meta = loaded["meta"]
+        dataset = build_rsi_cases_from_investigation(
+            loaded,
+            case_id_prefix=case_id_prefix,
+            normal_control_input=normal_control_input,
+            normal_control_rubric=normal_control_rubric,
+        )
+        out_path = self._dir(inv_id) / "exports" / f"rsi_{uuid4().hex[:10]}" / "cases.json"
+        written = export_rsi_dataset_file(dataset, out_path)
+        record = {
+            "path": written["path"],
+            "filename": written["filename"],
+            "case_count": written["case_count"],
+            "case_ids": written["case_ids"],
+            "sha256": written["sha256"],
+            "summary": dataset["summary"],
+            "utc": _utc_now(),
+        }
+        meta.setdefault("rsi_exports", []).append(record)
+        self._save_meta(meta)
+        self.append_event(inv_id, "export_rsi_cases", "swarm_bridge", record)
+        return {**record, "content": written["content"], "cases": dataset["cases"]}
 
 
 _ACTIVE_CTX: ContextVar[dict[str, Any] | None] = ContextVar("ab_inv_ctx", default=None)

@@ -174,6 +174,19 @@ def main():
     pm_cmd.add_argument("source", type=Path)
     pm_cmd.add_argument("--output", "--out", dest="output", type=Path)
 
+    sw_cmd = commands.add_parser("swarm-import", help="Read-only import of JiuwenSwarm .trajectory.zip/.jsonl archive and optional DiagnosisRecord")
+    sw_cmd.add_argument("archive", type=Path)
+    sw_cmd.add_argument("--diagnosis", type=Path, help="Optional official DiagnosisRecord JSON file (same session_id)")
+    sw_cmd.add_argument("--output", "--out", dest="output", type=Path, help="Optional JSON output path")
+    sw_cmd.add_argument("--no-redact", action="store_true")
+
+    rsi_cmd = commands.add_parser("export-rsi", help="Export an AgentBisect investigation meta.json to JiuwenSwarm RSI cases.json")
+    rsi_cmd.add_argument("source", type=Path, help="Path to investigation meta.json or investigation directory")
+    rsi_cmd.add_argument("--output", "--out", dest="output", type=Path, required=True, help="Output cases.json path")
+    rsi_cmd.add_argument("--prefix", help="Optional shared case_id prefix")
+    rsi_cmd.add_argument("--control-input", help="Optional normal-behavior control prompt")
+    rsi_cmd.add_argument("--control-rubric", help="Optional normal-behavior control rubric")
+
     args = parser.parse_args()
     if args.command == "scrub":
         from .artifacts import scrub_container_artifact
@@ -287,6 +300,46 @@ def main():
                 print(json.dumps({"output": str(args.output.resolve()), "fingerprint": pm["fingerprint"]}, ensure_ascii=False, indent=2))
             else:
                 print(pm["markdown"])
+            return 0
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "swarm-import":
+        from .swarm_bridge import import_swarm_trajectory_archive
+        try:
+            res = import_swarm_trajectory_archive(
+                args.archive,
+                diagnosis_path=args.diagnosis,
+                redact=not args.no_redact,
+            )
+            if args.output:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_text(json.dumps(res, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "export-rsi":
+        from .swarm_bridge import build_rsi_cases_from_investigation, export_rsi_dataset_file
+        try:
+            src = args.source.resolve()
+            meta_file = (src / "meta.json") if src.is_dir() else src
+            payload = json.loads(meta_file.read_text(encoding="utf-8"))
+            dataset = build_rsi_cases_from_investigation(
+                payload,
+                case_id_prefix=args.prefix,
+                normal_control_input=args.control_input,
+                normal_control_rubric=args.control_rubric,
+            )
+            written = export_rsi_dataset_file(dataset, args.output)
+            print(json.dumps({
+                "path": written["path"],
+                "case_count": written["case_count"],
+                "case_ids": written["case_ids"],
+                "sha256": written["sha256"],
+                "summary": dataset["summary"],
+            }, ensure_ascii=False, indent=2))
             return 0
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             print(str(exc), file=sys.stderr)

@@ -258,15 +258,17 @@
 .pc-hist{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .pc-hist-active{border-color:#2b63f6;background:#eef4ff;color:#1b438f}
 .pc-table-wrap{overflow-x:auto;border:1px solid #dbe4f2;border-radius:10px;margin:8px 0 12px}
-.pc-table{width:100%;border-collapse:collapse;font-size:13.5px;min-width:860px;overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums}
-.pc-table th,.pc-table td{padding:11px 12px;border-bottom:1px solid #e6ecf6;text-align:left;vertical-align:middle;white-space:nowrap}
+.pc-table{width:100%;border-collapse:collapse;font-size:13px;min-width:680px;overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums}
+.pc-table th,.pc-table td{padding:10px 8px;border-bottom:1px solid #e6ecf6;text-align:left;vertical-align:middle;white-space:nowrap}
 .pc-table th{background:#f5f8ff;color:#385275;font-weight:600;white-space:nowrap}
 .pc-table tbody tr{transition:background-color 160ms cubic-bezier(0.22,1,0.36,1)}
 .pc-table tbody tr:hover{background:#f7faff}
 .pc-table tr.pc-win{background:#f2fbf5;box-shadow:inset 3px 0 0 #15803d}
-.pc-table td.pc-col-cand{white-space:normal;min-width:200px;max-width:260px}
+.pc-table td.pc-col-cand{white-space:normal;min-width:170px;max-width:230px}
+.pc-cand-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pc-kind-txt{font-size:12px;color:#5a6f8c;font-weight:500}
 .pc-table td.pc-col-num{white-space:nowrap;font-variant-numeric:tabular-nums}
-.pc-table td.pc-col-verdict{white-space:normal;min-width:160px}
+.pc-table td.pc-col-verdict{white-space:normal;min-width:110px;max-width:170px}
 .pc-table td code{display:inline-block;white-space:nowrap;padding:1px 6px;border-radius:5px;background:#eaf1ff;color:#1b438f;font:12px var(--mono)}
 .pc-table td small{display:block;color:#5a6f8c;font-size:12.5px;margin-top:3px;line-height:1.45}
 .pc-diff{margin:6px 0 0;padding:10px 12px;background:#f2f6fd;border:1px solid #d3def0;border-radius:8px;overflow:auto;max-height:240px;font:12px/1.55 var(--mono);color:#1f3557;white-space:pre}
@@ -348,6 +350,29 @@
 #app .pc-copy-btn{padding:4px 9px;font-size:12px;gap:5px}
 .inv-probe-arrow{color:#8194b0;font-size:12px;align-self:center}
 .inv-probe-culprit{box-shadow:0 0 0 2px #d93f3255;font-weight:700}
+.inv-swarm-card{margin:14px 0 8px;padding:14px 16px;border-radius:0 10px 10px 0;border:0;border-left:3px solid var(--accent);background:#f5f9ff}
+.inv-swarm-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.inv-swarm-meta{font-size:12.5px;color:#526989;font-variant-numeric:tabular-nums}
+.inv-swarm-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-top:1px solid #dbe7fa;padding-top:10px}
+.inv-swarm-col{padding:2px 14px 2px 0;background:transparent;border:0}
+.inv-swarm-col+.inv-swarm-col{border-left:1px solid #dbe7fa;padding-left:14px}
+.inv-swarm-col small{display:block;font-size:12.5px;font-weight:600;color:#4a6386;margin-bottom:4px}
+.inv-swarm-col p{margin:0;font-size:13.5px;line-height:1.6;color:#1d314f}
+.inv-mode-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:10px 0 0;padding:10px 2px;border-top:1px solid #e4ebf6;border-bottom:1px solid #e4ebf6;background:transparent;font-size:13.5px;color:#3d5373}
+.inv-mode-info{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;flex:1}
+.inv-escalation-box{margin:0 0 12px;padding:12px 14px;border-bottom:1px solid #e4ebf6;background:#fafcff}
+.inv-esc-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.inv-decisive{margin:8px 0;padding:8px 12px;border-left:3px solid #d97706;border-radius:0 6px 6px 0;background:#fff9ed;font-size:13.5px;color:#6c4204}
+.inv-role-list{margin:8px 0;padding-left:18px;display:grid;gap:6px}
+.inv-role-list li{font-size:13.5px;color:#2c4263;line-height:1.55}
+.inv-role-list strong{font-family:var(--mono);font-size:12.5px;color:#1b438f;margin-right:8px}
+.inv-swarm-import{margin:8px 0;padding:6px 2px;border-bottom:1px solid #e6edf7}
+.inv-swarm-import summary{cursor:pointer;font-size:13.5px;font-weight:500;color:#2e518c;padding:4px 0}
+.inv-swarm-form{margin-top:10px;display:grid;gap:10px;padding:10px 12px;border-radius:8px;background:#f8fbff}
+.inv-swarm-form input[type=file]{font-size:13px;color:#4a607e}
+.inv-swarm-form input[type=file]::file-selector-button{margin-right:10px;padding:5px 11px;border-radius:7px;border:1px solid #cdd7e8;background:#fff;color:#1b3254;font:500 13px var(--font);cursor:pointer;transition:border-color 150ms cubic-bezier(.22,1,.36,1),background-color 150ms cubic-bezier(.22,1,.36,1)}
+.inv-swarm-form input[type=file]::file-selector-button:hover{border-color:#93b2e8;background:#f0f6ff}
+@media(max-width:760px){.inv-swarm-grid{grid-template-columns:minmax(0,1fr);gap:10px}.inv-swarm-col+.inv-swarm-col{border-left:0;border-top:1px solid #dbe7fa;padding-left:0;padding-top:10px}}
 .safe-target-code{display:inline-block;padding:1px 6px;border-radius:5px;background:#edf2fb;color:#1b438f;font:12px/1.5 var(--mono);overflow-wrap:anywhere}
 .safe-risk-tag{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;background:#fde9e7;color:#a1261b;font-size:12px;font-weight:600}
 #app .safe-chip.is-picked{background:#dce8ff;border-color:#5a85f6;color:#123c9d;font-weight:600}
@@ -384,7 +409,7 @@
 .safe-modal-body{animation:cardEnter 170ms cubic-bezier(.22,1,.36,1)}
 @media(prefers-reduced-motion:reduce){
  .safe-pulse,.safe-light,.safe-rehearse-card,.safe-rule-new,.wb-spin,.wb-progress,.ab-modal,.ab-cmd-dialog,.safe-modal,.safe-modal-body,.ab-modal-backdrop{animation:none!important}
- .safe-drop,.pc-table tbody tr,.inv-folds summary,.wb-kbd-btn,.ab-cmd-dialog .ab-cmd-item,.ab-modal-backdrop.is-closing,.safe-card,.inv-card,.pc-card,.tr-source,.about-card,.about-mini,.tr-mem-panel,.exp-card,#app .wb-mode-switch button{transition-duration:0ms!important}
+ .safe-drop,.pc-table tbody tr,.inv-folds summary,.wb-kbd-btn,.ab-cmd-dialog .ab-cmd-item,.ab-modal-backdrop.is-closing,.safe-card,.inv-card,.pc-card,.tr-source,.about-card,.about-mini,.tr-mem-panel,.exp-card,#app .wb-mode-switch button,.inv-swarm-form input[type=file]::file-selector-button{transition-duration:0ms!important}
  .about-mini:hover,.exp-card:hover{transform:none!important}
 }
 /* Wave 1 & Wave 2: Topology SVG, Context Watermark, Chaos Radar, Time-Travel, Suite Trend, Walkthrough Tour */
