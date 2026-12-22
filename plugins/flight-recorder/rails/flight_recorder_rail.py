@@ -2,6 +2,7 @@
 
 Set FLIGHT_RECORDER=0 to disable recording with zero side effects.
 Set FLIGHT_RECORDER_DIR to customize the output RunStore directory.
+Set FLIGHT_RECORDER_WORKSPACE to specify the workspace root when no agent workspace is active.
 """
 from __future__ import annotations
 
@@ -9,11 +10,8 @@ import os
 from pathlib import Path
 from typing import Any
 
-from openjiuwen.harness.rails.base import DeepAgentRail
 from openjiuwen.core.sys_operation.cwd import get_workspace
-
-from agentbisect.rail import AgentBisectRail
-from agentbisect.runs import RunStore
+from openjiuwen.harness.rails.base import DeepAgentRail
 
 
 def _is_enabled() -> bool:
@@ -39,7 +37,8 @@ class FlightRecorderRail(DeepAgentRail):
         self._project = project
         self._workspace = Path(workspace).resolve() if workspace is not None else None
         self._agent: Any | None = None
-        self._inner: AgentBisectRail | None = None
+        self._inner: Any | None = None
+        self._missing_dependency = False
 
     @property
     def last_run_id(self) -> str | None:
@@ -49,17 +48,27 @@ class FlightRecorderRail(DeepAgentRail):
     def last_run_meta(self) -> dict[str, Any] | None:
         return self._inner.last_run_meta if self._inner is not None else None
 
-    def _ensure_inner(self, agent: Any | None = None) -> AgentBisectRail | None:
-        if not _is_enabled():
+    def _ensure_inner(self, agent: Any | None = None) -> Any | None:
+        if not _is_enabled() or self._missing_dependency:
             return None
         if self._inner is None:
+            try:
+                from agentbisect.rail import AgentBisectRail
+                from agentbisect.runs import RunStore
+            except ImportError:
+                self._missing_dependency = True
+                return None
             target_agent = agent or self._agent
             agent_id = getattr(getattr(target_agent, "card", None), "id", None) or (
                 target_agent.__class__.__name__ if target_agent is not None else self._project
             )
             store = RunStore(self._store_dir)
-            root = (self._workspace or getattr(target_agent, "workspace", None)
-                    or get_workspace() or os.environ.get("FLIGHT_RECORDER_WORKSPACE"))
+            root = (
+                self._workspace
+                or getattr(target_agent, "workspace", None)
+                or get_workspace()
+                or os.environ.get("FLIGHT_RECORDER_WORKSPACE")
+            )
             ws = Path(root).resolve() if root else None
             self._inner = AgentBisectRail(
                 store,
@@ -92,24 +101,24 @@ class FlightRecorderRail(DeepAgentRail):
 
     async def before_model_call(self, ctx: Any) -> None:
         if self._inner is not None and _is_enabled():
-            await self._inner.before_model_call(ctx)
+            await inner.before_model_call(ctx)
 
     async def after_model_call(self, ctx: Any) -> None:
         if self._inner is not None and _is_enabled():
-            await self._inner.after_model_call(ctx)
+            await inner.after_model_call(ctx)
 
     async def on_model_exception(self, ctx: Any) -> None:
         if self._inner is not None and _is_enabled():
-            await self._inner.on_model_exception(ctx)
+            await inner.on_model_exception(ctx)
 
     async def before_tool_call(self, ctx: Any) -> None:
         if self._inner is not None and _is_enabled():
-            await self._inner.before_tool_call(ctx)
+            await inner.before_tool_call(ctx)
 
     async def after_tool_call(self, ctx: Any) -> None:
         if self._inner is not None and _is_enabled():
-            await self._inner.after_tool_call(ctx)
+            await inner.after_tool_call(ctx)
 
     async def on_tool_exception(self, ctx: Any) -> None:
         if self._inner is not None and _is_enabled():
-            await self._inner.on_tool_exception(ctx)
+            await inner.on_tool_exception(ctx)

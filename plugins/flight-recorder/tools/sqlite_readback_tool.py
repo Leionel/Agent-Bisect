@@ -5,7 +5,7 @@ from typing import Any
 
 from openjiuwen.core.foundation.tool import Tool, ToolCard
 
-from agentbisect.runs import snapshot_sqlite
+_INSTALL_HINT = '缺少可选依赖 agentbisect，请先执行: pip install "agentbisect[openjiuwen]"'
 
 
 def _get(inputs: Any, key: str, default: Any = None) -> Any:
@@ -37,6 +37,10 @@ class RecorderSqliteReadbackTool(Tool):
         db_path = str(_get(inputs, "db_path", "")).strip()
         if not db_path:
             return {"success": False, "error": "缺少必填参数 db_path"}
+        try:
+            from agentbisect.runs import snapshot_sqlite
+        except ImportError:
+            return {"success": False, "error": _INSTALL_HINT}
         try:
             return {"success": True, **snapshot_sqlite(db_path)}
         except (OSError, ValueError) as exc:

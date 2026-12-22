@@ -5,7 +5,7 @@ from typing import Any
 
 from openjiuwen.core.foundation.tool import Tool, ToolCard
 
-from agentbisect.artifacts import compare_containers, inspect_container
+_INSTALL_HINT = '缺少可选依赖 agentbisect，请先执行: pip install "agentbisect[openjiuwen]"'
 
 
 def _get(inputs: Any, key: str, default: Any = None) -> Any:
@@ -45,6 +45,10 @@ class RecorderCheckDeliveryTool(Tool):
         patterns = _get(inputs, "forbidden_patterns")
         if not file_path:
             return {"success": False, "error": "缺少必填参数 file_path"}
+        try:
+            from agentbisect.artifacts import compare_containers, inspect_container
+        except ImportError:
+            return {"success": False, "error": _INSTALL_HINT}
         try:
             result = inspect_container(file_path, forbidden_patterns=patterns)
             if other_path:

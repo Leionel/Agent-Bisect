@@ -3,14 +3,14 @@
   "package_type": "plugin",
   "id": "flight-recorder",
   "name": "飞行记录与护栏",
-  "description": "面向 openJiuwen Agent 的无侵入执行录制插件，落盘轨迹、工具 Schema 与工作区文件差分。",
+  "description": "面向 openJiuwen Agent 的无侵入执行录制、自演进门禁、交付/SQLite 检测与反事实审计插件（2 Rail + 3 Tool + 3 Skill）。",
   "display_name": {
     "en": "Flight Recorder",
     "zh": "飞行记录与护栏"
   },
   "display_description": {
-    "en": "Records openJiuwen agent runs, tool schemas, context/memory events and workspace diffs with a one-flag kill switch.",
-    "zh": "记录智能体调用、工具参数、上下文与记忆事件及工作区文件变化，支持通过环境变量一键关闭。"
+    "en": "Records openJiuwen agent runs, gates self-evolution writes, checks OOXML/SQLite outputs, and ships counterfactual audit skills with graceful degradation.",
+    "zh": "记录调用、门禁自演进写入、核查交付与 SQLite，内置审计技能，支持一键关闭与优雅降级。"
   },
   "category": "Engineering",
   "source": "local",

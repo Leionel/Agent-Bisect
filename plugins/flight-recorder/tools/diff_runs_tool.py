@@ -7,7 +7,7 @@ from typing import Any
 
 from openjiuwen.core.foundation.tool import Tool, ToolCard
 
-from agentbisect.runs import RunStore, diff_runs
+_INSTALL_HINT = '缺少可选依赖 agentbisect，请先执行: pip install "agentbisect[openjiuwen]"'
 
 
 def _get(inputs: Any, key: str, default: Any = None) -> Any:
@@ -48,6 +48,10 @@ class RecorderDiffRunsTool(Tool):
         store_raw = _get(inputs, "store_dir")
         if not left_id or not right_id:
             return {"success": False, "error": "缺少必填参数 left_run_id 或 right_run_id"}
+        try:
+            from agentbisect.runs import RunStore, diff_runs
+        except ImportError:
+            return {"success": False, "error": _INSTALL_HINT}
         store_dir = Path(str(store_raw)) if store_raw else self._default_store_dir
         try:
             return {"success": True, **diff_runs(RunStore(store_dir), left_id, right_id)}
