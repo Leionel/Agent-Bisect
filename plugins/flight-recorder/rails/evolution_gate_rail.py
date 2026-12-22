@@ -53,6 +53,7 @@ def _default_safety_eval(sandbox_dir: Path, pending: Any) -> dict[str, Any]:
     return {
         "decision": "approve",
         "allow_write": True,
+        "mode": "static_safety_only",
         "reason": "default_safety_checks_passed",
     }
 
@@ -85,6 +86,8 @@ class FlightEvolutionGateRail(DeepAgentRail):
         eval_fn: Callable[[Path, Any], dict[str, Any]] | None = None,
         skill_write_tools: Sequence[str] | None = None,
         default_skill_rel_path: str = "SKILL.md",
+        baseline_behavioral_check: bool = False,
+        memory_root: Path | str | None = None,
     ) -> None:
         super().__init__()
         self._workspace = Path(workspace).resolve() if workspace else None
@@ -95,6 +98,8 @@ class FlightEvolutionGateRail(DeepAgentRail):
         self._eval_fn = eval_fn or _default_safety_eval
         self._skill_write_tools = skill_write_tools
         self._default_skill_rel_path = default_skill_rel_path
+        self._baseline_behavioral_check = bool(baseline_behavioral_check)
+        self._memory_root = Path(memory_root).resolve() if memory_root else None
         self._inner: Any | None = None
         self._missing_dependency = False
 
@@ -122,11 +127,19 @@ class FlightEvolutionGateRail(DeepAgentRail):
                 raise ValueError("Evolution gate requires an agent workspace or EVOLUTION_GATE_WORKSPACE")
             workspace = Path(root).resolve() if root else self._store_dir
             if self._script_rel and self._cases:
-                gate: Any = EvolutionVerificationGate(
+                inner_gate = EvolutionVerificationGate(
                     workspace,
                     self._script_rel,
                     self._cases,
+                    memory_root=self._memory_root,
                 )
+                if self._baseline_behavioral_check:
+                    gate: Any = _CallableGateAdapter(
+                        workspace,
+                        lambda _ws, pend: inner_gate.verify_with_baseline(pend),
+                    )
+                else:
+                    gate = inner_gate
             else:
                 gate = _CallableGateAdapter(workspace, self._eval_fn)
             store = RunStore(self._store_dir)

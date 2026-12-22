@@ -25,7 +25,9 @@ main{overflow:auto}
 aside{background:var(--side);border-right:1px solid var(--edge);padding:0 16px 14px;overflow:auto}
 aside>*{flex-shrink:0}
 .brand{height:74px;display:flex;align-items:center;gap:11px;padding-left:10px;font:700 clamp(21px,1.6vw,29px)/1 Space,var(--font);letter-spacing:-.04em}
-.brand svg{color:var(--accent)}
+.brand svg{color:#0f1d39}
+.wb-side .brand svg{color:#f2f6ff}
+.wb-side .brand .ab-logo-fork{fill:#3b82ff}
 .switch,select,input[type=number]{display:flex;align-items:center;gap:11px;background:var(--bg);border:1px solid #d4d8df;border-radius:8px;padding:10px 14px;position:relative;box-shadow:0 1px 3px #18255308}
 .switch{margin:4px 0 23px}
 .switch strong{flex:1;font-weight:600}
