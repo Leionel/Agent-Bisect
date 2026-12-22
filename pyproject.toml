@@ -30,7 +30,7 @@ agentbisect-mcp = "agentbisect.connector:main"
 
 [tool.setuptools.package-data]
 agentbisect = [
-    "skills/*/SKILL.md", "report.html", "review.html",
+    "skills/*/*.md", "skills/*/*.yaml", "skills/*/roles/*.md", "report.html", "review.html",
     "web/*.html", "web/*.css", "web/*.js", "web/fonts/*.woff2", "web/fonts/*.txt",
 ]
 

@@ -10,6 +10,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -73,6 +74,10 @@ def _run_repro_pytest(test_file: Path, repo: Path, *, timeout: int = 120) -> dic
         if "AgentBisect" in source and "FIXTURE_DIR =" in source and "EXPORT_MODE = 'continuous_regression'" not in source:
             return {"test_file": tf.name, "passed": False, "returncode": 2,
                     "detail": "Archived test only. Re-export for current-project regression."}
+        intent_match = re.search(r"""^\s*EXPORT_INTENT\s*=\s*(['"])([^'"]+)\1""", source, re.MULTILINE)
+        if intent_match and intent_match.group(2) != "guard_fix":
+            return {"test_file": tf.name, "passed": False, "returncode": 2,
+                    "detail": f"Test intent={intent_match.group(2)!r} is for reproduction only and cannot authorize release. Re-export with intent='guard_fix'."}
         cmd = [
             sys.executable,
             "-m",
@@ -298,11 +303,12 @@ def run_ci_gate(
     dirty = None
     if (repo / ".git").exists():
         head = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "HEAD"],
-                              capture_output=True, text=True, timeout=10)
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=10)
         if head.returncode == 0:
             tested_commit = head.stdout.strip()
             status = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"],
-                                    capture_output=True, timeout=10)
+                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
             dirty = bool(status.stdout) if status.returncode == 0 else None
     executed_probes = 0
     checks: dict[str, str] = {}
@@ -329,13 +335,17 @@ def run_ci_gate(
             checks["behavior_memory_recall"] = "needs_rule_decision" if impacted_rules else "pass"
 
     repro_results: list[dict[str, Any]] = []
-    for raw_t in repro_tests or []:
-        res = _run_repro_pytest(Path(raw_t), repo)
+    for idx, raw_t in enumerate(repro_tests or []):
+        tf = Path(raw_t).resolve()
+        res = _run_repro_pytest(tf, repo)
+        digest = hashlib.sha256(str(tf).encode("utf-8")).hexdigest()[:8]
+        test_id = f"{idx:03d}:{res['test_file']}:{digest}"
+        res["test_id"] = test_id
         repro_results.append(res)
         executed_probes += 1
-        checks[f"repro:{res['test_file']}"] = "pass" if res["passed"] else "fail"
+        checks[f"repro:{test_id}"] = "pass" if res["passed"] else "fail"
         if not res["passed"]:
-            findings.append({"kind": "repro_fail", "test_file": res["test_file"]})
+            findings.append({"kind": "repro_fail", "test_file": res["test_file"], "test_id": test_id})
 
     contract_diff_res: dict[str, Any] | None = None
     if (repo / ".git").exists():

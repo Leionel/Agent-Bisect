@@ -14,7 +14,7 @@ POLICY = "policies/office.json"
 def git(root, *args):
     try:
         p = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false",
-                            "-C", str(root), *args], capture_output=True, timeout=15)
+                            "-C", str(root), *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
     except (FileNotFoundError, subprocess.TimeoutExpired) as e:
         raise ValueError("Git unavailable or timed out") from e
     if p.returncode:

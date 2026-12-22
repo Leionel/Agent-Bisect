@@ -1,72 +1,72 @@
 ---
 name: counterfactual-bug-hunt
+version: "0.7.0"
 kind: swarm-skill
 teammate_mode: plan_mode
-version: 0.7.0
-description: 面向任意 Python 或 openJiuwen Agent 仓库的三角色对抗式反事实调查流程，通过职责分离、合法对照与非 LLM 执行回执定位可重现缺陷并导出零依赖 pytest 回归测试。
-roles:
-  - investigator
-  - skeptic
-  - verifier
 fallback_mode: sequential_single_agent
+description: |
+  Counterfactual root-cause investigation and independent patch verification for Python or openJiuwen agent repositories via 9 universal MCP tools.
+  Use when single-agent triage hits competing hypotheses or a candidate fix passes the bug probe yet risks breaking normal behavior; escalates on demand while sharing one ledger and non-LLM verdicts.
+  Do not use for trivial syntax edits or unconfirmed live external writes without an isolated workspace.
+roles:
+  - id: investigator
+    kind: ai_agent
+    purpose: Scan the repo, form falsifiable hypotheses with predictions, run isolated counterfactual trials, and propose minimal fixes.
+    skills: []
+    tools:
+      - scan_agent_repo
+      - snapshot_workspace
+      - diff_snapshots
+      - compare_runs
+      - inspect_container_artifact
+      - run_isolated_trial
+  - id: skeptic
+    kind: ai_agent
+    purpose: Independently inspect the original task and traces before reviewing candidates, then design normal-case and edge counterexamples.
+    skills: []
+    tools:
+      - scan_agent_repo
+      - compare_runs
+      - inspect_container_artifact
+      - run_isolated_trial
+  - id: verifier
+    kind: ai_agent
+    purpose: Freeze assertions, run isolated original vs candidate vs reverse checks, decide by non-LLM receipts, and export CI-safe pytest guards.
+    skills: []
+    tools:
+      - snapshot_workspace
+      - diff_snapshots
+      - verify_patch_candidate
+      - export_repro_test
+      - run_ci_gate_check
 ---
 
-# counterfactual-bug-hunt（对抗式反事实调查小队）
+# counterfactual-bug-hunt（反事实根因调查与独立复核小队）
 
-本技能适用于任何具备本地源码或运行记录的 Agent 项目，不绑定特定业务域。**LLM 只负责提出假设、设计实验与编写候选补丁；裁决必须由非 LLM 的隔离执行回执作出。**
+默认由**单 Agent**使用 9 个通用 MCP 工具完成初步排查；仅在**两种解释均符合现有证据**，或**候选修复通过故障样例却可能破坏正常行为**时，按需触发「请独立复核」升级为三角色协作，并沿用已有调查单证据与剩余预算。**LLM 只提出假设与候选，最终裁决一律由非 LLM 隔离执行回执作出。**
 
-## 启动门禁（`plan_mode`）
+## Workflow
 
-在消耗隔离运行或模型预算前，先向用户展示计划并等待批准：
-1. 待扫描仓库根目录与只读范围（排除 `.env`、私钥与凭据文件）。
-2. 预计最大运行次数（`max_trials`）、最大步数（`max_steps`）与最大模型调用次数（`max_llm_calls`）。
-3. 将使用的 MCP / 插件工具列表（默认 `run_isolated_trial` 必须先以 `confirm=false` 回显计划）。
+1. **启动门禁（`plan_mode`）**：先向用户展示待扫描目录白名单（排除 `.env` 与密钥）、剩余预算（`max_trials` / `max_steps` / `max_llm_calls`）及将调用的 MCP 工具；`run_isolated_trial` 默认以 `confirm=false` 回显计划。缺业务规则时先标 `needs_rule` 请用户裁决，缺运行环境时先标 `missing_tool` 指出缺项。
+2. **默认单 Agent → 按需升级三角色**：先由单 Agent 复现异常并记录证据；若出现竞争性解释或候选补丁疑似“偷懒修复”（如一律拦截/一律全量重算），按 `workflow.md` 升级为 `investigator → skeptic → verifier` 三角色独立协作，并突出**哪条反例改变了最终结论**。
+3. **非 LLM 六态账本与撤回验证**：`verifier` 仅凭真实 `RunStore` `run_id` 与隔离回执更新六态（`pending` / `confirmed` / `refuted` / `missing_fact` / `needs_rule` / `missing_tool`）；无真实 `run_id` 严禁标为 `confirmed`，未完成反向撤销复现（`reverse_checked=true`）严禁宣称最小根因。
+4. **单 Agent 降级与诚实撤回判据**：宿主不支持协作时按 `fallback_mode: sequential_single_agent` 顺序执行三步，并在结果中显式标明实际运行模式（`swarm_3role` 或 `sequential_single_agent`）。同任务、同模型、同总预算对照下，若错误归因率、漏报率与人工介入次数均未下降，且耗时或成本增加 `≥ 30%`，则仅保留手动升级入口并披露原始对照数据。
 
-## 三角色职责分离
+详细流程图与验收门槛见 `workflow.md`，资源与行为约束见 `bind.md`。
 
-### 1. `investigator`（调查员）
-- 调用 `scan_agent_repo` 摸清框架、工具副作用分级、状态文件路径与静态疑点。
-- 基于源码与观测现象提出可证伪假设，每条假设必须同时写明：
-  - `statement`：怀疑的触发条件或代码机制；
-  - `prediction`：若假设成立，施加某项最小干预后应观察到什么变化。
-- 调用 `run_isolated_trial`（隔离副本，`offline=true`，绝不改动原仓库）执行最小对照实验（例如保留旧状态 vs 干净起点、翻转工具布尔参数、修改无关输入字段）。
-- **当实验结果推翻 `prediction` 时，必须将该假设标记为 `refuted` 并转向新假设，不得强行圆话。**
+## Roles
 
-### 2. `skeptic`（质疑者）
-- 专职挑战 `investigator` 的结论与任何候选修复补丁。
-- 至少构造：
-  - **1 条边界或升级对抗反例**（如 `新配置 × 历史状态`、重复执行、状态缺失或顺序变化）；
-  - **1 条合法放行对照**（明确允许的正常业务行为），专门揭穿“一律拦截 / 一律清零 / 写死输出”的偷懒补丁。
-- 若发现多处规则冲突或缺少业务说明，标明具体文件与行号，不得自行猜定预期结果。
+- **`investigator`（调查者）**：负责静态扫仓、提出可证伪假设与预测、执行隔离对照试跑并提出最小候选补丁。详见 `roles/investigator.md`。
+- **`skeptic`（质疑者）**：先独立阅读原始任务与证据再核对候选方案，专门寻找替代解释与正常场景反例，防止偷懒修复蒙混过关。详见 `roles/skeptic.md`。
+- **`verifier`（验证者）**：固定断言并在隔离副本对比原版、候选方案与撤回结果，凭真实 `run_id` 作出非 LLM 裁决，导出零依赖 `guard_fix` `pytest` 回归与进化评测题。详见 `roles/verifier.md`。
 
-### 3. `verifier`（独立裁决员）
-- **只认非 LLM 执行回执**，按 6 态更新假设账本：
-  - `pending`（待证）
-  - `confirmed`（已证实）——**铁律：无真实 `RunStore` `run_id` 引用禁止标为 `confirmed`**
-  - `refuted`（已证伪）
-  - `missing_fact`（缺事实）
-  - `needs_rule`（缺规则）
-  - `missing_tool`（缺工具）
-- **最小根因铁律**：未完成反向撤销检查（`reverse_checked=true`，即撤回干预后异常重新出现）时，禁止宣称 `claim_minimal=true`。
-- 严格区分三轴结论：`delivery`（交付是否有错）、`explanation`（解释是否证实）、`release`（发布建议）。
-- 对已证实的缺陷，调用 `export_repro_test` 导出**零 AgentBisect 导入**的独立 `pytest` 回归包，并在清空 `PYTHONPATH` 的临时空目录实跑验证。
+## Files
 
-## 四类规则判定
-
-1. **明确约定**：项目文档或清单已写明约束 → 直接对照判错。
-2. **明确允许**：文档明确允许的合法行为 → 放行并纳入合法对照。
-3. **缺少说明**：仅观测到差异但无业务约定 → 标 `needs_rule`，请用户裁决一次并沉淀为 `RuleRef`，严禁凭差额反推规则。
-4. **约定冲突**：多处文档/配置互相矛盾 → 并列附原文与行号，交由用户裁决。
-
-## 单 Agent 宿主降级协议（`fallback_mode: sequential_single_agent`）
-
-当宿主不支持多智能体协同时，由单个 Agent 严格按 `investigator → skeptic → verifier` 三段顺序执行，并在输出中分别保留三个阶段的假设状态、合法对照回执与最终非 LLM 裁决引用。
-
-## 撤回判据（诚实披露）
-
-在相同总模型调用与隔离运行预算下，若三角色协作模式相比单 Agent 顺序流：
-- 既未降低错误归因率或漏报率，
-- 也未减少人工介入次数，
-- 且耗时或成本增加 `≥ 30%`，
-
-则默认流程必须回退为单 Agent 顺序执行，本 `SwarmSkill` 仅作为可选协作模板保留，并如实公布对照实验原始数据。
+- `SKILL.md`：技能入口、升级时机、角色声明与六态裁决总纲。
+- `skill_display.md`：宿主 UI 展示用中英文名称与简介。
+- `workflow.md`：单 Agent 到三角色按需升级的 Mermaid 流程图、分步协议与验收标准。
+- `bind.md`：并行数、墙钟时间、Token 预算、只读安全边界与失败处理约定。
+- `dependencies.yaml`：9 个通用 `agentbisect-mcp` 工具依赖声明。
+- `roles/investigator.md`：调查者身份、成功标准、禁用/必做边界与输出模式。
+- `roles/skeptic.md`：质疑者独立复核身份、正常场景反例要求与输出模式。
+- `roles/verifier.md`：验证者非 LLM 裁决规范、撤回验证与回归导出要求。

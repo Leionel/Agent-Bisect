@@ -49,6 +49,22 @@ def validate_repo_script(repo: Path, script_rel: str) -> tuple[str, Path]:
 
 EXPORT_MODES = ("historical_repro", "continuous_regression")
 EXPORT_INTENTS = ("guard_fix", "reproduce_bug")
+_IMPL_CODE_SUFFIXES = frozenset({
+    ".py", ".pyi", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx",
+    ".go", ".rs", ".java", ".kt", ".c", ".cc", ".cpp", ".h", ".hpp",
+    ".cs", ".rb", ".php", ".sh", ".ps1", ".bat", ".cmd",
+})
+
+
+def _validate_continuous_overrides(target: Path, script_rel: str, norm_overrides: dict[str, str]) -> None:
+    """Reject overriding existing implementation source files in continuous_regression mode."""
+    for rel in norm_overrides:
+        existing = target / rel
+        if existing.exists() and (rel == script_rel or Path(rel).suffix.lower() in _IMPL_CODE_SUFFIXES):
+            raise ValueError(
+                f"continuous_regression cannot override existing project implementation file {rel!r}; "
+                "place probes in a new file or override data inputs only"
+            )
 
 
 def render_target(mode: str) -> str:
@@ -135,6 +151,10 @@ def test_{name}(tmp_path: Path) -> None:
             before_bytes[str(item["path"])] = target.read_bytes() if target.is_file() else None
     for rel, content in FILE_OVERRIDES.items():
         dest = ws / rel
+        if EXPORT_MODE == "continuous_regression" and dest.exists() and (
+            rel == SCRIPT_REL or dest.suffix.lower() in {{".py", ".pyi", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".kt", ".c", ".cc", ".cpp", ".h", ".hpp", ".cs", ".rb", ".php", ".sh", ".ps1", ".bat", ".cmd"}}
+        ):
+            raise AssertionError(f"continuous_regression refuses to overwrite existing implementation file: {{rel}}")
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(content, encoding="utf-8")
     proc = _run_case(ws)
@@ -298,6 +318,8 @@ def export_repro_test_package(
         rel_script = validate_rel_override(script_rel)
     else:
         rel_script, _ = validate_repo_script(target, script_rel)
+    if mode == "continuous_regression":
+        _validate_continuous_overrides(target, rel_script, norm_overrides)
     args_list = [str(a) for a in (script_args or [])]
 
     out_dir = Path(output_dir).resolve()

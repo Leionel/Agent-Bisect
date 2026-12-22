@@ -28,6 +28,16 @@ def git(repo: Path | str, *args: str, data: bytes | None = None, timeout: float 
         GIT_CONFIG_GLOBAL=os.devnull,
         GIT_TERMINAL_PROMPT="0",
     )
+    run_kwargs: dict[str, Any] = {
+        "env": env,
+        "capture_output": True,
+        "timeout": timeout,
+        "check": False,
+    }
+    if data is None:
+        run_kwargs["stdin"] = subprocess.DEVNULL
+    else:
+        run_kwargs["input"] = data
     proc = subprocess.run(
         [
             "git",
@@ -41,11 +51,7 @@ def git(repo: Path | str, *args: str, data: bytes | None = None, timeout: float 
             "protocol.file.allow=always",
             *args,
         ],
-        input=data,
-        env=env,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
+        **run_kwargs,
     )
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout).decode("utf-8", errors="replace").strip()

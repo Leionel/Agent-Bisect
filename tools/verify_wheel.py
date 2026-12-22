@@ -88,15 +88,31 @@ def main():
         result["python"] = step("source_isolation", [py, "-I", "-c", probe])[-1]
         if args.host_path:
             shutil.copyfile(REPO/"tools/verify_swarm.py", root/"verify_swarm.py")
-            shutil.copyfile(args.connector,root/"connector.zip")
-            skill = scripts.parent/"Lib/site-packages/agentbisect/skills/agentbisect-diagnose"
+            connector_arg = args.connector if args.connector else (REPO / "hub" / "agentbisect")
+            if connector_arg.is_dir():
+                shutil.copytree(connector_arg, root / "connector_pkg")
+                connector_target = root / "connector_pkg"
+            else:
+                shutil.copyfile(connector_arg, root / "connector.zip")
+                connector_target = root / "connector.zip"
+            skill = scripts.parent/"Lib/site-packages/agentbisect/skills/counterfactual-bug-hunt"
+            for required_rel in ("SKILL.md", "skill_display.md", "workflow.md", "bind.md", "dependencies.yaml",
+                                 "roles/investigator.md", "roles/skeptic.md", "roles/verifier.md"):
+                if not (skill / required_rel).is_file():
+                    raise RuntimeError(f"Wheel missing SwarmSkill asset: {required_rel}")
             flags = [flag for p in args.host_path for flag in ("--host-path",p.resolve(strict=True))]
-            step("swarm",[py,"-I","verify_swarm.py","--connector","connector.zip",
-                          "--skill",skill,"--output","integration",*flags])
+            plugin_flags = ["--plugin", REPO / "plugins" / "flight-recorder"] if (REPO / "plugins" / "flight-recorder").is_dir() else []
+            step("swarm",[py,"-I","verify_swarm.py","--connector",connector_target,
+                          "--skill",skill,"--swarmskill",skill,*plugin_flags,"--output","integration",*flags])
             proof = json.loads((root/"integration/host.json").read_bytes())
-            result["host"] = dict(tools=proof["tools"],skill=proof["skill"],
-                                  regression=proof["result"]["regression"])
-            shutil.copyfile(proof["result"]["archive"],out/"regression.zip")
+            result["host"] = dict(
+                mode=proof.get("mode"),
+                tools=proof["tools"],
+                skill=proof["skill"],
+                plugin=proof.get("plugin"),
+                swarmskill=proof.get("swarmskill"),
+                ci_gate=proof.get("ci_gate"),
+            )
             shutil.copyfile(root/"integration/host.json",out/"host.json")
         test_log = step("pytest", [py, "-I", "-m", "pytest", "-q", "tests", "--tb=short"])
         result["pytest"] = test_log[-1]

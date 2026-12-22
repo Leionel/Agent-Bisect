@@ -1,0 +1,29 @@
+skills: []
+tools:
+  - name: scan_agent_repo
+    required: true
+    purpose: Statically inspect an allow-listed repository for framework, side-effect tiers, state paths, and Spec-vs-Code drift suspects without running repo code.
+  - name: snapshot_workspace
+    required: true
+    purpose: Capture SHA-256 file fingerprints and read-only SQLite table snapshots before and after isolated trials.
+  - name: diff_snapshots
+    required: true
+    purpose: Compute added, modified, and removed files plus SQLite row deltas between two workspace snapshots.
+  - name: compare_runs
+    required: true
+    purpose: Compare two RunStore runs to pinpoint the first behavioral divergence step and artifact differences.
+  - name: inspect_container_artifact
+    required: false
+    purpose: Recursively inspect office or archive containers (.pptx/.xlsx/.docx/.zip) for hidden sheets, comments, nested parts, or sensitive patterns.
+  - name: run_isolated_trial
+    required: true
+    purpose: Preview (confirm=false) or execute (confirm=true) a single-factor counterfactual trial in an isolated temporary copy without touching the original repo.
+  - name: verify_patch_candidate
+    required: true
+    purpose: Deterministically compare unpatched vs patched isolated copies against frozen assertions and confirm the original repo remains untouched.
+  - name: export_repro_test
+    required: true
+    purpose: Export a zero-AgentBisect-import standalone pytest regression guard (intent=guard_fix) and self-check it in a clean directory.
+  - name: run_ci_gate_check
+    required: true
+    purpose: Run the fail-closed CI gate on a repository with exported guard_fix regression tests and verify tested_commit and block/allow transitions.
