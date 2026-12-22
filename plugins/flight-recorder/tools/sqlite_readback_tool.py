@@ -1,6 +1,7 @@
 """RecorderSqliteReadbackTool: read-only SQLite verification before retrying writes."""
 from __future__ import annotations
 
+import sqlite3
 from typing import Any
 
 from openjiuwen.core.foundation.tool import Tool, ToolCard
@@ -43,7 +44,7 @@ class RecorderSqliteReadbackTool(Tool):
             return {"success": False, "error": _INSTALL_HINT}
         try:
             return {"success": True, **snapshot_sqlite(db_path)}
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, sqlite3.Error) as exc:
             return {"success": False, "error": str(exc)}
 
     async def stream(self, inputs: Any, **kwargs: Any):

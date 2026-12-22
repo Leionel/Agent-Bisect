@@ -123,6 +123,8 @@ class FlightEvolutionGateRail(DeepAgentRail):
                 self._missing_dependency = True
                 return None
             root = self._workspace or get_workspace() or os.environ.get("EVOLUTION_GATE_WORKSPACE")
+            if bool(self._script_rel) != bool(self._cases):
+                raise ValueError("script_rel and cases must both be provided for EvolutionVerificationGate")
             if not root and self._script_rel and self._cases:
                 raise ValueError("Evolution gate requires an agent workspace or EVOLUTION_GATE_WORKSPACE")
             workspace = Path(root).resolve() if root else self._store_dir

@@ -192,3 +192,81 @@ def test_flight_recorder_plugin_registers_evolution_gate_rail() -> None:
                     priority_val = ast.literal_eval(stmt.value)
     assert priority_val == 88
     assert "EVOLUTION_GATE" in source
+
+
+def test_flight_recorder_plugin_review_fixes_regression(tmp_path: Path) -> None:
+    import asyncio
+    import importlib.util
+    from types import SimpleNamespace
+    import pytest
+
+    pytest.importorskip("openjiuwen")
+    plugin_root = REPO_ROOT / "plugins" / "flight-recorder"
+
+    def _load(name: str, rel: str):
+        spec = importlib.util.spec_from_file_location(name, plugin_root / rel)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    fr_mod = _load("ab_fr_rail", "rails/flight_recorder_rail.py")
+    eg_mod = _load("ab_eg_rail", "rails/evolution_gate_rail.py")
+    check_mod = _load("ab_check_tool", "tools/check_delivery_tool.py")
+    sql_mod = _load("ab_sql_tool", "tools/sqlite_readback_tool.py")
+
+    # 1. FlightRecorderRail delegates all 6 model/tool hooks without NameError and clears state on uninit.
+    rail = fr_mod.FlightRecorderRail(store_dir=tmp_path / "fr_store", workspace=tmp_path)
+    agent = SimpleNamespace(card=SimpleNamespace(id="test-agent"), workspace=tmp_path)
+    ctx = SimpleNamespace(
+        inputs=SimpleNamespace(query="ping", messages=[]),
+        outputs=SimpleNamespace(answer="pong", messages=[]),
+        exception=None,
+    )
+
+    async def _run_hooks() -> None:
+        rail.init(agent)
+        assert rail._inner is not None
+        await rail.before_invoke(ctx)
+        await rail.before_model_call(ctx)
+        await rail.after_model_call(ctx)
+        await rail.on_model_exception(ctx)
+        await rail.before_tool_call(ctx)
+        await rail.after_tool_call(ctx)
+        await rail.on_tool_exception(ctx)
+        await rail.after_invoke(ctx)
+        rail.uninit(agent)
+
+    asyncio.run(_run_hooks())
+    assert rail._inner is None
+    assert rail._agent is None
+
+    # 2. FlightEvolutionGateRail rejects half-configured script_rel/cases pairs.
+    with pytest.raises(ValueError, match="script_rel and cases"):
+        eg_mod.FlightEvolutionGateRail(
+            workspace=tmp_path,
+            script_rel="agent.py",
+            store_dir=tmp_path / "eg_s1",
+        )._ensure_inner()
+    with pytest.raises(ValueError, match="script_rel and cases"):
+        eg_mod.FlightEvolutionGateRail(
+            workspace=tmp_path,
+            cases=[{"name": "c1"}],
+            store_dir=tmp_path / "eg_s2",
+        )._ensure_inner()
+
+    # 3. RecorderCheckDeliveryTool validates forbidden_patterns and catches corrupt zip files.
+    check_tool = check_mod.RecorderCheckDeliveryTool()
+    for bad in ("secret", ["x"] * 17, [123], [""]):
+        assert asyncio.run(check_tool.invoke({"file_path": "x.pptx", "forbidden_patterns": bad}))["success"] is False
+    bad_zip = tmp_path / "bad.pptx"
+    bad_zip.write_text("not a zip", encoding="utf-8")
+    res_zip = asyncio.run(check_tool.invoke({"file_path": str(bad_zip)}))
+    assert res_zip["success"] is False
+
+    # 4. RecorderSqliteReadbackTool catches sqlite3.Error for corrupt DB files.
+    sql_tool = sql_mod.RecorderSqliteReadbackTool()
+    bad_db = tmp_path / "bad.db"
+    bad_db.write_bytes(b"not a sqlite db")
+    res_db = asyncio.run(sql_tool.invoke({"db_path": str(bad_db)}))
+    assert res_db["success"] is False

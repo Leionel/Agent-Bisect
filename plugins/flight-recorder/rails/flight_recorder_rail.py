@@ -86,9 +86,13 @@ class FlightRecorderRail(DeepAgentRail):
             inner.init(agent)
 
     def uninit(self, agent: Any) -> None:
-        if self._inner is not None and hasattr(self._inner, "uninit"):
-            self._inner.uninit(agent)
-        self._agent = None
+        inner = self._inner
+        try:
+            if inner is not None and hasattr(inner, "uninit"):
+                inner.uninit(agent)
+        finally:
+            self._inner = None
+            self._agent = None
 
     async def before_invoke(self, ctx: Any) -> None:
         inner = self._ensure_inner()
@@ -101,24 +105,24 @@ class FlightRecorderRail(DeepAgentRail):
 
     async def before_model_call(self, ctx: Any) -> None:
         if self._inner is not None and _is_enabled():
-            await inner.before_model_call(ctx)
+            await self._inner.before_model_call(ctx)
 
     async def after_model_call(self, ctx: Any) -> None:
         if self._inner is not None and _is_enabled():
-            await inner.after_model_call(ctx)
+            await self._inner.after_model_call(ctx)
 
     async def on_model_exception(self, ctx: Any) -> None:
         if self._inner is not None and _is_enabled():
-            await inner.on_model_exception(ctx)
+            await self._inner.on_model_exception(ctx)
 
     async def before_tool_call(self, ctx: Any) -> None:
         if self._inner is not None and _is_enabled():
-            await inner.before_tool_call(ctx)
+            await self._inner.before_tool_call(ctx)
 
     async def after_tool_call(self, ctx: Any) -> None:
         if self._inner is not None and _is_enabled():
-            await inner.after_tool_call(ctx)
+            await self._inner.after_tool_call(ctx)
 
     async def on_tool_exception(self, ctx: Any) -> None:
         if self._inner is not None and _is_enabled():
-            await inner.on_tool_exception(ctx)
+            await self._inner.on_tool_exception(ctx)
