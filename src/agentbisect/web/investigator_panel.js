@@ -96,12 +96,12 @@ function renderSwarmCompareCard(meta,readonly){
         <span class="inv-swarm-meta">${esc(metaLine)}</span>
       </div>
       <div class="inv-swarm-grid">
-        <div class="inv-swarm-col">
-          <small>宿主判断（待证输入）</small>
+        <div class="inv-swarm-col ${refuted.length?'is-refuted':''}">
+          <small>宿主判断（待证输入）${refuted.length?' · 已有推翻':''}</small>
           <p>${hostClaims.length?esc(hostClaims.join('；')):esc(diag?.trajectory_summary||'仅导入官方轨迹归档，宿主未附带诊断归因。')}</p>
         </div>
-        <div class="inv-swarm-col">
-          <small>AgentBisect 实验复核</small>
+        <div class="inv-swarm-col ${confirmed.length?'is-confirmed':''}">
+          <small>AgentBisect 实验复核${confirmed.length?' · 已实证':''}</small>
           <p>${confirmed.length?`已凭隔离回执证实：${esc(confirmed[0].statement)}`:(meta.trials?.length?`已执行 ${meta.trials.length} 次隔离试跑，等待最终裁决。`:'已将宿主判断转为待证假设，待隔离实验核验。')}</p>
         </div>
         <div class="inv-swarm-col">
@@ -354,11 +354,20 @@ export async function mountInvestigatorPanel(container,c){
     const {issue,evidence,evidenceRef,reverseChecked}=pickPrimary(meta)
     const hasConfirmed=(meta.hypotheses||[]).some(h=>h.status==='confirmed')
     const decisionBlock=renderDecision(meta,readonly)
+    const exportMenu=!readonly?`<details class="ab-export-menu">
+      <summary class="border">${ic('file',14)}导出交付物</summary>
+      <div class="ab-export-pop">
+        ${hasConfirmed?`<div class="ab-export-row"><label>回归模式<select aria-label="导出模式" data-export-mode><option value="continuous_regression">持续回归</option><option value="historical_repro">历史复现包</option></select></label><button type="button" class="primary" data-inv-op="export-repro">${ic('check',14)}导出独立 pytest</button></div>`:''}
+        <button type="button" data-inv-op="export-rsi">${ic('file',14)}导出 JiuwenSwarm RSI 评测题 (.json)</button>
+        <button type="button" data-inv-op="export-postmortem">${ic('clip',14)}导出标准复盘单 (.md)</button>
+        <button type="button" data-inv-op="export-bundle">${ic('file',14)}导出脱敏离线证据页 (.html)</button>
+      </div>
+    </details>`:''
     const actionArea=decisionBlock||(showNew?renderStartForm(project,readonly):
       `<div class="inv-action inv-action-idle">
-        <strong>可决定动作</strong>
-        <p>${readonly?'当前为只读归档视图。':hasConfirmed?'已证实假设可直接导出零依赖回归 pytest、离线证据页，或前往 L4 四关补丁对撞。':meta.status==='open'?'调查单已就绪，可继续运行下一轮离线探索，或导出当前证据页。':'可导出离线证据页留档，或补充新的反事实调查。'}</p>
-        ${readonly?'':`<div class="wb-flex">${meta.status==='open'?`<button type="button" class="primary" data-inv-op="continue">${ic('play',14)}继续本轮调查</button>`:''}${hasConfirmed?`<select aria-label="导出模式" data-export-mode><option value="continuous_regression">持续回归</option><option value="historical_repro">历史复现包</option></select><button type="button" class="primary" data-inv-op="export-repro">${ic('check',14)}导出独立 pytest</button><a class="border" href="#p=${encodeURIComponent(c.p)}&t=verify">${ic('compare',14)}去 L4 补丁对撞</a>`:''}<button type="button" class="border" data-inv-op="export-postmortem">${ic('clip',14)}导出复盘单 (.md)</button><button type="button" class="border" data-inv-op="export-bundle">${ic('file',14)}导出离线证据页 (.html)</button><button type="button" class="border" data-inv-op="toggle-new">${ic('plus',14)}发起新调查</button></div>`}
+        <strong>下一步</strong>
+        <p>${readonly?'当前为只读归档视图。':hasConfirmed?'已证实假设可直接导出回归测试与 RSI 评测题，或前往 L4 四关补丁对撞。':meta.status==='open'?'调查单已就绪，可继续运行下一轮离线探索，或导出当前证据。':'可导出离线证据留档，或补充新的反事实调查。'}</p>
+        ${readonly?'':`<div class="wb-flex">${meta.status==='open'?`<button type="button" class="primary" data-inv-op="continue">${ic('play',14)}继续本轮调查</button>`:hasConfirmed?`<a class="primary" href="#p=${encodeURIComponent(c.p)}&t=verify">${ic('compare',14)}去 L4 补丁对撞</a>`:''}${exportMenu}</div>`}
       </div>`)
 
     container.innerHTML=`<section class="inv-card" aria-label="持久化调查单 (L3)">
@@ -377,16 +386,16 @@ export async function mountInvestigatorPanel(container,c){
       ${error?`<p class="inv-err" role="alert">${esc(error)}</p>`:''}
       <div class="inv-summary">
         <div class="inv-cell">
-          <small>1 · 当前异常 / 焦点</small>
+          <small>当前焦点</small>
           <p>${esc(issue)}</p>
         </div>
         <div class="inv-cell">
-          <small>2 · 核心证据</small>
+          <small>实证依据</small>
           <p>${esc(evidence)}</p>
           ${evidenceRef||reverseChecked?`<div class="inv-meta">${evidenceRef?`<code>run ${esc(evidenceRef.slice(0,8))}</code>`:''}${reverseChecked?'<span class="inv-tag">已反向撤销核验</span>':''}</div>`:''}
         </div>
         <div class="inv-cell inv-cell-action">
-          <small>3 · 下一步决策</small>
+          <small>决策与交付</small>
           ${actionArea}
         </div>
       </div>
@@ -421,7 +430,8 @@ export async function mountInvestigatorPanel(container,c){
           }catch(ex){btn.disabled=false;setNotice(ex.message)}
         }
         if(op==='export-repro'&&detail?.meta?.inv_id){
-          const mode=btn.parentElement.querySelector('[data-export-mode]').value
+          const modeEl=container.querySelector('[data-export-mode]')
+          const mode=modeEl?modeEl.value:'continuous_regression'
           btn.disabled=true
           setNotice('正在导出独立回归 pytest 并执行空目录自检…')
           try{

@@ -174,7 +174,20 @@ function section(c){
   if(view==='list'||view==='runs'||verifying||t==='debug'){
     const runs=view==='runs'
     const heading=verifying?'验证记录':runs?'运行记录':'调查记录'
-    return `<div class="wb-line"><h1>${heading}</h1><div class="wb-flex">${newActions(c)}</div></div>
+    const compactEmpty=!view&&!q.q&&!q.old&&!investigations.length&&(verifying||t==='debug')
+    const pipeline=`<nav class="wb-pipe" aria-label="排查与验证闭环">
+      <a class="${t==='project'?'is-now':''}" href="${esc(url({...home,t:'project',view:'tracking'}))}"><b>1</b><span>读仓与轨迹</span></a>
+      <i aria-hidden="true">→</i>
+      <a class="${t==='debug'?'is-now':''}" href="${esc(url({...home,t:'debug'}))}"><b>2</b><span>反事实定位</span></a>
+      <i aria-hidden="true">→</i>
+      <a class="${verifying?'is-now':''}" href="${esc(url({...home,t:'verify'}))}"><b>3</b><span>四关补丁对撞</span></a>
+      <i aria-hidden="true">→</i>
+      <a href="${esc(url({...home,t:'verify'}))}"><b>4</b><span>导出回归 &amp; RSI</span></a>
+    </nav>`
+    if(compactEmpty){
+      return `${pipeline}<div class="wb-compact-bar"><span>${verifying?'暂无历史验证记录，可直接在下方运行四关补丁对撞与套件复验。':'暂无旧版样例记录，可直接在下方使用持久化调查单（L3）或导入 Swarm 轨迹。'}</span><div class="wb-flex">${newActions(c)}</div></div><div id="wb-results" hidden></div>`
+    }
+    return `${pipeline}<div class="wb-line"><h1>${heading}</h1><div class="wb-flex">${newActions(c)}</div></div>
       ${q.old?'<p>旧链接没有保存所选调查，请按来源和编号选择记录。</p>':''}
       ${verifying?'<p>已保存的用例排在前面。打开一条调查，核对当时的条件与证据。</p>':''}
       <div class="wb-search">${ic('search')}<input type="search" aria-label="筛选记录" placeholder="搜索编号、项目来源、分支或文件" value="${esc(q.q)}">${link({...home,t,view},'清除')}</div>

@@ -15,11 +15,59 @@ const KIND_LABELS={
   code_patch:'代码补丁',
 }
 
-function gatePill(st){
-  if(st==='pass')return mark('pass','通过')
-  if(st==='fail')return mark('fail','未过')
-  if(st==='flaky')return mark(null,'波动')
-  return mark(null,'未设')
+function gateSignal(st,isDecisive=false){
+  if(st==='pass')return `<span class="pc-sig is-pass" title="通过" aria-label="通过">${ic('check',13)}<span>过</span></span>`
+  if(st==='fail')return `<span class="pc-sig is-fail ${isDecisive?'is-decisive':''}" title="${isDecisive?'决定性淘汰点：未通过该门禁':'未通过'}" aria-label="未通过">${ic('close',13)}<span>${isDecisive?'淘汰':'未过'}</span></span>`
+  if(st==='flaky')return `<span class="pc-sig is-flaky" title="波动不稳定" aria-label="波动"><span>波动</span></span>`
+  return '<span class="pc-sig is-na" aria-label="未设">—</span>'
+}
+
+function humanizeRejection(raw){
+  if(!raw)return ''
+  const s=String(raw)
+  const m=s.match(/failed_gates\s*:\s*(.+)/i)
+  if(m){
+    const names=m[1].split(',').map(k=>GATE_LABELS[k.trim()]||k.trim()).filter(Boolean)
+    return `未过：${names.join('、')}`
+  }
+  if(/flaky/i.test(s))return '多轮复跑存在波动，已自动暂缓'
+  if(/overhead/i.test(s))return '耗时开销超限'
+  return s
+}
+
+function renderColoredDiff(diffText){
+  return String(diffText||'').split('\n').map(line=>{
+    let cls='pc-dl-ctx'
+    if(line.startsWith('+++')||line.startsWith('---')||line.startsWith('@@'))cls='pc-dl-hdr'
+    else if(line.startsWith('+'))cls='pc-dl-add'
+    else if(line.startsWith('-'))cls='pc-dl-del'
+    return `<span class="pc-dl ${cls}">${esc(line||' ')}</span>`
+  }).join('')
+}
+
+function renderFunnel(cands,winner){
+  if(!cands.length)return ''
+  const total=cands.length
+  const keys=['regression','repro','anti_lazy','mutation']
+  const steps=[{label:'候选入场',count:total,note:`${total} 个版本`,pass:true}]
+  let alive=cands.slice()
+  for(const k of keys){
+    alive=alive.filter(x=>x.gates?.[k]==='pass')
+    steps.push({
+      label:GATE_LABELS[k],
+      count:alive.length,
+      note:alive.length===total?'全部通过':alive.length?`留存 ${alive.length} 个`:'全部淘汰',
+      pass:alive.length>0,
+      narrow:alive.length===1,
+    })
+  }
+  return `<div class="pc-funnel" aria-label="四关门禁淘汰漏斗">
+    ${steps.map((s,i)=>`${i>0?'<span class="pc-funnel-sep" aria-hidden="true">→</span>':''}<div class="pc-funnel-step ${s.narrow?'is-winner':s.pass?'is-active':'is-empty'}">
+      <div class="pc-funnel-top"><span>${esc(s.label)}</span><b>${s.count}/${total}</b></div>
+      <div class="pc-funnel-bar"><i style="width:${Math.max(8,Math.round((s.count/Math.max(1,total))*100))}%"></i></div>
+      <small>${i===steps.length-1&&winner?`唯一晋级：${esc(winner)}`:esc(s.note)}</small>
+    </div>`).join('')}
+  </div>`
 }
 
 function stabilityText(c){
@@ -38,6 +86,7 @@ export async function mountPatchCompetePanel(container,c){
   let runs=[]
   let current=null
   let repeatCount=2
+  let selectedDiffName=''
   let trackedLocal=[]
   let suiteData={discovered_tests:[],history:[]}
 
@@ -96,25 +145,46 @@ export async function mountPatchCompetePanel(container,c){
       <span>最高 pass^k <b>${bestPassK>=0?bestPassK.toFixed(2):'单轮'}</b></span>
       <span class="${winnerRow?'is-ok':''}">赢家 Diff <b>${winnerRow?winnerRow.diff_lines+' 行':'—'}</b></span>
     </div>`:''
+    const diffCands=cands.filter(x=>x.diff)
+    if(diffCands.length&&!diffCands.some(x=>x.name===selectedDiffName)){
+      selectedDiffName=diffCands.some(x=>x.name===winner)?winner:diffCands[0].name
+    }
+    const activeDiff=diffCands.find(x=>x.name===selectedDiffName)||null
     const verdictCell=row=>{
       if(row.name===winner)return mark('pass','建议采用')
       const label=row.stability==='flaky'?'波动暂缓':'未入选'
-      const reason=row.rejection_reason?`<small>${esc(row.rejection_reason)}</small>`:''
+      const reasonText=humanizeRejection(row.rejection_reason)
+      const reason=reasonText?`<small>${esc(reasonText)}</small>`:''
       return `${mark(row.stability==='flaky'?null:'fail',label)}${reason}`
     }
-    const matrix=cands.length?`${kpiStrip}<div class="pc-table-wrap"><table class="pc-table">
+    const isDecisiveGate=(row,gateKey)=>{
+      if(row.gates?.[gateKey]!=='fail')return false
+      const order=['regression','repro','anti_lazy','mutation']
+      const idx=order.indexOf(gateKey)
+      return idx>=2&&order.slice(0,idx).every(k=>row.gates?.[k]==='pass')
+    }
+    const diffStage=activeDiff?`<div class="pc-diff-stage" aria-label="候选补丁代码差异">
+      <div class="pc-diff-bar">
+        <div class="pc-diff-tabs" role="tablist" aria-label="切换候选补丁 Diff">
+          ${diffCands.map(x=>`<button type="button" role="tab" aria-selected="${x.name===activeDiff.name?'true':'false'}" class="pc-diff-tab ${x.name===activeDiff.name?'is-active':''} ${x.name===winner?'is-win':''}" data-pick-diff="${esc(x.name)}"><code>${esc(x.name)}</code><span>${x.diff_lines} 行</span>${x.name===winner?'<em>赢家</em>':''}</button>`).join('')}
+        </div>
+        <button type="button" class="border pc-copy-btn" data-copy-diff="${esc(activeDiff.name)}">${ic('copy',13)}复制 Diff</button>
+      </div>
+      <div class="pc-diff-meta"><span>变更文件：<code>${esc((activeDiff.modified_files||[]).join(', ')||'-')}</code></span><span>${esc(activeDiff.description||'')}</span></div>
+      <pre class="pc-diff-code">${renderColoredDiff(activeDiff.diff)}</pre>
+    </div>`:''
+    const matrix=cands.length?`${renderFunnel(cands,winner)}<div class="pc-table-wrap"><table class="pc-table">
       <thead><tr><th>候选</th><th>${GATE_LABELS.regression}</th><th>${GATE_LABELS.repro}</th><th>${GATE_LABELS.anti_lazy}</th><th>${GATE_LABELS.mutation}</th><th>稳定 / 耗时</th><th>结论</th></tr></thead>
-      <tbody>${cands.map(row=>`<tr class="${row.name===winner?'pc-win':''}">
+      <tbody>${cands.map(row=>`<tr class="${row.name===winner?'pc-win':''} ${row.diff?'pc-has-diff':''} ${row.name===selectedDiffName?'pc-picked':''}" ${row.diff?`data-row-diff="${esc(row.name)}"`:''}>
         <td class="pc-col-cand"><div class="pc-cand-head"><code>${esc(row.name)}</code><span class="pc-kind-txt">${esc(KIND_LABELS[row.kind]||row.kind)}</span></div><small>${esc(row.description||'')}</small></td>
-        <td class="pc-col-gate">${gatePill(row.gates?.regression)}</td>
-        <td class="pc-col-gate">${gatePill(row.gates?.repro)}</td>
-        <td class="pc-col-gate">${gatePill(row.gates?.anti_lazy)}</td>
-        <td class="pc-col-gate">${gatePill(row.gates?.mutation)}</td>
+        <td class="pc-col-gate" style="--g:0">${gateSignal(row.gates?.regression,isDecisiveGate(row,'regression'))}</td>
+        <td class="pc-col-gate" style="--g:1">${gateSignal(row.gates?.repro,isDecisiveGate(row,'repro'))}</td>
+        <td class="pc-col-gate" style="--g:2">${gateSignal(row.gates?.anti_lazy,isDecisiveGate(row,'anti_lazy'))}</td>
+        <td class="pc-col-gate" style="--g:3">${gateSignal(row.gates?.mutation,isDecisiveGate(row,'mutation'))}</td>
         <td class="pc-col-num"><div>${esc(stabilityText(row))}</div><small>${esc(row.elapsed_ms??'-')} ms${typeof row.elapsed_ratio==='number'&&row.kind!=='baseline'?` · ${row.overhead_warning?'⚠ ':''}${row.elapsed_ratio.toFixed(1)}x`:''}</small></td>
         <td class="pc-col-verdict">${verdictCell(row)}</td>
       </tr>`).join('')}</tbody>
-    </table></div>
-    <div class="inv-folds">${cands.filter(x=>x.diff).map((x,idx)=>`<details><summary>查看 <code>${esc(x.name)}</code> 补丁 Diff（${esc(x.diff_lines)} 行）</summary><div class="pc-diff-head"><span>${esc(x.modified_files?.join(', ')||'')}</span><button type="button" class="border pc-copy-btn" data-copy-diff="${idx}">${ic('copy',13)}复制补丁 Diff</button></div><pre class="pc-diff">${esc(x.diff)}</pre></details>`).join('')}</div>`
+    </table></div>${diffStage}`
       :'<p class="inv-empty">尚未运行 L4 四关补丁对撞。点击右上角按钮即可在隔离副本中实测“基线 / 偷懒拦截 / 粗糙修复 / 最小修复”四候选 × 四关矩阵。</p>'
 
     const hist=runs.length>1?`<div class="pc-hist">${runs.slice(0,6).map(r=>`<button type="button" class="border ${current?.uid===r.uid?'pc-hist-active':''}" data-pc-uid="${esc(r.uid)}">${esc(r.uid.slice(0,6))} · 赢家 ${esc(r.winner||'无')} · ${r.repeat||1}轮</button>`).join('')}</div>`:''
@@ -142,13 +212,17 @@ export async function mountPatchCompetePanel(container,c){
       ${lastSuite?`<div class="suite-pills">${(lastSuite.tests||[]).map(t=>`${mark(t.passed?'pass':'fail',t.name)}`).join('')}</div>`:''}
     </section>`
 
+    const headMeta=cands.length?`<span class="pc-head-meta">${winner?`胜出 ${esc(winner)}（Diff ${winnerRow?.diff_lines??'-'} 行 · pass^${runResult?.repeat||1} = ${bestPassK>=0?bestPassK.toFixed(2):'1.00'}）`:'暂无合格赢家'} · 淘汰 ${rejectedCount} 个候选</span>`:''
     container.innerHTML=`<section class="pc-card" aria-label="L4 四关补丁对撞台">
       <div class="inv-head">
-        <div class="wb-flex"><h2>${ic('compare',18)}L4 四关补丁对撞台</h2>${winner?mark('pass','赢家: '+winner):runResult?mark('fail','暂无合格赢家'):''}${runResult?.repeat>1?`<span class="inv-tag">repeat=${esc(runResult.repeat)} · pass^k</span>`:''}</div>
-        <div class="wb-flex">
-          ${readonly?'':`<select class="border" data-pc-repeat aria-label="pass^k 重复轮次"><option value="1" ${repeatCount===1?'selected':''}>1 轮（快速）</option><option value="2" ${repeatCount===2?'selected':''}>2 轮（pass^2）</option><option value="3" ${repeatCount===3?'selected':''}>3 轮（pass^3）</option></select><button type="button" class="primary" data-pc-run>${ic('play',14)}运行示例对撞并导出 pytest</button>`}
-          ${hasExport?`<button type="button" class="border" data-pc-dl-pytest>${ic('file',14)}下载赢家独立 pytest</button>`:''}
-          <button type="button" class="border" data-pc-refresh>${ic('refresh',14)}刷新</button>
+        <div>
+          <div class="wb-flex"><h2>${ic('compare',18)}L4 四关补丁对撞台</h2>${winner?mark('pass','已选出最小修复'):runResult?mark('fail','暂无合格赢家'):''}</div>
+          ${headMeta}
+        </div>
+        <div class="pc-toolbar">
+          ${readonly?'':`<select class="border pc-repeat-sel" data-pc-repeat aria-label="pass^k 重复轮次"><option value="1" ${repeatCount===1?'selected':''}>1 轮</option><option value="2" ${repeatCount===2?'selected':''}>2 轮 · pass^2</option><option value="3" ${repeatCount===3?'selected':''}>3 轮 · pass^3</option></select><button type="button" class="primary" data-pc-run>${ic('play',14)}运行四关对撞</button>`}
+          ${hasExport?`<button type="button" class="border" data-pc-dl-pytest title="下载赢家独立 pytest">${ic('file',14)}导出 pytest</button>`:''}
+          <button type="button" class="border pc-icon-btn" data-pc-refresh title="刷新对撞结果" aria-label="刷新">${ic('refresh',14)}</button>
         </div>
       </div>
       ${notice?`<p class="inv-note" role="status">${esc(notice)}</p>`:''}
@@ -163,16 +237,24 @@ export async function mountPatchCompetePanel(container,c){
         catch(ex){draw(ex.message)}
       }
     })
+    container.querySelectorAll('[data-pick-diff],[data-row-diff]').forEach(el=>{
+      el.onclick=()=>{
+        const nextName=el.dataset.pickDiff||el.dataset.rowDiff
+        if(nextName&&nextName!==selectedDiffName){
+          selectedDiffName=nextName
+          draw()
+        }
+      }
+    })
     container.querySelectorAll('[data-copy-diff]').forEach(btn=>{
       btn.onclick=async()=>{
-        const diffs=cands.filter(x=>x.diff)
-        const target=diffs[Number(btn.dataset.copyDiff)]
+        const target=cands.find(x=>x.name===btn.dataset.copyDiff)
         if(!target?.diff)return
         try{
           await navigator.clipboard.writeText(target.diff)
-          c.say?.('已复制补丁 Diff')
+          c.say?.(`已复制 ${target.name} 补丁 Diff`)
         }catch{
-          c.say?.('请手动展开并选中复制 Diff')
+          c.say?.('请手动选中复制 Diff')
         }
       }
     })
