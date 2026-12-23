@@ -567,9 +567,4 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   if(e.target.type==='range')action('step:'+e.target.value)
 })
-document.addEventListener('keydown',e=>{
-  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&app?.isConnected&&!context.prefix&&!panel.open&&!busy){
-    e.preventDefault();action('condition')
-  }
-})
 startWorkspace({mountLegacy,say,leave(){stop();app=null;d=null;panel.close()}})

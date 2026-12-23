@@ -143,7 +143,7 @@ function buildCommands(c,actions){
 
 export function openCommandPalette(c,actions={}){
   if(activeClose){activeClose();return}
-  if(document.querySelector('.ab-modal-backdrop,.safe-modal-backdrop'))return
+  if(document.querySelector('.ab-modal-backdrop,.safe-modal-backdrop,dialog[open]'))return
   const all=buildCommands(c,actions)
   const prev=document.activeElement
   const backdrop=document.createElement('div')
@@ -151,10 +151,10 @@ export function openCommandPalette(c,actions={}){
   backdrop.innerHTML=`<div class="ab-cmd-dialog" role="dialog" aria-modal="true" aria-label="快捷命令面板">
     <div class="ab-cmd-input-row">
       ${ic('search',17)}
-      <input type="text" placeholder="搜索页面、模式、工具或项目…" aria-label="筛选命令" autocomplete="off">
+      <input type="text" role="combobox" aria-autocomplete="list" aria-controls="ab-cmd-list" aria-expanded="true" placeholder="搜索页面、模式、工具或项目…" aria-label="筛选命令" autocomplete="off">
       <kbd>Esc</kbd>
     </div>
-    <ul class="ab-cmd-list" role="listbox"></ul>
+    <ul id="ab-cmd-list" class="ab-cmd-list" role="listbox" aria-label="快捷命令列表"></ul>
     <div class="ab-cmd-foot">
       <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
       <span><kbd>Enter</kbd> 执行</span>
@@ -169,21 +169,21 @@ export function openCommandPalette(c,actions={}){
 
   function render(){
     if(!filtered.length){
-      listEl.innerHTML='<li class="ab-cmd-empty">未找到匹配指令，试试输入「验证」「追踪」或「安心」</li>'
+      input.removeAttribute('aria-activedescendant')
+      listEl.innerHTML='<li class="ab-cmd-empty" role="presentation">未找到匹配指令，试试输入「验证」「追踪」或「安心」</li>'
       return
     }
     let lastGroup=''
     listEl.innerHTML=filtered.map((item,idx)=>{
       const g=item.group!==lastGroup?`<li class="ab-cmd-group" role="presentation">${esc(item.group)}</li>`:''
       lastGroup=item.group
-      return `${g}<li role="option" aria-selected="${idx===activeIdx}">
-        <button type="button" class="ab-cmd-item ${idx===activeIdx?'is-active':''}" data-cmd-idx="${idx}">
-          <span class="ab-cmd-ico">${ic(item.icon,16)}</span>
-          <span class="ab-cmd-text"><strong>${esc(item.title)}</strong><small>${esc(item.desc)}</small></span>
-          ${ic('right',14)}
-        </button>
+      return `${g}<li role="option" id="ab-cmd-opt-${idx}" class="ab-cmd-item ${idx===activeIdx?'is-active':''}" aria-selected="${idx===activeIdx}" data-cmd-idx="${idx}">
+        <span class="ab-cmd-ico">${ic(item.icon,16)}</span>
+        <span class="ab-cmd-text"><strong>${esc(item.title)}</strong><small>${esc(item.desc)}</small></span>
+        ${ic('right',14)}
       </li>`
     }).join('')
+    input.setAttribute('aria-activedescendant','ab-cmd-opt-'+activeIdx)
     listEl.querySelector('.is-active')?.scrollIntoView({block:'nearest'})
   }
 
@@ -234,6 +234,7 @@ export function installCommandPalette(getCtx,actions={}){
   if(paletteInstalled)return
   paletteInstalled=true
   document.addEventListener('keydown',e=>{
+    if(e.defaultPrevented)return
     if((e.ctrlKey||e.metaKey)&&String(e.key).toLowerCase()==='k'){
       e.preventDefault()
       openCommandPalette(getCtx(),actions)
