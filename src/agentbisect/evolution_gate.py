@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .behavior_memory import BehaviorMemoryStore
+from .repro_export import safe_workspace_path
 from .sanitize import scan_for_secrets
 
 _SAFE_ENV_KEYS = ("SystemRoot", "WINDIR", "PATH", "TEMP", "TMP", "HOME", "USERPROFILE")
@@ -85,7 +86,7 @@ def _eval_case(
                 skill_file_path = cand_p
 
         for k, v in (case.get("file_overrides") or {}).items():
-            dest = ws / k
+            dest = safe_workspace_path(ws, str(k))
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(str(v), encoding="utf-8")
 
@@ -127,12 +128,17 @@ def _eval_case(
             elif kind == "stdout_not_contains":
                 if str(item["text"]) in combined:
                     failures.append(f"stdout unexpectedly contains {item['text']!r}")
+            elif kind == "file_exists":
+                p = safe_workspace_path(ws, str(item["path"]))
+                want = bool(item.get("equals", True))
+                if p.is_file() is not want:
+                    failures.append(f"file_exists({item['path']})={p.is_file()} != {want}")
             elif kind == "file_contains":
-                p = ws / str(item["path"])
+                p = safe_workspace_path(ws, str(item["path"]))
                 if not p.is_file() or str(item["text"]) not in p.read_text(encoding="utf-8", errors="replace"):
                     failures.append(f"file {item['path']} missing {item['text']!r}")
             elif kind == "file_not_contains":
-                p = ws / str(item["path"])
+                p = safe_workspace_path(ws, str(item["path"]))
                 if p.is_file() and str(item["text"]) in p.read_text(encoding="utf-8", errors="replace"):
                     failures.append(f"file {item['path']} unexpectedly contains {item['text']!r}")
 

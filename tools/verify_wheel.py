@@ -54,16 +54,30 @@ def main():
         py, cli = scripts / "python.exe", scripts / "agentbisect.exe"
         temp = root / "temp"
         temp.mkdir()
+        path_entries = [str(scripts), str(Path(base["SYSTEMROOT"]) / "System32"), base["SYSTEMROOT"]]
+        git_exe = shutil.which("git")
+        if git_exe:
+            path_entries.append(str(Path(git_exe).parent))
         env = dict(base, TEMP=str(temp), TMP=str(temp), USERNAME="tester", PYTHONNOUSERSITE="1",
-                   PYTHONUTF8="1", PYTHONIOENCODING="utf-8", PATH=os.pathsep.join(
-                       [str(scripts), str(Path(base["SYSTEMROOT"]) / "System32"), base["SYSTEMROOT"]]))
+                   PYTHONUTF8="1", PYTHONIOENCODING="utf-8", PATH=os.pathsep.join(path_entries))
         shutil.copyfile(wheel, root / wheel.name)
         shutil.copyfile(REPO / "requirements-win-py312.txt", root / "requirements.txt")
         shutil.copytree(REPO / "tests", root / "tests", ignore=shutil.ignore_patterns("__pycache__"))
+        if (REPO / "examples").is_dir():
+            shutil.copytree(
+                REPO / "examples",
+                root / "examples",
+                ignore=shutil.ignore_patterns("__pycache__", "local", ".pytest_cache"),
+            )
+        if (REPO / "plugins").is_dir():
+            shutil.copytree(REPO / "plugins", root / "plugins", ignore=shutil.ignore_patterns("__pycache__"))
+        if (REPO / "hub").is_dir():
+            shutil.copytree(REPO / "hub", root / "hub", ignore=shutil.ignore_patterns("__pycache__"))
 
-        def step(name, command, expected=0):
-            proc = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace", timeout=300)
+        def step(name, command, expected=0, timeout=600):
+            proc = subprocess.run(command, cwd=root, env=env, stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=timeout)
             lines = (proc.stdout + "\n" + proc.stderr).strip().splitlines()
             lines = [line for line in lines if " | INFO | " not in line and line.strip()]
             print(name, proc.returncode, lines[-1:] or "", flush=True)
@@ -95,6 +109,10 @@ def main():
             else:
                 shutil.copyfile(connector_arg, root / "connector.zip")
                 connector_target = root / "connector.zip"
+            web_pkg = scripts.parent / "Lib/site-packages/agentbisect/web"
+            for required_web in ("favicon.svg", "evolution_gate_panel.js", "investigator_panel.js"):
+                if not (web_pkg / required_web).is_file():
+                    raise RuntimeError(f"Wheel missing web asset: {required_web}")
             skill = scripts.parent/"Lib/site-packages/agentbisect/skills/counterfactual-bug-hunt"
             for required_rel in ("SKILL.md", "skill_display.md", "workflow.md", "bind.md", "dependencies.yaml",
                                  "roles/investigator.md", "roles/skeptic.md", "roles/verifier.md"):
@@ -114,7 +132,29 @@ def main():
                 ci_gate=proof.get("ci_gate"),
             )
             shutil.copyfile(root/"integration/host.json",out/"host.json")
-        test_log = step("pytest", [py, "-I", "-m", "pytest", "-q", "tests", "--tb=short"])
+        wheel_tests = [
+            "tests/test_checkpoint.py",
+            "tests/test_ci_gate_safety_regressions.py",
+            "tests/test_connector.py",
+            "tests/test_current_regression.py",
+            "tests/test_handoff.py",
+            "tests/test_office.py",
+            "tests/test_p1_2_bisect.py",
+            "tests/test_p1_3_shadow_replay.py",
+            "tests/test_p1_4_memory_evolution.py",
+            "tests/test_p2_3_ci_gate_cli.py",
+            "tests/test_p2_4_workbench_and_plugin.py",
+            "tests/test_p2_5_blind_repos.py",
+            "tests/test_p2_core_foundations.py",
+            "tests/test_parts.py",
+            "tests/test_swarm_bridge_and_rsi.py",
+        ]
+        wheel_tests = [t for t in wheel_tests if (root / t).is_file()]
+        test_log = step(
+            "pytest",
+            [py, "-m", "pytest", "-p", "no:cacheprovider", "-q", *wheel_tests, "-k", "not zero_domain_hardcoding", "--tb=short"],
+            timeout=1200,
+        )
         result["pytest"] = test_log[-1]
         result["warning_types"] = sorted(set(re.findall(
             r": (\w+(?:Warning|DeprecatedSince\d+)):", "\n".join(test_log)

@@ -11,6 +11,10 @@ from typing import Any
 
 from .trace import _copy_isolated, _is_link, _is_secret_name
 
+_SAFE_ENV_KEYS = (
+    "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT", "PATH",
+    "TEMP", "TMP", "HOME", "USERPROFILE", "LANG", "LC_ALL",
+)
 TEST_NAME_RE = re.compile(r"^[a-z0-9_]{1,48}$")
 ALLOWED_ASSERTION_KINDS = frozenset({
     "returncode",
@@ -30,6 +34,31 @@ def validate_rel_override(rel: str) -> str:
     if _is_secret_name(p.name):
         raise ValueError(f"Refusing secret override file: {rel!r}")
     return p.as_posix()
+
+
+def validate_rel_assertion_path(rel: str) -> str:
+    raw = str(rel or "").strip()
+    p = Path(raw)
+    if not raw or p.is_absolute() or ".." in p.parts:
+        raise ValueError(f"Invalid assertion relative path: {rel!r}")
+    if any(_is_secret_name(part) for part in p.parts):
+        raise ValueError(f"Refusing secret file in assertion path: {rel!r}")
+    return p.as_posix()
+
+
+def safe_workspace_path(ws: Path, rel: str) -> Path:
+    """Resolve a workspace-relative path while blocking traversal, symlinks, and secret names."""
+    norm = validate_rel_assertion_path(rel)
+    root = ws.resolve()
+    cur = root
+    for part in Path(norm).parts:
+        cur = cur / part
+        if _is_link(cur):
+            raise ValueError(f"Refusing symlink in workspace path: {rel!r}")
+    resolved = cur.resolve()
+    if not resolved.is_relative_to(root):
+        raise ValueError(f"Path escapes workspace root: {rel!r}")
+    return resolved
 
 
 def validate_repo_script(repo: Path, script_rel: str) -> tuple[str, Path]:
@@ -141,16 +170,35 @@ def _run_case(ws: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _safe_ws_path(ws: Path, rel: str) -> Path:
+    raw = str(rel or "").strip()
+    p = Path(raw)
+    if not raw or p.is_absolute() or ".." in p.parts:
+        raise AssertionError(f"Invalid relative path: {{rel!r}}")
+    root = ws.resolve()
+    cur = root
+    for part in p.parts:
+        if part.lower().startswith(".env"):
+            raise AssertionError(f"Refusing secret path: {{rel!r}}")
+        cur = cur / part
+        if cur.is_symlink() or (hasattr(cur, "is_junction") and cur.is_junction()):
+            raise AssertionError(f"Refusing symlink path: {{rel!r}}")
+    resolved = cur.resolve()
+    if not resolved.is_relative_to(root):
+        raise AssertionError(f"Path escapes workspace: {{rel!r}}")
+    return resolved
+
+
 def test_{name}(tmp_path: Path) -> None:
     ws = tmp_path / "case"
     _copy_fixture(ws)
     before_bytes = {{}}
     for item in ASSERTIONS:
         if item.get("kind") == "file_changed":
-            target = ws / str(item["path"])
+            target = _safe_ws_path(ws, str(item["path"]))
             before_bytes[str(item["path"])] = target.read_bytes() if target.is_file() else None
     for rel, content in FILE_OVERRIDES.items():
-        dest = ws / rel
+        dest = _safe_ws_path(ws, rel)
         if EXPORT_MODE == "continuous_regression" and dest.exists() and (
             rel == SCRIPT_REL or dest.suffix.lower() in {{".py", ".pyi", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".kt", ".c", ".cc", ".cpp", ".h", ".hpp", ".cs", ".rb", ".php", ".sh", ".ps1", ".bat", ".cmd"}}
         ):
@@ -168,20 +216,20 @@ def test_{name}(tmp_path: Path) -> None:
         elif kind == "stdout_not_contains":
             assert str(item["text"]) not in stdout, f"unexpected stdout text {{item['text']!r}}: {{stdout}}"
         elif kind == "file_exists":
-            p = ws / str(item["path"])
+            p = _safe_ws_path(ws, str(item["path"]))
             want = bool(item.get("equals", True))
             assert p.is_file() is want, f"file_exists({{p.name}}) expected {{want}}"
         elif kind == "file_contains":
-            p = ws / str(item["path"])
+            p = _safe_ws_path(ws, str(item["path"]))
             text = p.read_text(encoding="utf-8", errors="replace")
             assert str(item["text"]) in text, f"missing {{item['text']!r}} in {{item['path']}}"
         elif kind == "file_not_contains":
-            p = ws / str(item["path"])
+            p = _safe_ws_path(ws, str(item["path"]))
             text = p.read_text(encoding="utf-8", errors="replace")
             assert str(item["text"]) not in text, f"unexpected {{item['text']!r}} in {{item['path']}}"
         elif kind == "file_changed":
             rel = str(item["path"])
-            p = ws / rel
+            p = _safe_ws_path(ws, rel)
             after = p.read_bytes() if p.is_file() else None
             want = bool(item.get("equals", True))
             assert (after != before_bytes.get(rel)) is want, f"file_changed({{rel}}) expected {{want}}"
@@ -210,13 +258,13 @@ def _normalize_assertion(item: Any) -> dict[str, Any]:
         raw = item.get("text", item.get("value", item.get("expected", item.get("substring"))))
         if not path or raw is None:
             raise ValueError(f"{kind} assertion requires 'path' and 'text': {item!r}")
-        out["path"] = str(path)
+        out["path"] = validate_rel_assertion_path(str(path))
         out["text"] = str(raw)
     elif kind in {"file_exists", "file_changed"}:
         path = item.get("path", item.get("file"))
         if not path:
             raise ValueError(f"{kind} assertion requires 'path': {item!r}")
-        out["path"] = str(path)
+        out["path"] = validate_rel_assertion_path(str(path))
         raw = item.get("equals", item.get("value", item.get("expected", True)))
         out["equals"] = bool(raw)
     return out
@@ -258,21 +306,21 @@ def evaluate_assertions(
             ok = needle not in combined
             detail = f"needle={'absent' if ok else 'present'}"
         elif kind == "file_exists":
-            rel = str(item["path"]).replace("\\", "/").lstrip("./")
+            rel = validate_rel_assertion_path(str(item["path"]))
             want = bool(item.get("equals", True))
-            exists = bool(workspace and (workspace / rel).is_file())
+            exists = bool(workspace and safe_workspace_path(workspace, rel).is_file())
             ok = exists is want
             detail = f"exists={exists} expected={want}"
         elif kind == "file_changed":
-            rel = str(item["path"]).replace("\\", "/").lstrip("./")
+            rel = validate_rel_assertion_path(str(item["path"]))
             want = bool(item.get("equals", True))
             changed = rel in changed_set
             ok = changed is want
             detail = f"changed={changed} expected={want}"
         elif kind in ("file_contains", "file_not_contains"):
-            rel = str(item["path"]).replace("\\", "/").lstrip("./")
+            rel = validate_rel_assertion_path(str(item["path"]))
             needle = str(item["text"])
-            p = (workspace / rel) if workspace else None
+            p = safe_workspace_path(workspace, rel) if workspace else None
             if p and p.is_file():
                 body = p.read_text(encoding="utf-8", errors="replace")
                 ok = (needle in body) if kind == "file_contains" else (needle not in body)
@@ -348,7 +396,16 @@ def export_repro_test_package(
     self_check: dict[str, Any] = {"ran": False, "returncode": None, "passed": False, "output": ""}
     if run_self_check:
         with tempfile.TemporaryDirectory(prefix="ab_repro_empty_") as empty_cwd:
-            clean_env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "AGENTBISECT_TARGET_REPO")}
+            # Allowlist-only environment: strip all host API keys/tokens and enforce offline guard.
+            clean_env = {k: os.environ[k] for k in _SAFE_ENV_KEYS if k in os.environ}
+            clean_env["TEMP"] = str(empty_cwd)
+            clean_env["TMP"] = str(empty_cwd)
+            clean_env["PYTHONIOENCODING"] = "utf-8"
+            clean_env["PYTHONDONTWRITEBYTECODE"] = "1"
+            clean_env["AGENTBISECT_OFFLINE"] = "1"
+            inject_dir = Path(__file__).resolve().parent / "inject"
+            if inject_dir.is_dir():
+                clean_env["PYTHONPATH"] = str(inject_dir)
             if mode == "continuous_regression":
                 clean_env["AGENTBISECT_TARGET_REPO"] = str(target)
             proc = subprocess.run(

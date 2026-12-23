@@ -122,10 +122,23 @@ function renderSwarmCompareCard(meta,readonly){
   </div>`)
 
   if(escInfo){
+    const roleMeta=[
+      {num:'01',title:'调查者 · Investigator',tone:'is-inv'},
+      {num:'02',title:'质疑者 · Skeptic',tone:'is-skep'},
+      {num:'03',title:'验证者 · Verifier',tone:'is-ver'},
+    ]
+    const rolesHtml=(escInfo.roles_plan||[]).map((r,idx)=>{
+      const rm=roleMeta[idx]||{num:`0${idx+1}`,title:r.role||'角色',tone:'is-inv'}
+      const sep=idx>0?'<span class="inv-relay-arrow" aria-hidden="true">→</span>':''
+      return `${sep}<div class="inv-role-card ${rm.tone}">
+        <div class="inv-role-top"><span class="inv-role-num">${rm.num}</span><strong>${esc(r.role||rm.title)}</strong></div>
+        <p>${esc(r.task||'')}</p>
+      </div>`
+    }).join('')
     parts.push(`<div class="inv-escalation-box">
-      <div class="inv-esc-head"><strong>独立复核分工</strong><span class="inv-swarm-meta">运行模式：${esc(escInfo.execution_mode)}</span>${escInfo.prerequisites_warning?mark('fail',escInfo.prerequisites_warning):''}</div>
-      ${dec?`<p class="inv-decisive"><strong>改变结论的关键反例：</strong><code>${esc(dec.case_id||'counterexample')}</code>：${esc(dec.impact||dec.summary||'')}</p>`:''}
-      <ol class="inv-role-list">${(escInfo.roles_plan||[]).map(r=>`<li><strong>${esc(r.role)}</strong><span>${esc(r.task)}</span></li>`).join('')}</ol>
+      <div class="inv-esc-head"><strong>三角色独立复核接力</strong><span class="inv-swarm-meta">运行模式：${esc(escInfo.execution_mode)}</span>${escInfo.prerequisites_warning?mark('fail',escInfo.prerequisites_warning):''}</div>
+      ${dec?`<div class="inv-decisive-banner" role="note"><span class="inv-decisive-tag">改变结论的关键反例</span><div><strong><code>${esc(dec.case_id||'counterexample')}</code></strong>：${esc(dec.impact||dec.summary||'')}</div></div>`:''}
+      <div class="inv-role-relay" aria-label="三角色分工接力">${rolesHtml}</div>
       <small>${esc(escInfo.withdrawal_policy||'')}</small>
     </div>`)
   }
@@ -134,19 +147,28 @@ function renderSwarmCompareCard(meta,readonly){
 
 function renderSwarmImportBox(readonly){
   if(readonly)return ''
-  return `<details class="inv-swarm-import"><summary>导入 JiuwenSwarm 官方轨迹归档（.trajectory.zip / .jsonl + 可选诊断 JSON）</summary>
-    <form class="inv-swarm-form">
-      <div class="inv-form-row">
-        <label>轨迹归档文件（.zip / .jsonl）<input type="file" name="archive_file" accept=".zip,.jsonl,.json" required></label>
-        <label>官方诊断记录 JSON（可选，须同 session_id）<input type="file" name="diagnosis_file" accept=".json"></label>
+  return `<div class="inv-swarm-hub">
+    <div class="inv-swarm-hub-bar">
+      <div>
+        <strong>JiuwenSwarm 双向闭环复核</strong>
+        <p>一键导入官方 v3 轨迹归档，体验「推翻宿主下载器误判 → 三角色独立复核 → 导出 RSI 评测集」。</p>
       </div>
-      <div class="wb-flex">
-        <button type="submit" class="border">${ic('file',14)}只读导入并发起复核</button>
-        <small>只读解析、限解压量、默认脱敏，不执行归档指令、不改写原库。</small>
-      </div>
-      <span class="inv-swarm-status" role="status"></span>
-    </form>
-  </details>`
+      <button type="button" class="primary" data-inv-op="demo-tomato">${ic('branch',15)}一键体验 tomato-reviewer 闭环</button>
+    </div>
+    <details class="inv-swarm-import"><summary>或上传自定义官方轨迹归档（.trajectory.zip / .jsonl + 可选诊断 JSON）</summary>
+      <form class="inv-swarm-form">
+        <div class="inv-form-row">
+          <label>轨迹归档文件（.zip / .jsonl）<input type="file" name="archive_file" accept=".zip,.jsonl,.json" required></label>
+          <label>官方诊断记录 JSON（可选，须同 session_id）<input type="file" name="diagnosis_file" accept=".json"></label>
+        </div>
+        <div class="wb-flex">
+          <button type="submit" class="border">${ic('file',14)}只读导入并发起复核</button>
+          <small>只读解析、限解压量、默认脱敏，不执行归档指令、不改写原库。</small>
+        </div>
+        <span class="inv-swarm-status" role="status"></span>
+      </form>
+    </details>
+  </div>`
 }
 
 function renderStartForm(project,readonly){
@@ -219,15 +241,20 @@ function renderDetails(detail,list,readonly=false){
   </li>`).join('')}</ul>`:''
   const bisectRes=meta.bisect_result||null
   const firstBad=bisectRes?.first_bad_commit||bisectRes?.first_bad||''
+  const bisectCount=bisectRes?.probes?.length??bisectRes?.steps?.length??0
   const bisectProbes=(bisectRes?.probes||[]).map((p,idx)=>{
     const st=p.passed?'good':p.status==='flaky'?'flaky':'bad'
-    const label=p.passed?'G':p.status==='flaky'?'F':'B'
+    const label=p.passed?'正常':'flaky'===p.status?'波动':'失败'
     const isCulprit=Boolean(firstBad&&p.commit&&String(p.commit).startsWith(String(firstBad).slice(0,8)))
     const arrow=idx>0?'<span class="inv-probe-arrow" aria-hidden="true">→</span>':''
-    return `${arrow}<span class="inv-probe inv-probe-${st} ${isCulprit?'inv-probe-culprit':''}" title="${esc((p.commit||'').slice(0,8)+' · '+(p.phase||'')+' · '+(p.detail||''))}">${label} ${esc((p.commit||'').slice(0,6))}${isCulprit?' · 回归':''}</span>`
+    return `${arrow}<span class="inv-probe inv-probe-${st} ${isCulprit?'inv-probe-culprit':''}" title="${esc((p.commit||'').slice(0,8)+' · '+(p.phase||'')+' · '+(p.detail||''))}"><i>#${idx+1}</i><b>${label}</b><code>${esc((p.commit||'').slice(0,6))}</code>${isCulprit?'<em>锁定回归</em>':''}</span>`
   }).join('')
-  const bisectBox=bisectRes?`<div class="tr-local">
-    <p>状态：<code>${esc(bisectRes.status)}</code> · 首个回归提交：<code>${esc(bisectRes.first_bad_commit||bisectRes.first_bad||'-')}</code> · 测试步数：${esc(bisectRes.probes?.length??bisectRes.steps?.length??0)}</p>
+  const bisectBox=bisectRes?`<div class="tr-local inv-bisect-card">
+    <div class="inv-bisect-meta">
+      <span>状态：<code>${esc(bisectRes.status)}</code></span>
+      <span>首个回归提交：<code>${esc(bisectRes.first_bad_commit||bisectRes.first_bad||'-')}</code></span>
+      <span class="inv-bisect-save">O(log N) 仅探查 ${esc(bisectCount)} 次</span>
+    </div>
     ${bisectProbes?`<div class="inv-bisect-strip" aria-label="O(log N) 二分进度轨">${bisectProbes}</div>`:''}
   </div>`:''
   const bisectForm=!readonly&&meta.repo_root?`<form class="inv-bisect-form" data-inv-id="${esc(meta.inv_id)}">
@@ -243,15 +270,21 @@ function renderDetails(detail,list,readonly=false){
   </form>`:''
 
   const sbRes=meta.step_bisect_result||null
+  const sbForks=sbRes?.binary_search_forks??0
+  const sbTotal=sbRes?.total_steps??0
   const sbProbes=(sbRes?.probes||[]).map((p,idx)=>{
     const st=p.passed?'good':'bad'
-    const label=p.passed?'G':'B'
+    const label=p.passed?'干净':'污染'
     const isCulprit=Boolean(sbRes?.culprit_step&&p.diverge_after_step===sbRes.culprit_step)
     const arrow=idx>0?'<span class="inv-probe-arrow" aria-hidden="true">→</span>':''
-    return `${arrow}<span class="inv-probe inv-probe-${st} ${isCulprit?'inv-probe-culprit':''}" title="${esc(p.phase||'')}: ${esc(p.detail||'')}">${label} S${esc(p.diverge_after_step)}${isCulprit?' · 污染点':''}</span>`
+    return `${arrow}<span class="inv-probe inv-probe-${st} ${isCulprit?'inv-probe-culprit':''}" title="${esc(p.phase||'')}: ${esc(p.detail||'')}"><i>#${idx+1}</i><b>${label}</b><code>S${esc(p.diverge_after_step)}</code>${isCulprit?'<em>锁定污染点</em>':''}</span>`
   }).join('')
-  const sbBox=sbRes?`<div class="tr-local">
-    <p>状态：<code>${esc(sbRes.status)}</code> · 污染起点：<code>${esc(sbRes.culprit_step?`第 ${sbRes.culprit_step} 步 (${sbRes.culprit_label||''})`:'-')}</code> · 二分叉次数：${esc(sbRes.binary_search_forks??0)} / ${esc(sbRes.total_steps??'-')} 步</p>
+  const sbBox=sbRes?`<div class="tr-local inv-bisect-card">
+    <div class="inv-bisect-meta">
+      <span>状态：<code>${esc(sbRes.status)}</code></span>
+      <span>污染起点：<code>${esc(sbRes.culprit_step?`第 ${sbRes.culprit_step} 步 (${sbRes.culprit_label||''})`:'-')}</code></span>
+      <span class="inv-bisect-save">O(log K) 分叉 ${esc(sbForks)} 次（线性需 ${esc(sbTotal||'-')} 次）</span>
+    </div>
     ${sbProbes?`<div class="inv-bisect-strip" aria-label="O(log K) 步级二分进度轨">${sbProbes}</div>`:''}
   </div>`:''
   const sbForm=!readonly?`<form class="inv-step-bisect-form" data-inv-id="${esc(meta.inv_id)}">
@@ -480,13 +513,28 @@ export async function mountInvestigatorPanel(container,c){
           }catch(ex){setNotice(ex.message)}
           finally{btn.disabled=false}
         }
+        if(op==='demo-tomato'){
+          btn.disabled=true
+          setNotice('正在生成并只读导入 tomato-reviewer 官方 v3 轨迹归档与反事实对照回执…')
+          try{
+            const res=await request('/api/swarm/demo-tomato',{project})
+            activeId=res.meta?.inv_id||activeId
+            showNew=false
+            await loadList()
+            draw()
+            setNotice('已载入 tomato-reviewer 官方 v3 归档并证伪宿主「下载器故障」初诊，可点击「请独立复核」查看三角色接力与关键反例。')
+            c.say?.('已载入 tomato-reviewer 双向闭环示例')
+          }catch(ex){btn.disabled=false;setNotice(ex.message)}
+        }
         if(op==='escalate-review'&&detail?.meta?.inv_id){
           btn.disabled=true
           setNotice('正在沿用已有证据与剩余预算升级为独立复核…')
           try{
+            const suggested=detail.meta.swarm_context?.suggested_decisive_counterexample||null
             await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/escalate`,{
               reason:'存在竞争解释或需核对正常场景反例，请求三角色独立复核',
               host_supports_swarm:true,
+              ...(suggested?{decisive_counterexample:suggested}:{}),
             })
             await loadList()
             draw()

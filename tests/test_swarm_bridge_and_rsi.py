@@ -382,3 +382,63 @@ def test_workbench_swarm_import_escalate_and_rsi_export_and_cli(tmp_path: Path) 
     assert rsi_out.is_file()
     rsi_cli = json.loads(p_rsi.stdout)
     assert rsi_cli["case_count"] == 2
+
+
+def test_workbench_tomato_demo_and_evolution_gate_showcase_and_readonly_guard(tmp_path: Path) -> None:
+    import agentbisect
+
+    assert agentbisect.__version__ == "0.7.0"
+    ev_dir = tmp_path / "readonly_ev"
+    ev_dir.mkdir()
+
+    with TestClient(
+        create_app(tmp_path / "wb_demo", evidence=[ev_dir]),
+        base_url="http://127.0.0.1:8765",
+        headers={"X-AgentBisect": "workbench"},
+    ) as http:
+        # 1. One-click tomato-reviewer v3 demo archive import + counterfactual refutation
+        demo = http.post("/api/swarm/demo-tomato", json={"project": "tomato-reviewer"})
+        assert demo.status_code == 200, demo.text
+        d_json = demo.json()
+        meta = d_json["meta"]
+        inv_id = meta["inv_id"]
+        assert meta["swarm_context"]["archive_version"] == 3
+        assert meta["swarm_context"]["demo_preset"] == "tomato-reviewer"
+        assert any(h["status"] == "refuted" for h in meta["hypotheses"])
+        assert any(h["status"] == "confirmed" and h.get("reverse_checked") for h in meta["hypotheses"])
+        assert len(meta["trials"]) == 2
+
+        # Escalate using the suggested decisive counterexample
+        suggested = meta["swarm_context"]["suggested_decisive_counterexample"]
+        esc = http.post(
+            f"/api/investigator/{inv_id}/escalate",
+            json={"reason": "Verify normal cache control", "host_supports_swarm": True, "decisive_counterexample": suggested},
+        )
+        assert esc.status_code == 200
+        assert esc.json()["escalation"]["decisive_counterexample"]["case_id"] == "valid_cache_hit_control"
+
+        # 2. Skill Evolution Gate 4-candidate + custom behavioral showcase
+        evo = http.post(
+            "/api/evolution-gate/demo",
+            json={"custom_content": "---\nname: pep-cache-policy\ncache_policy: reject_all\n---\nReject all\n"},
+        )
+        assert evo.status_code == 200, evo.text
+        evo_data = evo.json()
+        assert evo_data["writes_original_repo"] is False
+        by_id = {c["id"]: c for c in evo_data["candidates"]}
+        assert by_id["validate_and_refresh"]["allow_write"] is True
+        assert by_id["validate_and_refresh"]["skill_loaded_confirmed"] is True
+        assert by_id["validate_and_refresh"]["behavior_changed"] is True
+        assert by_id["force_redownload_lazy"]["decision"] == "reject"
+        assert by_id["force_redownload_lazy"]["rejection_kind"] == "normal_control_regressed"
+        assert by_id["secret_leak"]["decision"] == "reject"
+        assert by_id["secret_leak"]["findings"]
+        assert by_id["noop_comment_only"]["decision"] == "hold_insufficient_evidence"
+        assert by_id["noop_comment_only"]["rejection_kind"] == "no_behavior_delta"
+        assert by_id["custom_candidate"]["decision"] == "reject"
+
+        # 3. Readonly --evidence mount must reject both new POST routes
+        ws = http.get("/api/workspace").json()
+        prefix = next(s["prefix"] for s in ws["sources"] if s["prefix"])
+        assert http.post(f"{prefix}/api/swarm/demo-tomato", json={}).status_code in {403, 404, 405}
+        assert http.post(f"{prefix}/api/evolution-gate/demo", json={}).status_code in {403, 404, 405}

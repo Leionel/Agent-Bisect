@@ -344,11 +344,12 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
             file_overrides: dict[str, str] | None = None,
             script_args: list[str] | None = None,
             output_dir: str = "",
-            run_self_check: bool = True,
+            run_self_check: bool = False,
+            confirm: bool = False,
             mode: str = "continuous_regression",
             intent: str = "guard_fix",
         ) -> str:
-            """Export a standalone zero-AgentBisect-import pytest reproduction package and optionally self-check it in an empty cwd."""
+            """Export a standalone zero-AgentBisect-import pytest reproduction package. Self-check execution requires both run_self_check=true and confirm=true."""
             target = _resolve_allowed(repo_path, allowed, expect_dir=True)
             if output_dir:
                 out_raw = Path(output_dir)
@@ -361,6 +362,7 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
             else:
                 out_dir = root / "exported_tests" / uuid4().hex
 
+            actually_run_self_check = bool(run_self_check) and bool(confirm)
             exported = export_repro_test_package(
                 name=name,
                 repo_path=target,
@@ -369,10 +371,19 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
                 output_dir=out_dir,
                 file_overrides=file_overrides,
                 script_args=script_args,
-                run_self_check=run_self_check,
+                run_self_check=actually_run_self_check,
                 mode=mode,
                 intent=intent,
             )
+            self_check = exported["self_check"]
+            if bool(run_self_check) and not bool(confirm):
+                self_check = {
+                    "ran": False,
+                    "returncode": None,
+                    "passed": False,
+                    "skipped_reason": "confirmation_required",
+                    "output": "Refused unconfirmed self-check execution; pass confirm=true to run pytest.",
+                }
             return json.dumps({
                 "mode": exported["mode"],
                 "intent": exported["intent"],
@@ -380,7 +391,8 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
                 "test_file": exported["test_file"],
                 "fixture_dir": exported["fixture_dir"],
                 "zero_agentbisect_import": exported["zero_agentbisect_import"],
-                "self_check": exported["self_check"],
+                "confirmed": bool(confirm),
+                "self_check": self_check,
             }, ensure_ascii=False)
 
         @app.tool()

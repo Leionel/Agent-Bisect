@@ -2262,6 +2262,54 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             logging.exception("Swarm trajectory archive import failed")
             return JSONResponse({"error": "Swarm 轨迹归档导入未完成"}, 500)
 
+    async def api_swarm_demo_tomato(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            body = await request.json() if (await request.body()) else {}
+            if not isinstance(body, dict):
+                body = {}
+            from agentbisect.workbench_demos import import_tomato_demo_investigation
+
+            project = str(body.get("project") or "tomato-reviewer").strip() or "tomato-reviewer"
+            async with bench.writer:
+                loaded = await run_in_threadpool(
+                    import_tomato_demo_investigation,
+                    inv_store,
+                    sdk_store,
+                    project=project,
+                )
+            return JSONResponse(loaded, headers={"Cache-Control": "no-store"})
+        except Exception:
+            logging.exception("Swarm tomato demo import failed")
+            return JSONResponse({"error": "tomato-reviewer 示例归档导入未完成"}, 500)
+
+    async def api_evolution_gate_demo(request):
+        if blocked := _guard_post(request):
+            return blocked
+        try:
+            raw = await request.body()
+            if len(raw) > 65536:
+                return JSONResponse({"error": "候选 SKILL.md 内容过长（上限 64 KB）"}, 413)
+            body = json.loads(raw) if raw else {}
+            if not isinstance(body, dict):
+                body = {}
+            custom = body.get("custom_content")
+            if custom is not None and not isinstance(custom, str):
+                return JSONResponse({"error": "custom_content 必须为文本"}, 400)
+            from agentbisect.workbench_demos import run_evolution_gate_showcase
+
+            report = await run_in_threadpool(
+                run_evolution_gate_showcase,
+                custom_content=custom,
+            )
+            return JSONResponse(report, headers={"Cache-Control": "no-store"})
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, 400)
+        except Exception:
+            logging.exception("Evolution gate demo failed")
+            return JSONResponse({"error": "Skill 进化门禁演练未完成"}, 500)
+
     async def inv_escalate(request):
         if blocked := _guard_post(request):
             return blocked
@@ -2354,6 +2402,8 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                             Route("/api/investigator/{inv_id}/escalate", inv_escalate, methods=["POST"]),
                             Route("/api/investigator/{inv_id}/export-rsi", inv_export_rsi, methods=["POST"]),
                             Route("/api/swarm/import", api_swarm_import, methods=["POST"]),
+                            Route("/api/swarm/demo-tomato", api_swarm_demo_tomato, methods=["POST"]),
+                            Route("/api/evolution-gate/demo", api_evolution_gate_demo, methods=["POST"]),
                             Route("/api/patch-compete", api_patch_compete, methods=["GET", "POST"]),
                             Route("/api/patch-compete/{uid}", api_patch_compete_detail),
                             Route("/api/patch-compete/{uid}/pytest", api_patch_compete_pytest),

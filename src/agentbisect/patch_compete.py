@@ -24,6 +24,7 @@ from .checks import build_verdict, calibrate_trials
 from .repro_export import (
     TEST_NAME_RE, EXPORT_MODES, render_target,
     _normalize_assertion,
+    safe_workspace_path,
     validate_rel_override,
     validate_repo_script,
 )
@@ -115,9 +116,10 @@ def _compute_unified_diff(repo_root: Path, overrides: dict[str, str]) -> tuple[s
     """Compute unified diff and SHA-256 digest of a candidate's file overrides."""
     diff_chunks: list[str] = []
     hasher = hashlib.sha256()
+    root_resolved = repo_root.resolve()
     for rel in sorted(overrides):
         new_text = overrides[rel]
-        orig_path = repo_root / rel
+        orig_path = safe_workspace_path(root_resolved, rel)
         old_text = orig_path.read_text(encoding="utf-8", errors="replace") if orig_path.is_file() else ""
         lines = list(
             difflib.unified_diff(
@@ -159,12 +161,12 @@ def _evaluate_assertions(
             if needle in combined:
                 failures.append(f"stdout unexpectedly contains {needle!r}")
         elif kind == "file_exists":
-            p = ws / str(item["path"])
+            p = safe_workspace_path(ws, str(item["path"]))
             want = bool(item.get("equals", True))
             if p.is_file() is not want:
                 failures.append(f"file_exists({item['path']})={p.is_file()} != {want}")
         elif kind == "file_contains":
-            p = ws / str(item["path"])
+            p = safe_workspace_path(ws, str(item["path"]))
             if not p.is_file():
                 failures.append(f"file_contains({item['path']}): file missing")
             else:
@@ -172,14 +174,14 @@ def _evaluate_assertions(
                 if str(item["text"]) not in text:
                     failures.append(f"file {item['path']} missing {item['text']!r}")
         elif kind == "file_not_contains":
-            p = ws / str(item["path"])
+            p = safe_workspace_path(ws, str(item["path"]))
             if p.is_file():
                 text = p.read_text(encoding="utf-8", errors="replace")
                 if str(item["text"]) in text:
                     failures.append(f"file {item['path']} unexpectedly contains {item['text']!r}")
         elif kind == "file_changed":
             rel = str(item["path"])
-            p = ws / rel
+            p = safe_workspace_path(ws, rel)
             after = p.read_bytes() if p.is_file() else None
             changed = after != before_bytes.get(rel)
             want = bool(item.get("equals", True))
@@ -202,13 +204,13 @@ def _run_case_for_candidate(
 
         # 1. Apply candidate patch overrides
         for rel, content in candidate_overrides.items():
-            dest = ws / rel
+            dest = safe_workspace_path(ws, rel)
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(content, encoding="utf-8")
 
         # 2. Apply case-specific input/state seed overrides
         for rel, content in case["file_overrides"].items():
-            dest = ws / rel
+            dest = safe_workspace_path(ws, rel)
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(content, encoding="utf-8")
 
@@ -217,7 +219,7 @@ def _run_case_for_candidate(
         for item in case["assertions"]:
             if item.get("kind") == "file_changed":
                 rel = str(item["path"])
-                target = ws / rel
+                target = safe_workspace_path(ws, rel)
                 before_bytes[rel] = target.read_bytes() if target.is_file() else None
 
         try:

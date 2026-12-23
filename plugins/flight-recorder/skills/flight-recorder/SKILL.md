@@ -1,6 +1,6 @@
 ---
 name: flight-recorder
-description: 说明如何使用 FlightRecorderRail 无侵入录制 openJiuwen Agent 执行轨迹、工具定义与文件差分，以及如何排查关闭和定位落盘记录。
+description: Agent 执行出错后，不必只靠聊天记录猜原因。这个 Skill 教你接入飞行记录插件，查看工具调用和文件变更，定位问题，并在不需要记录时关闭它。
 ---
 
 # 飞行记录与护栏

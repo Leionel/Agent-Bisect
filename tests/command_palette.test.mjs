@@ -93,16 +93,18 @@ function createFakeDom(){
     },
   }
 
-  function dispatchKey(key,{ctrlKey=false,metaKey=false,defaultPrevented=false}={}){
+  function dispatchKey(key,{ctrlKey=false,metaKey=false,shiftKey=false,defaultPrevented=false}={}){
     let prevented=defaultPrevented
     let stopped=false
     const event={
       key,
       ctrlKey,
       metaKey,
+      shiftKey,
       get defaultPrevented(){return prevented},
       preventDefault(){prevented=true},
       stopPropagation(){stopped=true},
+      stopImmediatePropagation(){stopped=true},
     }
     // Capture phase first, then bubble phase
     for(const phase of [true,false]){
@@ -145,16 +147,16 @@ test('command palette exposes combobox ARIA attributes, named listbox, and flat 
 
   assert.equal(input.getAttribute('role'),'combobox')
   assert.equal(input.getAttribute('aria-autocomplete'),'list')
-  assert.equal(input.getAttribute('aria-controls'),'ab-cmd-list')
+  assert.equal(input.getAttribute('aria-controls'),'ab-cmd-listbox')
   assert.equal(input.getAttribute('aria-expanded'),'true')
   assert.equal(input.getAttribute('aria-label'),'筛选命令')
   assert.equal(input.getAttribute('aria-activedescendant'),'ab-cmd-opt-0')
 
-  assert.equal(list.getAttribute('id'),'ab-cmd-list')
+  assert.equal(list.getAttribute('id'),'ab-cmd-listbox')
   assert.equal(list.getAttribute('role'),'listbox')
-  assert.equal(list.getAttribute('aria-label'),'快捷命令列表')
+  assert.equal(list.getAttribute('aria-label'),'可用命令列表')
 
-  const optionMatches=[...list.innerHTML.matchAll(/<li\s+role="option"[^>]*>([\s\S]*?)<\/li>/g)]
+  const optionMatches=[...list.innerHTML.matchAll(/<li\b[^>]*\brole="option"[^>]*>([\s\S]*?)<\/li>/g)]
   assert.ok(optionMatches.length>=7,'should render command options')
   for(const [full,inner] of optionMatches){
     assert.doesNotMatch(inner,/<(button|a|input|select|textarea)\b/i,'option must not contain nested interactive controls')
@@ -210,15 +212,21 @@ test('Ctrl+K respects e.defaultPrevented, blocks stacking over dialog[open], and
   assert.equal(dom.document.body.children.length,0)
   dom.setOpenDialog(false)
 
-  // 3. Normal Ctrl+K opens a single palette modal, single Escape closes it
+  // 3. Ctrl+Shift+K must not open the command palette (reserved for legacy condition drawer)
+  dom.dispatchKey('k',{ctrlKey:true,shiftKey:true})
+  assert.equal(dom.document.body.children.length,0)
+
+  // 4. Normal Ctrl+K opens a single palette modal, single Escape closes it
   dom.dispatchKey('k',{ctrlKey:true})
   assert.equal(dom.document.body.children.length,1)
   dom.dispatchKey('Escape')
   await wait(160)
   assert.equal(dom.document.body.children.length,0)
 
-  // 4. Legacy app.js must not bind a duplicate Ctrl+K listener
+  // 5. Legacy app.js must require Shift for its K shortcut so bare Ctrl+K has single ownership
   const here=dirname(fileURLToPath(import.meta.url))
   const appJs=readFileSync(join(here,'../src/agentbisect/web/app.js'),'utf8')
-  assert.doesNotMatch(appJs,/e\.ctrlKey\|\|e\.metaKey[\s\S]{0,80}['"]k['"]/)
+  for(const m of appJs.matchAll(/\(e\.ctrlKey\|\|e\.metaKey\)[^\n]{0,120}['"]k['"]/g)){
+    assert.match(m[0],/e\.shiftKey/,'legacy app.js must not bind bare Ctrl+K without Shift')
+  }
 })

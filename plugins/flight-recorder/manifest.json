@@ -2,15 +2,15 @@
   "version": "0.1.0",
   "package_type": "plugin",
   "id": "flight-recorder",
-  "name": "飞行记录与护栏",
-  "description": "面向 openJiuwen Agent 的无侵入执行录制、自演进门禁、交付/SQLite 检测与反事实审计插件（2 Rail + 3 Tool + 3 Skill）。",
+  "name": "Agent 运行记录与护栏插件",
+  "description": "想看清 openJiuwen Agent 每次调用了什么、改了哪些文件，却不想改动业务代码？装上这个插件，就能记录运行轨迹、在修改 SKILL.md 前先做隔离检查、核对 Office/压缩包和 SQLite 写入结果。内置 2 个 Rail、3 个工具和 3 个 Skill，不需要时可用 FLIGHT_RECORDER=0 或 EVOLUTION_GATE=0 关闭，缺少可选依赖时也能安全降级。",
   "display_name": {
     "en": "Flight Recorder",
-    "zh": "飞行记录与护栏"
+    "zh": "Agent 运行记录与护栏插件"
   },
   "display_description": {
     "en": "Records openJiuwen agent runs, gates self-evolution writes, checks OOXML/SQLite outputs, and ships counterfactual audit skills with graceful degradation.",
-    "zh": "记录调用、门禁自演进写入、核查交付与 SQLite，内置审计技能，支持一键关闭与优雅降级。"
+    "zh": "想看清 openJiuwen Agent 每次调用了什么、改了哪些文件，却不想改动业务代码？装上这个插件，就能记录运行轨迹、在修改 SKILL.md 前先做隔离检查、核对 Office/压缩包和 SQLite 写入结果。内置 2 个 Rail、3 个工具和 3 个 Skill，不需要时可用 FLIGHT_RECORDER=0 或 EVOLUTION_GATE=0 关闭，缺少可选依赖时也能安全降级。"
   },
   "category": "Engineering",
   "source": "local",

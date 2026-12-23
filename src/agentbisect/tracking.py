@@ -39,7 +39,7 @@ def _run_query(command, directory, env, timeout):
                 if os.name == "nt":
                     taskkill = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
                     subprocess.run([str(taskkill), "/PID", str(proc.pid), "/T", "/F"],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                    timeout=3, creationflags=flags)
                 else:
                     import signal

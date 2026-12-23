@@ -187,9 +187,17 @@ def diff_profiles(before_profile: dict[str, Any], after_profile: dict[str, Any])
     }
 
 
+def _validate_git_ref(ref: str) -> str:
+    s = str(ref or "").strip()
+    if not s or s.startswith("-") or any(ch.isspace() for ch in s) or "\x00" in s:
+        raise ValueError(f"Invalid Git ref: {ref!r}")
+    return s
+
+
 def _archive_commit(repo: Path, ref: str, dest: Path) -> bool:
+    clean_ref = _validate_git_ref(ref)
     cp = subprocess.run(
-        ["git", "-C", str(repo), "archive", "--format=tar", ref],
+        ["git", "-C", str(repo), "archive", "--format=tar", clean_ref, "--"],
         capture_output=True,
         stdin=subprocess.DEVNULL,
         timeout=30,
@@ -208,6 +216,8 @@ def diff_git_contracts(
     head_ref: str = "HEAD",
 ) -> dict[str, Any]:
     """Compare tool contracts & behavioral rules between two Git refs without mutating the repo."""
+    base_ref = _validate_git_ref(base_ref)
+    head_ref = _validate_git_ref(head_ref)
     repo = Path(repo_path).resolve()
     if not (repo / ".git").exists():
         raise ValueError(f"Not a Git repository: {repo}")
