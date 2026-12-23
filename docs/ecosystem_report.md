@@ -9,14 +9,14 @@ AgentBisect 针对 `openjiuwen 0.1.22` 的核心运行时机制做了四层深�
 | **DeepAgentRail 拦截链** | `src/agentbisect/rail.py`、`plugins/flight-recorder/rails/flight_recorder_rail.py` | 零改业务代码记录工具调用、模型响应与文件/数据库副作用，写入统一 `RunStore`。 |
 | **`_skip_tool_calls` 干跑护栏** | `src/agentbisect/rail.py`、`src/agentbisect/shadow_replay.py` | 在 `before_tool_call` 阶段拦截外部写工具（发信、Webhook、外部写入），生成合成回执并记录完整载荷到 `ShadowDryRunLedger`，实现**真实外发 0 次**。 |
 | **自演进优先级链条（`89 -> 88`）** | `plugins/flight-recorder/rails/evolution_gate_rail.py`、`src/agentbisect/evolution_gate.py` | 利用 `openjiuwen` Rail 优先级顺序，将 `FlightEvolutionGateRail` 置于 `priority=88`，在官方 `EvolutionInterruptRail (priority=89)` 之后对 `SKILL.md` 写入做回归与防泄露验真，并支持 `EVOLUTION_GATE=0` 一键熔断。 |
-| **ReActAgent 受控定位与通用 MCP** | `src/agentbisect/investigator.py`、`src/agentbisect/connector.py` | 支持受控预算上限（`max_steps` / `max_llm_calls`）的 `stub` 与 `live` 双模式调查，并通过 `agentbisect-mcp --universal` 向任意兼容 MCP 的客户端暴露 7 个通用工具。 |
+| **ReActAgent 受控定位、官方轨迹桥接与通用 MCP** | `src/agentbisect/investigator.py`、`src/agentbisect/swarm_bridge.py`、`src/agentbisect/connector.py` | 支持受控预算上限（`max_steps` / `max_llm_calls`）的 `stub` 与 `live` 双模式调查，支持只读导入官方 v3 `.trajectory.zip`/`.jsonl` 与 `DiagnosisRecord`、按需升级三角色独立复核并导出 RSI `cases.json`，通过 `agentbisect-mcp --universal` 向任意兼容 MCP 的客户端暴露 **9 个通用原子工具**。 |
 
 ## 2. 可复用生态资产贡献
 
 1. **标准 `agent-plugin` 插件包（`plugins/flight-recorder/`）**：
    - 包含 `manifest.json`、飞行记录仪 Rail 与 `FlightEvolutionGateRail (priority=88)`，开箱即可挂载到任意 `openJiuwen` DeepAgent 项目。
-2. **通用 7 工具 MCP 服务端（`agentbisect-mcp --universal`）**：
-   - 提供 `scan_agent_repo`、`snapshot_workspace`、`diff_snapshots`、`compare_runs`、`inspect_container_artifact`、`run_isolated_trial`、`export_repro_test` 7 个零业务域硬编码工具，可对任意陌生目录完成体检、隔离试跑与零依赖 `pytest` 导出（实测记录见 `evidence/P2/mcp_external_call.json`）。
+2. **通用 9 工具 MCP 服务端（`agentbisect-mcp --universal`）与原生 5 文件 `SwarmSkill`**：
+   - 提供 `scan_agent_repo`、`snapshot_workspace`、`diff_snapshots`、`compare_runs`、`inspect_container_artifact`、`run_isolated_trial`、`verify_patch_candidate`、`export_repro_test`、`run_ci_gate_check` 9 个零业务域硬编码工具，已通过真实 `JiuwenSwarm` 宿主端到端调用；配套 `counterfactual-bug-hunt` 5 文件原生 `SwarmSkill` 通过官方 `validate_swarmskill.py`（0 error / 0 warning），且 6 项资产已公开提交至 openJiuwen Agentic Hub（详见 `docs/ECOSYSTEM_CONTRIBUTION.md`）。
 3. **上游缺陷修复与扩展点提案（`docs/upstream/`）**：
    - `docs/upstream/patch_3282/`：针对上游相关问题的最小修复方案与复现测试；
    - `docs/upstream/rfc_extra_rails/`：`OPENJIUWEN_EXTRA_RAILS` 环境变量扩展点 RFC，支持外部插件在不侵入宿主入口代码的前提下动态注入治理 Rail。

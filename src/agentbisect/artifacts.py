@@ -129,10 +129,17 @@ class _ContainerTree:
                         continue
                     if (info.flag_bits & 1) or info.file_size > self.budget_bytes:
                         raise ValueError("Encrypted or oversized container member")
-                    data = arch.read(info)
-                    self.budget_bytes -= len(data)
-                    if self.budget_bytes < 0:
-                        raise ValueError("Uncompressed container size exceeded")
+                    chunks: list[bytes] = []
+                    with arch.open(info) as stream:
+                        while True:
+                            chunk = stream.read(65536)
+                            if not chunk:
+                                break
+                            self.budget_bytes -= len(chunk)
+                            if self.budget_bytes < 0:
+                                raise ValueError("Uncompressed container size exceeded")
+                            chunks.append(chunk)
+                    data = b"".join(chunks)
                     key = prefix + name
                     lower = name.lower()
                     if "/embeddings/" in lower:

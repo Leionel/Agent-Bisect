@@ -8,6 +8,7 @@ import {mountPreflight} from './preflight.js'
 import {mountSdkView} from './sdk_view.js'
 import {mountInvestigatorPanel} from './investigator_panel.js'
 import {mountPatchCompetePanel} from './patch_compete_panel.js'
+import {mountEvolutionGatePanel} from './evolution_gate_panel.js'
 import {mountSafeMode} from './safe_mode.js'
 import {installCommandPalette,openCommandPalette,openConfirmModal} from './command_palette.js'
 import {drawDiagnosis,verify,illustration} from './investigation.js'
@@ -157,7 +158,7 @@ function section(c){
     <div class="about-live-grid">
       <div class="about-mini" id="about-tracking-stat"><strong>文件与仓库追踪</strong><p>正在读取追踪来源…</p>${sourceLink(c)}</div>
       <div class="about-mini" id="about-memory-stat"><strong>行为记忆规则本</strong><p>正在读取已沉淀规矩…</p><button type="button" class="border" data-about-safe>打开安心模式规则本</button></div>
-      <div class="about-mini"><strong>openJiuwen 生态插件</strong><p>已内置 <code>agentbisect-flight-recorder</code> 与 <code>FlightEvolutionGateRail (priority=88)</code>，支持离线回归卡点与 <code>EVOLUTION_GATE=0</code> 熔断开关。</p></div>
+      <div class="about-mini"><strong>openJiuwen 生态资产（6/6 已上架审核）</strong><p>内置 9 工具通用 MCP（<code>agentbisect-mcp</code>）、原生 <code>flight-recorder</code> 插件（2 Rail / 3 Tool / 3 Skill，含 <code>priority=88</code> 进化门禁）与 5 文件原生 <code>SwarmSkill</code>。</p></div>
     </div>
     <section class="about-section"><h2>当前接入的数据源</h2>
       ${c.index.sources.map(src=>`<div class="about-source"><div><b>${esc(src.label)}</b><span class="exp-badge ${src.prefix?'':'ok'}">${src.prefix?'只读归档':'可写工作区'}</span></div><div class="about-source-meta"><span>${src.records.filter(x=>projectKey(x)===p).length} 条相关记录</span><code>${esc(src.id)}</code>${src.skipped?`<span>跳过 ${src.skipped} 条损坏记录</span>`:''}</div></div>`).join('')}
@@ -212,7 +213,7 @@ function section(c){
 }
 function browse(c){
   const {main,q,p,project,t,list,investigations,r,latest}=c
-  const extra=t==='debug'?'<div class="inv-dock"></div>':t==='verify'?'<div class="pc-dock"></div>':''
+  const extra=t==='debug'?'<div class="inv-dock"></div>':t==='verify'?'<div class="pc-dock"></div><div class="evo-dock"></div>':''
   const showTour=t==='project'&&!q.view
   const tourSlot=showTour?'<div class="wb-tour-slot"></div>':''
   main.innerHTML=`<div class="wb-page">${tourSlot}${section(c)}${extra}</div>`
@@ -301,6 +302,8 @@ function browse(c){
   if(dock)mountInvestigatorPanel(dock,c)
   const pcDock=main.querySelector('.pc-dock')
   if(pcDock)mountPatchCompetePanel(pcDock,c)
+  const evoDock=main.querySelector('.evo-dock')
+  if(evoDock)mountEvolutionGatePanel(evoDock,c)
   const input=main.querySelector('input[type=search]')
   if(input){
     const rows=(q.view==='runs'?list.filter(x=>['run','legacy'].includes(x.kind)):investigations).filter(x=>!q.old||x.kind===q.old)
@@ -497,6 +500,10 @@ async function render(c,driver){
     pcDock.className='pc-dock'
     main.append(pcDock)
     mountPatchCompetePanel(pcDock,c)
+    const evoDock=document.createElement('div')
+    evoDock.className='evo-dock'
+    main.append(evoDock)
+    mountEvolutionGatePanel(evoDock,c)
   }
   if(t==='debug'&&k==='relay')return mountRelay(el,c)
   if(t==='debug'&&k==='preflight')return mountPreflight(el,c.say,c)

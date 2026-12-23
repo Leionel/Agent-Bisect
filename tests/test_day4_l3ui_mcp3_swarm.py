@@ -169,6 +169,7 @@ def test_universal_mcp_batch3_all_seven_tools(tmp_path: Path):
                             {"kind": "file_changed", "path": "out.txt", "equals": True},
                         ],
                         "run_self_check": True,
+                        "confirm": True,
                     },
                 )
                 assert not exp_res.isError

@@ -1,7 +1,7 @@
 ---
 name: mcp-server-audit
 version: 0.8.0
-description: 面向任意 Python MCP Server 的静默缺陷反事实审计流程：通过静态扫描、依赖预检与隔离探针验证事务漏提交、报错状态污染、工具契约越权与文件/SQLite副作用，并导出零依赖持续回归测试。
+description: MCP 服务看起来能跑通，有时却会悄悄漏提交事务、报错后留下脏状态、出现越权调用，或改动不该动的文件和数据库。这个 Skill 带你先做静态扫描和依赖检查，再在临时副本里验证这些问题，并导出独立的回归测试。
 ---
 
 # mcp-server-audit（MCP Server 静默缺陷反事实审计）

@@ -1,6 +1,6 @@
-# AgentBisect 0.8.0
+# AgentBisect 连接器 0.8.0
 
-先在 Python 3.12 环境安装同版本 `agentbisect`（通用 MCP 需 `pip install "agentbisect[mcp]"`；完整功能使用 `"agentbisect[all]"`）。确保宿主启动环境的 `PATH` 能找到 `agentbisect-mcp`（或改为虚拟环境内的绝对路径）。
+先在 Python 3.12 环境安装 `agentbisect >= 0.7.0`（通用 9 工具 MCP 需 `pip install "agentbisect[mcp]"`；完整工作台与 openJiuwen 联调使用 `"agentbisect[all]"`）。确保宿主启动环境的 `PATH` 能找到 `agentbisect-mcp`（或改为虚拟环境内的绝对路径）。
 
 ## 通用模式（推荐，共 9 个通用原子工具完整闭环）
 

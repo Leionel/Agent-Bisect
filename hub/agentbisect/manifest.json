@@ -3,13 +3,13 @@
   "version": "0.8.0",
   "package_type": "mcp",
   "name": "AgentBisect",
-  "description": "通用 Agent/MCP 仓库静态读仓、快照差分、运行对比、容器查漏、隔离探针、补丁对撞验证、独立 pytest 导出与 CI 门禁（本地 stdio MCP，9 工具）",
+  "description": "排查 Agent 或 MCP 项目的问题时，不用直接改动原代码。接入后可在白名单目录里使用 9 个工具：扫描仓库与缺失依赖、对比文件/SQLite 快照和运行记录、检查 Office 文档与压缩包里的隐藏内容、在临时副本里试跑并对比修复前后结果，最后导出独立的 pytest 测试用于 CI 检查。",
   "display_name": {
-    "zh": "AgentBisect 通用诊断与验真",
+    "zh": "AgentBisect 调试与验证工具集",
     "en": "AgentBisect"
   },
   "display_description": {
-    "zh": "对白名单目录提供 9 个通用原子工具：静态读仓与依赖预检、文件与 SQLite 快照差分、运行对比、交付容器查漏、隔离探针试验、补丁双副本对撞验证、零依赖 pytest 导出与 CI 门禁。",
+    "zh": "排查 Agent 或 MCP 项目的问题时，不用直接改动原代码。接入后可在白名单目录里使用 9 个工具：扫描仓库与缺失依赖、对比文件/SQLite 快照和运行记录、检查 Office 文档与压缩包里的隐藏内容、在临时副本里试跑并对比修复前后结果，最后导出独立的 pytest 测试用于 CI 检查。",
     "en": "9 domain-agnostic MCP tools for static scanning & dependency preflight, snapshots, run diffing, container inspection, isolated probe trials, unpatched-vs-patched verification, standalone pytest export, and CI gate checks."
   },
   "integration": {

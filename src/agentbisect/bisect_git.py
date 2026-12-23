@@ -163,10 +163,24 @@ def make_script_predicate(
     timeout: float = 30.0,
 ) -> Callable[[Path], dict[str, Any]]:
     """Build a commit-bisect predicate that runs a Python script inside each isolated checkout."""
+    raw_rel = str(script_rel or "").strip()
+    rel_path = Path(raw_rel)
+    if not raw_rel or rel_path.is_absolute() or ".." in rel_path.parts:
+        raise ValueError(f"Invalid script_rel for git bisect: {script_rel!r}")
+    if any(part.lower().startswith(".env") for part in rel_path.parts):
+        raise ValueError(f"Refusing secret script_rel for git bisect: {script_rel!r}")
     args = [str(a) for a in (script_args or [])]
 
     def _predicate(work_dir: Path) -> dict[str, Any]:
-        script_path = work_dir / script_rel
+        root = work_dir.resolve()
+        cur = root
+        for part in rel_path.parts:
+            cur = cur / part
+            if cur.is_symlink() or (hasattr(cur, "is_junction") and cur.is_junction()):
+                raise ValueError(f"Refusing symlink script in bisect checkout: {script_rel!r}")
+        script_path = cur.resolve()
+        if not script_path.is_relative_to(root):
+            raise ValueError(f"Bisect script escapes checkout root: {script_rel!r}")
         if not script_path.is_file():
             return {"passed": False, "detail": f"missing script {script_rel}"}
         env = {k: os.environ[k] for k in _SAFE_ENV_KEYS if k in os.environ}
@@ -202,6 +216,10 @@ def bisect_commits(
     repo = Path(repo_path).resolve()
     if not repo.is_dir():
         raise ValueError(f"Repository directory does not exist: {repo_path}")
+    for label, ref in (("good_ref", good_ref), ("bad_ref", bad_ref)):
+        s = str(ref or "").strip()
+        if not s or s.startswith("-") or any(ch.isspace() for ch in s):
+            raise ValueError(f"Invalid Git ref for {label}: {ref!r}")
 
     good_sha = git(repo, "rev-parse", "--verify", f"{good_ref}^{{commit}}").decode("utf-8").strip()
     bad_sha = git(repo, "rev-parse", "--verify", f"{bad_ref}^{{commit}}").decode("utf-8").strip()

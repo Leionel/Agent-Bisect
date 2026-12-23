@@ -4,6 +4,21 @@
 
 AgentBisect 帮助开发者排查 openJiuwen 项目的运行差异。从报告中的错数、交接时丢失的字段或实际收件记录开始，比较不同条件下的结果，再保存用例并复验。
 
+## openJiuwen Agentic Hub 公开资产（审核中）
+
+以下 6 项资产已公开提交至 [openJiuwen Agentic Hub](https://agentichub.openjiuwen.com/)（记录于 2026-12-22，当前审核中，无重复）：
+
+| 类型 | 名称 | 版本 | 链接 |
+| --- | --- | --- | --- |
+| 连接器 | AgentBisect 调试与验证工具集 | `0.8.0` | [查看](https://agentichub.openjiuwen.com/assets/2d34497d24ea4367b63f72e1e7c9ffab?version=0.8.0) |
+| Agent 插件 | Agent 运行记录与护栏插件 | `0.1.0` | [查看](https://agentichub.openjiuwen.com/assets/f14faa53f6764e45becc8ed534707dad?version=0.1.0) |
+| Swarm Skill | 疑难 Bug 排查与复核小队 | `0.7.0` | [查看](https://agentichub.openjiuwen.com/profile/plugins/67c972a8aa284f70b2854d9136f69e78) |
+| Skill | Python MCP 服务隐藏问题检查 | `0.8.0` | [查看](https://agentichub.openjiuwen.com/profile/plugins/2aeeccd4b29942ab8d4a3c8dd8841145) |
+| Skill | 代码补丁验收与回归检查 | `0.8.0` | [查看](https://agentichub.openjiuwen.com/profile/plugins/6e29a379d5f54889881e1f0bc31fc902) |
+| Skill | Agent 运行记录与故障排查指南 | `0.1.0` | [查看](https://agentichub.openjiuwen.com/profile/plugins/f613bdae63894686a3cc0ebeb1906a22) |
+
+另见生态贡献说明：[docs/ECOSYSTEM_CONTRIBUTION.md](docs/ECOSYSTEM_CONTRIBUTION.md) 与上游插件 PR [openJiuwen-ai/agent-plugin#26](https://github.com/openJiuwen-ai/agent-plugin/pull/26)。
+
 ## 历史复现和当前版本回归
 
 MCP 的 `export_repro_test` 和 L3 导出通过 `mode` 选择用途。L4 的 `compete_patches` 接受 `export_mode`，命令行使用 `--export-mode`。两种模式请使用不同的输出目录。

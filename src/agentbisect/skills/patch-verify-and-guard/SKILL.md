@@ -1,7 +1,7 @@
 ---
 name: patch-verify-and-guard
 version: 0.8.0
-description: 面向任意 Coding Agent 的交付前补丁验真与持续回归留存流程：强制通过隔离复现、原仓与补丁双副本对撞验收、零依赖持续回归导出与 CI 门禁验证，杜绝“嘴上说修好了”与回归复发。
+description: Coding Agent 说修好了，不代表真的修好了。这个 Skill 引导它在临时副本里先复现故障，再分别跑原代码和补丁做对比验收；确认修复有效后，导出独立的回归测试并配合 CI 检查，防止同类问题再出现。
 ---
 
 # patch-verify-and-guard（补丁反事实对撞与持续回归守护）

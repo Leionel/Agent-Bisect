@@ -568,7 +568,7 @@ document.addEventListener('change',e=>{
   if(e.target.type==='range')action('step:'+e.target.value)
 })
 document.addEventListener('keydown',e=>{
-  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&app?.isConnected&&!context.prefix&&!panel.open&&!busy){
+  if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='k'&&app?.isConnected&&!context.prefix&&!panel.open&&!busy){
     e.preventDefault();action('condition')
   }
 })

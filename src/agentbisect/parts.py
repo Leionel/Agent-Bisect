@@ -71,8 +71,17 @@ class Package:
                         continue
                     if info.flag_bits & 1 or info.file_size > self.limit:
                         raise ValueError("Encrypted or oversized part")
-                    data = arch.read(info)
-                    self.limit -= len(data)
+                    chunks = []
+                    with arch.open(info) as stream:
+                        while True:
+                            chunk = stream.read(65536)
+                            if not chunk:
+                                break
+                            self.limit -= len(chunk)
+                            if self.limit < 0:
+                                raise ValueError("Uncompressed package size exceeded")
+                            chunks.append(chunk)
+                    data = b"".join(chunks)
                     key = prefix + name
                     if name.lower().endswith((".xlsx", ".pptx")):
                         self.read(data, key + "!", depth + 1)
