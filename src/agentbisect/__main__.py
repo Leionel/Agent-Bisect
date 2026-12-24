@@ -187,7 +187,115 @@ def main():
     rsi_cmd.add_argument("--control-input", help="Optional normal-behavior control prompt")
     rsi_cmd.add_argument("--control-rubric", help="Optional normal-behavior control rubric")
 
+    proxy_cmd = commands.add_parser("proxy", help="Transparent JSON-RPC 2.0 stdio MCP proxy (record/shadow/chaos)")
+    proxy_cmd.add_argument("--record", type=Path, help="JSONL flight-record output path")
+    proxy_cmd.add_argument("--workspace", type=Path, help="Optional workspace dir for per-call SHA-256 diffing")
+    proxy_cmd.add_argument("--shadow", action="store_true", help="Intercept write tools before upstream (0 external sends)")
+    proxy_cmd.add_argument("--shadow-tool", action="append", help="Extra tool name/regex to intercept in shadow mode")
+    proxy_cmd.add_argument("--chaos-tool", help="Target tool name for deterministic fault injection")
+    proxy_cmd.add_argument("--chaos-mode", choices=("error", "drop_field", "delay"), default="error")
+    proxy_cmd.add_argument("--chaos-delay-ms", type=int, default=0)
+    proxy_cmd.add_argument("target_cmd", nargs=argparse.REMAINDER)
+
+    audit_mcp_cmd = commands.add_parser("audit-mcp", help="Zero-execution MCP tool poisoning and rug-pull auditor")
+    audit_mcp_cmd.add_argument("--tools-json", type=Path, help="Audit exported tools/list JSON without spawning a server")
+    audit_mcp_cmd.add_argument("--baseline", type=Path, help="Baseline fingerprint JSON path for rug-pull detection")
+    audit_mcp_cmd.add_argument("--update-baseline", action="store_true", help="Overwrite baseline with current fingerprints")
+    audit_mcp_cmd.add_argument("--timeout", type=float, default=15.0)
+    audit_mcp_cmd.add_argument("target_cmd", nargs=argparse.REMAINDER)
+
+    harness_cmd = commands.add_parser("auto-harness", help="Synthesize a runnable isolated probe scaffold from L1 AST intake")
+    harness_cmd.add_argument("repo", type=Path)
+    harness_cmd.add_argument("--output", "--out", dest="output", type=Path)
+    harness_cmd.add_argument("--run", action="store_true", help="Execute the synthesized scaffold in a temp file")
+
     args = parser.parse_args()
+    if args.command == "proxy":
+        from .mcp_proxy import MCPStdioProxy
+        try:
+            cmd = list(args.target_cmd or [])
+            if cmd and cmd[0] == "--":
+                cmd = cmd[1:]
+            if not cmd:
+                raise ValueError("Usage: agentbisect proxy [options] -- <server command...>")
+            proxy = MCPStdioProxy(
+                cmd,
+                record_path=args.record,
+                workspace=args.workspace,
+                shadow=args.shadow,
+                shadow_tools=args.shadow_tool,
+                chaos_tool=args.chaos_tool,
+                chaos_mode=args.chaos_mode,
+                chaos_delay_ms=args.chaos_delay_ms,
+            )
+            return proxy.run()
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "audit-mcp":
+        from .mcp_audit import audit_mcp_tools, audit_stdio_mcp_server
+        try:
+            if args.tools_json:
+                raw = json.loads(args.tools_json.read_text(encoding="utf-8"))
+                tools = raw.get("tools", []) if isinstance(raw, dict) else raw
+                if not isinstance(tools, list):
+                    raise ValueError("--tools-json must contain a list or {'tools': [...]}")
+                res = audit_mcp_tools(
+                    tools,
+                    baseline_path=args.baseline,
+                    update_baseline=args.update_baseline,
+                )
+            else:
+                cmd = list(args.target_cmd or [])
+                if cmd and cmd[0] == "--":
+                    cmd = cmd[1:]
+                if not cmd:
+                    raise ValueError("Specify --tools-json <file> or -- <stdio MCP command...>")
+                res = audit_stdio_mcp_server(
+                    cmd,
+                    baseline_path=args.baseline,
+                    update_baseline=args.update_baseline,
+                    timeout=args.timeout,
+                )
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 2 if res.get("light") == "red" else 0
+        except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "auto-harness":
+        import subprocess as _sp
+        import tempfile as _tf
+        from .auto_harness import synthesize_probe_harness
+        try:
+            res = synthesize_probe_harness(args.repo)
+            if args.output and res.get("script"):
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_text(res["script"], encoding="utf-8")
+                res["written_to"] = str(args.output.resolve())
+            if args.run and res.get("status") == "ready" and res.get("script"):
+                with _tf.NamedTemporaryFile("w", suffix=".py", encoding="utf-8", delete=False) as tf:
+                    tf.write(res["script"])
+                    probe_path = Path(tf.name)
+                try:
+                    proc = _sp.run(
+                        [sys.executable, str(probe_path)],
+                        capture_output=True,
+                        text=True,
+                        stdin=_sp.DEVNULL,
+                        timeout=30,
+                    )
+                    res["execution"] = {
+                        "returncode": proc.returncode,
+                        "stdout": proc.stdout.strip()[:2000],
+                        "stderr": proc.stderr.strip()[:500],
+                    }
+                finally:
+                    probe_path.unlink(missing_ok=True)
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0 if res.get("status") == "ready" else 1
+        except (OSError, ValueError, _sp.TimeoutExpired) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
     if args.command == "scrub":
         from .artifacts import scrub_container_artifact
         from .sanitize import sanitize_text, strip_zero_width
