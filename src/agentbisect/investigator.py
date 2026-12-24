@@ -85,6 +85,19 @@ def _build_intake_brief(repo_root: Path | str) -> dict[str, Any] | None:
         }
         for t in (profile.get("tools") or [])[:10]
     ]
+    auto_harness_info: dict[str, Any] | None = None
+    try:
+        from .auto_harness import synthesize_probe_harness
+        h = synthesize_probe_harness(root, scan_result=profile)
+        auto_harness_info = {
+            "status": h.get("status"),
+            "target_rel": h.get("target_rel"),
+            "has_sqlite_state": bool(h.get("has_sqlite_state")),
+            "boolean_toggles": list(h.get("boolean_toggles") or [])[:10],
+            "public_signatures": list(h.get("public_signatures") or [])[:10],
+        }
+    except Exception:
+        auto_harness_info = None
     return {
         "classification": profile.get("classification"),
         "frameworks": list(profile.get("frameworks") or [])[:6],
@@ -95,6 +108,7 @@ def _build_intake_brief(repo_root: Path | str) -> dict[str, Any] | None:
         "rules": list(profile.get("rules") or [])[:8],
         "drift_suspects": list(profile.get("drift_suspects") or [])[:6],
         "static_hypotheses": list(profile.get("static_hypotheses") or [])[:6],
+        **({"auto_harness": auto_harness_info} if auto_harness_info else {}),
     }
 
 
@@ -124,6 +138,19 @@ def _format_intake_brief_for_prompt(brief: dict[str, Any] | None) -> str:
         lines.append("- 静态风险线索:")
         for h in (brief.get("static_hypotheses") or [])[:4]:
             lines.append(f"  * ({h.get('severity', 'medium')}) {h.get('file')}:L{h.get('line')} — {h.get('summary')}")
+    ah = brief.get("auto_harness")
+    if isinstance(ah, dict) and ah.get("target_rel"):
+        lines.append(
+            f"- L1 Auto-Harness 探针定位: target={ah.get('target_rel')} | sqlite_state={bool(ah.get('has_sqlite_state'))}"
+        )
+        sigs = ah.get("public_signatures") or []
+        if sigs:
+            sig_txt = ", ".join(f"{s.get('name')}({', '.join(s.get('params') or [])})" for s in sigs[:8])
+            lines.append(f"  * 公开函数签名: {sig_txt}")
+        toggles = ah.get("boolean_toggles") or []
+        if toggles:
+            tog_txt = ", ".join(f"{t.get('func')}.{t.get('param')}={t.get('default')}" for t in toggles[:8])
+            lines.append(f"  * 可翻转布尔开关: {tog_txt}")
     return "\n".join(lines)
 
 
@@ -1137,6 +1164,7 @@ async def run_investigation(
         "若下方 L1 静态预检简报已给出高危漂移疑点与建议实验，优先直接读取对应行并设计隔离对照实验，不必重复盲扫拓扑。"
         "若目标仓库是库或 MCP Server 无直接 CLI 入口，可通过 inv_run_experiment(probe_code=...) 在隔离副本中运行短小 Python 反事实探针脚本，导入目标模块验证干净输入与触发输入差异。"
         "假设 confirmed 后，可调用 inv_export_repro_test 导出零依赖回归 pytest。"
+        "若预算剩余不足 3 次调用且已有 confirmed 假设，优先立即调用 inv_export_repro_test 导出最小独立回归 pytest 并结束，不要因探索次要疑点而耗尽预算。"
         "思考过程保持简明，每轮优先直接发起工具调用；拿到实证 run_id 后及时调用 inv_record_hypothesis 更新账本，若已 confirmed 则调用 inv_export_repro_test 导出持续回归测试并简洁收尾。"
         "涉及缺失业务规则或需要审批时，调用 inv_request_decision。"
         + _format_intake_brief_for_prompt(meta.get("intake_brief"))

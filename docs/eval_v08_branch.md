@@ -37,3 +37,24 @@
 - `tests/test_ddmin_multi_cause.py`（`5/5`）：单因快路径、合取并发 AND、析取冗余 OR、三因组合与记忆化、边界 Fail-Closed。
 - `tests/test_security_hardening_stitch.py`（`5/5`）：密钥剥离、`confirm=true`、路径穿越/选项注入/流式 ZIP 预算防护。
 - `tests/test_swarm_bridge_and_rsi.py`（`5/5`）：官方 v3 归档桥接、跨会话拒绝、完整性降级、工作台与 RSI 导出回归。
+
+---
+
+## 四、外部陌生仓真实 Live 对照实测（`exp/v08-eval`）
+
+> **模型与预算**：OpenAI 兼容 DeepSeek 端点（`deepseek-flash`），预算 `max_llm_calls=12 / max_steps=18 / max_trials=18`；零针对测试仓名特化代码，两个目标外部仓库全程保持只读干净。  
+> **离线接线回归**：`tests/test_exp_v08_prototypes.py` + `tests/test_investigation.py` → **`19 passed in 57.29s`**。  
+> **证据目录**（本地未入库）：`D:\Competition\AgentBisect\evidence\exp_v08_live\`。
+
+| 外部仓库（冻结提交） | Arm A 静态 | Arm B 被动 LLM（1 次调用） | Arm C AgentBisect（`exp/v08-eval`） | 导出 pytest 独立实跑 | 裁决 |
+| --- | --- | --- | --- | --- | --- |
+| **`tomato-reviewer`**<br>`b01d9578` | `3` 疑点<br>`allow` (`0.51s`) | `0` 确认 / `0` 导出 (`28.55s`)<br>仅称缺运行时证据，无法证实缓存风险 | **`status=budget_exhausted`**<br>`11` LLM / `19` steps / `2` trials (`129.65s`)<br>**`hypotheses_total=6`、`confirmed=2`、`refuted=1`**（证伪 L1 误报 `H1-test-file-cache-drift`）<br>**`exports_count=2`** | **`2/2 passed`**（设 `AGENTBISECT_TARGET_REPO`）<br>· `test_test_pep_kb_stale_cache_reuse.py`：`1 passed (2.78s)`<br>· `test_test_pep_kb_missing_cache_entry.py`：`1 passed (2.51s)` | `fail` / `confirmed_minimal` / **`block`** |
+| **`mcp-servers/src/sqlite`**<br>`6f7c7f06` | `0` 疑点<br>`allow` (`0.26s`) | `0` 确认 / `0` 导出 (`33.04s`)<br>猜测 stdio 编码与相对路径，未定位 `server.py:149` 写语句判断缺陷 | **`status=budget_exhausted`**<br>`13` LLM / `15` steps / `5` trials (`154.08s`)<br>实测探针捕获 `WITH ... INSERT` 与 `REPLACE INTO` 静默返回 `[]` 且写入生效，但未在预算耗尽前落盘假设/导出<br>`hypotheses_total=0`、`confirmed=0`、`exports_count=0` | 无导出 | `inconclusive` / `pending_evidence` / **`hold`** |
+
+### 诚实归因与已知边界（不夸大分母）
+
+1. **真实自主导出率**：**`1/2`**（较此前 `0/2` 实现破零；若按“运行期探针实际捕获真实缺陷证据”计为 `2/2`，但 `sqlite` 未完成账本记录与导出，对外口径严格报告 **`1/2`**）。
+2. **`tomato-reviewer` 破零的真实来源**：`auto_harness.status` 在 `tomato-reviewer` 上为 `"missing_tool"`（该仓为 OpenJiuwen 应用而非 `@mcp.tool()` MCP Server），因此本次破零主要归因于 **预算从 `8/12` 放宽至 `12/18` + 通用低预算优先导出提示**，而非 `auto_harness` 注入签名。
+3. **导出语义微瑕（待后续修复）**：`tomato-reviewer` 导出的两份独立 pytest 虽实现零 `agentbisect` 导入且独立实跑全绿，但标签写成 `EXPORT_INTENT='guard_fix'`、断言实际锁定的是当前缺陷输出（语义等同 `reproduce_bug`），后续应在导出校验处强制区分 `reproduce_bug`（缺陷态必过）与 `guard_fix`（缺陷态必挂、修复态必过）。
+4. **`sqlite` 未导出原因**：`auto_harness.status="ready"` 仅提取到 `main(db_path)`，模型虽在 Trial #1 就定位了 `WITH ... INSERT` / `REPLACE INTO` 静默返回缺陷，但继续耗费 4 次 trial 探测边界条件而未触发 `inv_record_hypothesis` / `inv_export_repro_test`；后续可增加“连续 2 次试验后若仍无记录则强提醒写入假设账本”的通用状态机约束。
+5. **目标仓零污染验证**：`tomato-reviewer` 与 `mcp-servers/src/sqlite` 工作树均确认干净（无修改、无未跟踪文件）。

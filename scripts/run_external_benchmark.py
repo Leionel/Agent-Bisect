@@ -237,10 +237,25 @@ def run_benchmark(
         }
         for idx, s in enumerate(drift_list[:5])
     ]
+    auto_harness_info: dict[str, Any] | None = None
+    try:
+        from agentbisect.auto_harness import synthesize_probe_harness
+        h = synthesize_probe_harness(repo, scan_result=profile)
+        auto_harness_info = {
+            "status": h.get("status"),
+            "target_rel": h.get("target_rel"),
+            "has_sqlite_state": bool(h.get("has_sqlite_state")),
+            "boolean_toggles": list(h.get("boolean_toggles") or [])[:10],
+            "public_signatures": list(h.get("public_signatures") or [])[:10],
+        }
+    except Exception:
+        auto_harness_info = None
     entry_script = script_rel
     if not entry_script:
         py_list = profile.get("python_files") or []
         entry_script = next((f for f in py_list if f.lower().endswith(("main.py", "app.py", "server.py", "agent.py"))), None)
+    if not entry_script and auto_harness_info and auto_harness_info.get("target_rel"):
+        entry_script = str(auto_harness_info["target_rel"])
     question = (
         f"自主调查外部仓库 {repo.name}（提交 {frozen_sha[:8]}）："
         + (f"重点核验 {len(drift_list)} 条 L1 静态漂移疑点并设计隔离反事实实验。" if drift_list else "扫描工具契约、状态路径与潜在静默风险。")
@@ -264,6 +279,7 @@ def run_benchmark(
             "rules": (profile.get("rules") or [])[:20],
             "drift_suspects": drift_list[:15],
             "recommended_operators": (profile.get("recommended_operators") or [])[:15],
+            **({"auto_harness": auto_harness_info} if auto_harness_info else {}),
         },
     )
     loaded = asyncio.run(
