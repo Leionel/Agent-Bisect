@@ -369,3 +369,148 @@ def test_cli_audit_mcp_and_auto_harness_smoke(tmp_path: Path) -> None:
     out3 = json.loads(p3.stdout)
     assert out3["status"] == "ready"
     assert out3["execution"]["returncode"] == 0
+
+
+def test_auto_harness_missing_imports_still_extracts_class_methods_and_drift_priority(tmp_path: Path) -> None:
+    repo = tmp_path / "dep_missing_repo"
+    repo.mkdir()
+    (repo / "setup.py").write_text("def setup_helper():\n    return 1\n", encoding="utf-8")
+    (repo / "alpha.py").write_text("def unrelated():\n    return 0\n", encoding="utf-8")
+    pkg = repo / "pkg"
+    pkg.mkdir()
+    (pkg / "cache_mgr.py").write_text(
+        "class CacheManager:\n"
+        "    def __init__(self, cache_dir: str, verify_hash: bool = False):\n"
+        "        self.cache_dir = cache_dir\n"
+        "    def update(self, force_refresh: bool = True):\n"
+        "        return None\n"
+        "    def _internal(self, flag: bool = True):\n"
+        "        return None\n",
+        encoding="utf-8",
+    )
+    fake_scan = {
+        "missing_imports": ["some_missing_sdk"],
+        "entrypoints": [],
+        "tools": [],
+        "state_files": ["state.sqlite"],
+        "drift_suspects": [{"file": "pkg/cache_mgr.py"}],
+    }
+    res = synthesize_probe_harness(repo, scan_result=fake_scan)
+    assert res["status"] == "missing_tool"
+    assert res["reason"] == "missing_third_party_imports"
+    assert res["script"] == ""
+    assert res["target_rel"] == "pkg/cache_mgr.py"
+    assert res["has_sqlite_state"] is True
+    sig_names = {s["name"] for s in res["public_signatures"]}
+    assert "CacheManager.__init__" in sig_names
+    assert "CacheManager.update" in sig_names
+    assert "CacheManager._internal" not in sig_names
+    toggles = {(t["func"], t["param"], t["default"]) for t in res["boolean_toggles"]}
+    assert ("CacheManager.__init__", "verify_hash", False) in toggles
+    assert ("CacheManager.update", "force_refresh", True) in toggles
+
+
+def test_export_confirmed_repro_test_supports_explicit_intent_and_tool_default(tmp_path: Path) -> None:
+    from agentbisect.ci_gate import _run_repro_pytest
+    from agentbisect.investigator import InvestigationStore, _ACTIVE_CTX, _tool_export_repro_test
+
+    repo = tmp_path / "target_repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("print('BUGGY_OUT')\n", encoding="utf-8")
+
+    store = InvestigationStore(tmp_path / "store")
+    meta = store.create(
+        "intent-proj",
+        "Check export intent",
+        repo_root=repo,
+        script_rel="app.py",
+        auto_intake=False,
+    )
+    inv_id = meta["inv_id"]
+    run_id = store.runs.start_run(project="intent-proj", agent_id="probe", origin="isolated_trial", thread_id=inv_id)
+    store.runs.finish_run(run_id, status="completed", error_count=0, output={"stdout": "BUGGY_OUT"})
+    store.record_trial(
+        inv_id,
+        {
+            "label": "baseline",
+            "run_id": run_id,
+            "script_rel": "app.py",
+            "returncode": 0,
+            "script_args": [],
+            "stdout": "BUGGY_OUT",
+            "file_diff": {"added": [], "modified": [], "removed": []},
+        },
+    )
+    store.upsert_hypothesis(
+        inv_id,
+        {
+            "hyp_id": "H1",
+            "statement": "Outputs BUGGY_OUT",
+            "prediction": "stdout contains BUGGY_OUT",
+            "status": "confirmed",
+            "evidence_ref": run_id,
+            "reverse_checked": True,
+            "claim_minimal": True,
+        },
+    )
+
+    # Python API default remains guard_fix for backward compatibility
+    default_rec = store.export_confirmed_repro_test(inv_id, hyp_id="H1", name="api_default", run_self_check=False)
+    assert default_rec["intent"] == "guard_fix"
+    assert "EXPORT_INTENT = 'guard_fix'" in Path(default_rec["test_file"]).read_text(encoding="utf-8")
+
+    # Explicit reproduce_bug is preserved and blocked by ci_gate as release authorization
+    repro_rec = store.export_confirmed_repro_test(
+        inv_id, hyp_id="H1", name="explicit_repro", intent="reproduce_bug", run_self_check=False
+    )
+    assert repro_rec["intent"] == "reproduce_bug"
+    assert "EXPORT_INTENT = 'reproduce_bug'" in Path(repro_rec["test_file"]).read_text(encoding="utf-8")
+    gate_res = _run_repro_pytest(Path(repro_rec["test_file"]), repo)
+    assert gate_res["passed"] is False
+    assert "reproduction only" in gate_res["detail"]
+
+    # LLM tool defaults to reproduce_bug when intent is omitted
+    tok = _ACTIVE_CTX.set({"store": store, "inv_id": inv_id})
+    try:
+        tool_out = json.loads(_tool_export_repro_test(hyp_id="H1", name="tool_default", run_self_check=False))
+    finally:
+        _ACTIVE_CTX.reset(tok)
+    assert tool_out["intent"] == "reproduce_bug"
+    assert "EXPORT_INTENT = 'reproduce_bug'" in Path(tool_out["test_file"]).read_text(encoding="utf-8")
+
+
+def test_run_experiment_emits_generic_ledger_nudge_after_two_trials(tmp_path: Path) -> None:
+    from agentbisect.investigator import InvestigationStore, _ACTIVE_CTX, _tool_run_experiment
+
+    repo = tmp_path / "nudge_repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("print('PROBE_OK')\n", encoding="utf-8")
+
+    store = InvestigationStore(tmp_path / "store")
+    meta = store.create(
+        "nudge-proj",
+        "Check trial nudge",
+        repo_root=repo,
+        script_rel="app.py",
+        budget={"max_steps": 10, "max_trials": 5, "max_llm_calls": 6},
+        auto_intake=False,
+    )
+    inv_id = meta["inv_id"]
+    tok = _ACTIVE_CTX.set({"store": store, "inv_id": inv_id})
+    try:
+        r1 = json.loads(_tool_run_experiment(label="t1"))
+        assert r1["ledger_status"] == {"confirmed_hypotheses": 0, "exports": 0}
+        assert r1["budget_remaining"] == {"llm_calls": 6, "trials": 4}
+        assert "next_action_hint" not in r1
+
+        r2 = json.loads(_tool_run_experiment(label="t2"))
+        assert r2["ledger_status"] == {"confirmed_hypotheses": 0, "exports": 0}
+        assert r2["budget_remaining"] == {"llm_calls": 6, "trials": 3}
+        assert "inv_record_hypothesis" in r2["next_action_hint"]
+    finally:
+        _ACTIVE_CTX.reset(tok)
+
+    # Persisted trial record must stay clean (no transient next_action_hint)
+    persisted_trials = store.load(inv_id)["meta"]["trials"]
+    assert len(persisted_trials) == 2
+    assert "next_action_hint" not in persisted_trials[1]

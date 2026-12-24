@@ -14,8 +14,45 @@ from typing import Any
 from .intake import scan_repo
 
 
-def _extract_public_ast_signals(py_file: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Extract public function signatures & boolean default parameters via AST (no execution)."""
+def _extract_func_signals(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    qualname: str,
+    rel_path: str = "",
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    args = node.args
+    pos_names = [a.arg for a in args.args]
+    pos_defaults = list(args.defaults)
+    offset = len(pos_names) - len(pos_defaults)
+    params: list[str] = []
+    toggles: list[dict[str, Any]] = []
+    for idx, pname in enumerate(pos_names):
+        if idx >= offset:
+            dnode = pos_defaults[idx - offset]
+            if isinstance(dnode, ast.Constant) and isinstance(dnode.value, bool):
+                toggles.append({"func": qualname, "param": pname, "default": dnode.value})
+                params.append(f"{pname}={dnode.value!r}")
+            else:
+                params.append(f"{pname}=...")
+        else:
+            params.append(pname)
+    for kw_arg, kw_def in zip(args.kwonlyargs, args.kw_defaults):
+        if isinstance(kw_def, ast.Constant) and isinstance(kw_def.value, bool):
+            toggles.append({"func": qualname, "param": kw_arg.arg, "default": kw_def.value})
+            params.append(f"{kw_arg.arg}={kw_def.value!r}")
+        else:
+            params.append(f"{kw_arg.arg}=..." if kw_def is not None else kw_arg.arg)
+    sig: dict[str, Any] = {"name": qualname, "params": params}
+    if rel_path:
+        sig["file"] = rel_path
+    return sig, toggles
+
+
+def _extract_public_ast_signals(
+    py_file: Path,
+    *,
+    rel_path: str = "",
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Extract public function/class-method signatures & boolean defaults via AST (no execution)."""
     signatures: list[dict[str, Any]] = []
     boolean_toggles: list[dict[str, Any]] = []
     try:
@@ -24,34 +61,69 @@ def _extract_public_ast_signals(py_file: Path) -> tuple[list[dict[str, Any]], li
         return signatures, boolean_toggles
 
     for node in tree.body:
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        if node.name.startswith("_"):
-            continue
-        args = node.args
-        pos_names = [a.arg for a in args.args]
-        pos_defaults = list(args.defaults)
-        offset = len(pos_names) - len(pos_defaults)
-        params: list[str] = []
-        for idx, pname in enumerate(pos_names):
-            if idx >= offset:
-                dnode = pos_defaults[idx - offset]
-                if isinstance(dnode, ast.Constant) and isinstance(dnode.value, bool):
-                    boolean_toggles.append({"func": node.name, "param": pname, "default": dnode.value})
-                    params.append(f"{pname}={dnode.value!r}")
-                else:
-                    params.append(f"{pname}=...")
-            else:
-                params.append(pname)
-        for kw_arg, kw_def in zip(args.kwonlyargs, args.kw_defaults):
-            if isinstance(kw_def, ast.Constant) and isinstance(kw_def.value, bool):
-                boolean_toggles.append({"func": node.name, "param": kw_arg.arg, "default": kw_def.value})
-                params.append(f"{kw_arg.arg}={kw_def.value!r}")
-            else:
-                params.append(f"{kw_arg.arg}=..." if kw_def is not None else kw_arg.arg)
-        signatures.append({"name": node.name, "params": params})
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.name.startswith("_"):
+                continue
+            sig, toggles = _extract_func_signals(node, node.name, rel_path=rel_path)
+            signatures.append(sig)
+            boolean_toggles.extend(toggles)
+        elif isinstance(node, ast.ClassDef):
+            if node.name.startswith("_"):
+                continue
+            for item in node.body:
+                if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                if item.name.startswith("_") and item.name != "__init__":
+                    continue
+                sig, toggles = _extract_func_signals(item, f"{node.name}.{item.name}", rel_path=rel_path)
+                signatures.append(sig)
+                boolean_toggles.extend(toggles)
 
     return signatures, boolean_toggles
+
+
+def _select_target_candidates(root: Path, info: dict[str, Any]) -> list[str]:
+    """Pick candidate Python modules: drift suspects -> entrypoints -> remaining non-test modules."""
+    candidates: list[str] = []
+    seen: set[str] = set()
+
+    def _add_if_valid(raw: str, *, allow_tests: bool = False) -> None:
+        rel = str(raw or "").strip().replace("\\", "/")
+        if not rel or not rel.endswith(".py") or rel in seen:
+            return
+        if not allow_tests and ("tests" in Path(rel).parts or Path(rel).name.startswith("test_")):
+            return
+        if (root / rel).is_file():
+            seen.add(rel)
+            candidates.append(rel)
+
+    for s in info.get("drift_suspects") or []:
+        if isinstance(s, dict):
+            _add_if_valid(str(s.get("file") or ""))
+    for ep in info.get("entrypoints") or []:
+        ep_path = str(ep.get("path") if isinstance(ep, dict) else ep)
+        _add_if_valid(ep_path, allow_tests=True)
+
+    py_non_setup = sorted(
+        p.relative_to(root).as_posix()
+        for p in root.rglob("*.py")
+        if ".venv" not in p.parts
+        and "tests" not in p.parts
+        and p.name not in ("__init__.py", "setup.py")
+    )
+    for rel in py_non_setup:
+        _add_if_valid(rel)
+
+    if not candidates:
+        py_setup = sorted(
+            p.relative_to(root).as_posix()
+            for p in root.rglob("setup.py")
+            if ".venv" not in p.parts and "tests" not in p.parts
+        )
+        for rel in py_setup:
+            _add_if_valid(rel)
+
+    return candidates
 
 
 def synthesize_probe_harness(
@@ -68,38 +140,35 @@ def synthesize_probe_harness(
     tools = list(info.get("tools") or [])
     state_files = list(info.get("state_files") or [])
 
+    candidates = _select_target_candidates(root, info)
+    target_rel = candidates[0] if candidates else ""
+    tool_names = [str(t.get("name") or "") for t in tools if isinstance(t, dict) and t.get("name")]
+    has_sqlite = any(str(sf).endswith((".db", ".sqlite", ".sqlite3")) for sf in state_files)
+    signatures: list[dict[str, Any]] = []
+    boolean_toggles: list[dict[str, Any]] = []
+    for rel in candidates[:3]:
+        fp = root / rel
+        if not fp.is_file():
+            continue
+        file_sigs, file_toggles = _extract_public_ast_signals(fp, rel_path=rel)
+        signatures.extend(file_sigs)
+        boolean_toggles.extend(file_toggles)
+    signatures = signatures[:20]
+    boolean_toggles = boolean_toggles[:20]
+
     if missing:
         return {
             "status": "missing_tool",
             "reason": "missing_third_party_imports",
             "missing_imports": missing,
+            "target_rel": target_rel,
+            "has_sqlite_state": has_sqlite,
             "script": "",
             "entrypoints": entrypoints,
-            "tools_detected": [t.get("name") for t in tools if isinstance(t, dict)],
-            "boolean_toggles": [],
+            "tools_detected": tool_names,
+            "public_signatures": signatures,
+            "boolean_toggles": boolean_toggles,
         }
-
-    # Pick first Python module candidate cleanly
-    target_rel = ""
-    for ep in entrypoints:
-        s = str(ep.get("path") if isinstance(ep, dict) else ep)
-        if s.endswith(".py"):
-            target_rel = s
-            break
-    if not target_rel:
-        py_files = sorted(
-            p.relative_to(root).as_posix()
-            for p in root.rglob("*.py")
-            if ".venv" not in p.parts and "tests" not in p.parts and p.name != "__init__.py"
-        )
-        target_rel = py_files[0] if py_files else ""
-
-    tool_names = [str(t.get("name") or "") for t in tools if isinstance(t, dict) and t.get("name")]
-    has_sqlite = any(str(sf).endswith((".db", ".sqlite", ".sqlite3")) for sf in state_files)
-    signatures: list[dict[str, Any]] = []
-    boolean_toggles: list[dict[str, Any]] = []
-    if target_rel and (root / target_rel).is_file():
-        signatures, boolean_toggles = _extract_public_ast_signals(root / target_rel)
 
     lines = [
         '"""Auto-synthesized isolated probe scaffold (generated by AgentBisect L1 Auto-Harness)."""',

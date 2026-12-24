@@ -532,6 +532,7 @@ class InvestigationStore:
         script_args: list[str] | None = None,
         run_self_check: bool = True,
         mode: str = "continuous_regression",
+        intent: str = "guard_fix",
     ) -> dict[str, Any]:
         """Export a standalone zero-AgentBisect-import pytest from a confirmed L3 hypothesis."""
         meta = self.load(inv_id)["meta"]
@@ -624,13 +625,14 @@ class InvestigationStore:
             output_dir=out_dir,
             file_overrides=eff_overrides,
             script_args=eff_args,
-            run_self_check=run_self_check, mode=mode,
+            run_self_check=run_self_check, mode=mode, intent=intent,
         )
         record = {
             "hyp_id": target_hyp["hyp_id"],
             "evidence_ref": evidence_ref,
             "name": exported["name"],
             "mode": mode,
+            "intent": intent,
             "test_file": exported["test_file"],
             "fixture_dir": exported["fixture_dir"],
             "zero_agentbisect_import": exported["zero_agentbisect_import"],
@@ -954,7 +956,35 @@ def _tool_run_experiment(
         "runs": res["runs"],
     }
     st.record_trial(inv_id, trial_summary)
-    return json.dumps(trial_summary, ensure_ascii=False)
+    meta_after = st.load(inv_id)["meta"]
+    b_after = meta_after.get("budget") or {}
+    llm_rem = max(0, int(b_after.get("max_llm_calls", 6)) - int(b_after.get("llm_calls_used", 0)))
+    trials_used = int(b_after.get("trials_used", 0))
+    hyps_after = meta_after.get("hypotheses") or []
+    confirmed_cnt = sum(1 for h in hyps_after if h.get("status") == "confirmed")
+    exports_cnt = len(meta_after.get("exports") or [])
+    tool_resp = dict(trial_summary)
+    tool_resp["budget_remaining"] = {
+        "llm_calls": llm_rem,
+        "trials": max(0, int(b_after.get("max_trials", 4)) - trials_used),
+    }
+    tool_resp["ledger_status"] = {
+        "confirmed_hypotheses": confirmed_cnt,
+        "exports": exports_cnt,
+    }
+    if trials_used >= 2 and confirmed_cnt == 0:
+        tool_resp["next_action_hint"] = (
+            "You have executed >=2 isolated trials with 0 recorded confirmed hypotheses. "
+            "Immediately call inv_record_hypothesis with your strongest run_id evidence "
+            "(confirmed/refuted) before running more probes."
+        )
+    elif llm_rem <= 3 and confirmed_cnt > 0 and exports_cnt == 0:
+        tool_resp["next_action_hint"] = (
+            "Low LLM budget remaining with confirmed hypothesis. "
+            "Immediately call inv_export_repro_test (intent='reproduce_bug' for unfixed bug reproduction) "
+            "to persist a standalone pytest."
+        )
+    return json.dumps(tool_resp, ensure_ascii=False)
 
 
 def _tool_record_hypothesis(
@@ -1001,11 +1031,13 @@ def _tool_export_repro_test(
     script_args: list[str] | None = None,
     run_self_check: bool | None = True,
     mode: str = "continuous_regression",
+    intent: str | None = "reproduce_bug",
 ) -> str:
     ctx = _ACTIVE_CTX.get()
     assert ctx is not None
     st: InvestigationStore = ctx["store"]
     inv_id: str = ctx["inv_id"]
+    eff_intent = str(intent or "").strip() or "reproduce_bug"
     record = st.export_confirmed_repro_test(
         inv_id,
         hyp_id=hyp_id or None,
@@ -1014,6 +1046,7 @@ def _tool_export_repro_test(
         file_overrides=file_overrides,
         script_args=script_args,
         mode=mode,
+        intent=eff_intent,
         run_self_check=True if run_self_check is None else bool(run_self_check),
     )
     return json.dumps(record, ensure_ascii=False)
@@ -1084,6 +1117,7 @@ def _ensure_inv_tools():
                 "file_overrides": {"type": "object"},
                 "script_args": {"type": "array", "items": {"type": "string"}},
                 "mode": {"type": "string", "enum": ["continuous_regression", "historical_repro"]},
+                "intent": {"type": "string", "enum": ["reproduce_bug", "guard_fix"], "description": "Use 'reproduce_bug' when assertions verify the current buggy behavior passes on the unfixed repo; use 'guard_fix' ONLY when assertions verify the fixed behavior (fails before fix, passes after fix)."},
                 "run_self_check": {"type": "boolean"},
             },
         }, _tool_export_repro_test),
@@ -1165,6 +1199,7 @@ async def run_investigation(
         "若目标仓库是库或 MCP Server 无直接 CLI 入口，可通过 inv_run_experiment(probe_code=...) 在隔离副本中运行短小 Python 反事实探针脚本，导入目标模块验证干净输入与触发输入差异。"
         "假设 confirmed 后，可调用 inv_export_repro_test 导出零依赖回归 pytest。"
         "若预算剩余不足 3 次调用且已有 confirmed 假设，优先立即调用 inv_export_repro_test 导出最小独立回归 pytest 并结束，不要因探索次要疑点而耗尽预算。"
+        "调用 inv_export_repro_test 时：若断言验证当前未修仓库复现出缺陷，传 intent='reproduce_bug'；仅当断言验证修复后正确行为时才传 intent='guard_fix'。"
         "思考过程保持简明，每轮优先直接发起工具调用；拿到实证 run_id 后及时调用 inv_record_hypothesis 更新账本，若已 confirmed 则调用 inv_export_repro_test 导出持续回归测试并简洁收尾。"
         "涉及缺失业务规则或需要审批时，调用 inv_request_decision。"
         + _format_intake_brief_for_prompt(meta.get("intake_brief"))
