@@ -1,12 +1,14 @@
 """Experimental pure-stdlib JSON-RPC 2.0 stdio transparent MCP proxy (exp/v08-eval).
 
 Wraps any stdio MCP server (Python, Node, Go, Rust) without modifying server code:
-  - Flight recording of tools/call requests & responses to JSONL
-  - Shadow firewall (--shadow) blocking write/irreversible tools before upstream
-  - Chaos fault injection (--chaos) for error, delay, or field-drop testing
+  - Auto-detects both NDJSON (MCP stdio spec) and LSP Content-Length framing
+  - Flight recording of tools/call requests, responses & optional workspace SHA-256 diffs
+  - Shadow firewall (--shadow) blocking write/irreversible tools before upstream (0 external sends)
+  - Chaos fault injection (--chaos-tool/--chaos-mode) for error, delay, or field-drop testing
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -20,6 +22,7 @@ _DEFAULT_WRITE_RE = re.compile(
     r"(?:^|[_\-.])(write|send|post|put|patch|delete|remove|drop|publish|deploy|exec|run|update|create|insert|refund)(?:$|[_\-.])",
     re.IGNORECASE,
 )
+_SKIP_DIRS = {".git", ".venv", "__pycache__", "node_modules", ".pytest_cache"}
 
 
 def is_write_tool(name: str, extra_patterns: list[str] | None = None) -> bool:
@@ -30,14 +33,87 @@ def is_write_tool(name: str, extra_patterns: list[str] | None = None) -> bool:
     return bool(_DEFAULT_WRITE_RE.search(name))
 
 
+def read_jsonrpc_frame(stream: BinaryIO) -> tuple[dict[str, Any] | None, str]:
+    """Read one JSON-RPC message from a binary stream, supporting NDJSON & Content-Length."""
+    while True:
+        first = stream.readline()
+        if not first:
+            return None, "ndjson"
+        stripped = first.strip()
+        if not stripped:
+            continue
+        low = stripped.lower()
+        if low.startswith(b"content-length:"):
+            try:
+                length = int(stripped.split(b":", 1)[1].strip())
+            except ValueError:
+                continue
+            # Consume remaining headers until blank line
+            while True:
+                hdr = stream.readline()
+                if not hdr or hdr in (b"\r\n", b"\n"):
+                    break
+            body = stream.read(length)
+            if not body:
+                return None, "content-length"
+            try:
+                return json.loads(body.decode("utf-8", errors="replace")), "content-length"
+            except json.JSONDecodeError:
+                continue
+        try:
+            return json.loads(stripped.decode("utf-8", errors="replace")), "ndjson"
+        except json.JSONDecodeError:
+            # Skip non-JSON diagnostic noise cleanly
+            continue
+
+
+def write_jsonrpc_frame(stream: BinaryIO, payload: dict[str, Any], framing: str = "ndjson") -> None:
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    if framing == "content-length":
+        header = f"Content-Length: {len(body)}\r\n\r\n".encode("ascii")
+        stream.write(header + body)
+    else:
+        stream.write(body + b"\n")
+    stream.flush()
+
+
+def _snapshot_dir_hashes(root: Path, max_files: int = 500) -> dict[str, str]:
+    hashes: dict[str, str] = {}
+    if not root.exists() or not root.is_dir():
+        return hashes
+    count = 0
+    for p in sorted(root.rglob("*")):
+        if count >= max_files:
+            break
+        if any(part in _SKIP_DIRS for part in p.parts):
+            continue
+        if p.name.startswith(".env") or p.is_symlink() or not p.is_file():
+            continue
+        try:
+            rel = p.relative_to(root).as_posix()
+            hashes[rel] = hashlib.sha256(p.read_bytes()).hexdigest()[:16]
+            count += 1
+        except OSError:
+            continue
+    return hashes
+
+
+def _diff_hashes(before: dict[str, str], after: dict[str, str]) -> dict[str, list[str]]:
+    added = sorted(k for k in after if k not in before)
+    deleted = sorted(k for k in before if k not in after)
+    modified = sorted(k for k in after if k in before and before[k] != after[k])
+    return {"added": added, "modified": modified, "deleted": deleted}
+
+
 class MCPStdioProxy:
-    """Line-delimited JSON-RPC 2.0 stdio proxy with recording, shadow, and chaos hooks."""
+    """Dual-framing JSON-RPC 2.0 stdio proxy with recording, workspace diff, shadow & chaos."""
 
     def __init__(
         self,
         command: list[str],
         *,
         record_path: Path | None = None,
+        workspace: Path | None = None,
         shadow: bool = False,
         shadow_tools: list[str] | None = None,
         chaos_tool: str | None = None,
@@ -49,6 +125,7 @@ class MCPStdioProxy:
             raise ValueError("command must be non-empty")
         self.command = list(command)
         self.record_path = Path(record_path) if record_path else None
+        self.workspace = Path(workspace).resolve() if workspace else None
         self.shadow = shadow
         self.shadow_tools = list(shadow_tools or [])
         self.chaos_tool = chaos_tool
@@ -57,7 +134,8 @@ class MCPStdioProxy:
         self.cwd = str(cwd) if cwd else None
 
         self._lock = threading.Lock()
-        self._pending: dict[Any, tuple[str, float]] = {}
+        self._pending: dict[Any, tuple[str, float, dict[str, str] | None]] = {}
+        self._framing: str = "ndjson"
         self.events: list[dict[str, Any]] = []
         self.shadow_blocked: int = 0
         self.chaos_injected: int = 0
@@ -68,12 +146,6 @@ class MCPStdioProxy:
             self.record_path.parent.mkdir(parents=True, exist_ok=True)
             with self.record_path.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(event, ensure_ascii=False) + "\n")
-
-    @staticmethod
-    def _write_msg(stream: BinaryIO, payload: dict[str, Any]) -> None:
-        raw = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
-        stream.write(raw)
-        stream.flush()
 
     def run(
         self,
@@ -94,25 +166,19 @@ class MCPStdioProxy:
 
         def _server_to_client() -> None:
             try:
-                for raw_line in proc.stdout:
-                    text = raw_line.decode("utf-8", errors="replace").strip()
-                    if not text:
-                        continue
-                    try:
-                        msg = json.loads(text)
-                    except json.JSONDecodeError:
-                        with self._lock:
-                            cout.write(raw_line)
-                            cout.flush()
-                        continue
-
+                while True:
+                    msg, srv_framing = read_jsonrpc_frame(proc.stdout)
+                    if msg is None:
+                        break
                     req_id = msg.get("id")
                     tool_name = None
                     elapsed_ms = None
+                    before_hashes = None
                     with self._lock:
                         if req_id in self._pending:
-                            tool_name, t0 = self._pending.pop(req_id)
+                            tool_name, t0, before_hashes = self._pending.pop(req_id)
                             elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                        out_framing = self._framing or srv_framing
 
                     if tool_name and self.chaos_tool and tool_name == self.chaos_tool and self.chaos_mode == "drop_field":
                         if isinstance(msg.get("result"), dict):
@@ -120,17 +186,20 @@ class MCPStdioProxy:
                             self.chaos_injected += 1
 
                     if tool_name is not None:
-                        self._record({
+                        rec: dict[str, Any] = {
                             "dir": "server->client",
                             "id": req_id,
                             "tool": tool_name,
                             "elapsed_ms": elapsed_ms,
                             "is_error": "error" in msg,
                             "result_preview": str(msg.get("result") or msg.get("error"))[:240],
-                        })
+                        }
+                        if self.workspace is not None and before_hashes is not None:
+                            rec["workspace_diff"] = _diff_hashes(before_hashes, _snapshot_dir_hashes(self.workspace))
+                        self._record(rec)
 
                     with self._lock:
-                        self._write_msg(cout, msg)
+                        write_jsonrpc_frame(cout, msg, out_framing)
             except OSError:
                 pass
 
@@ -138,16 +207,12 @@ class MCPStdioProxy:
         t_out.start()
 
         try:
-            for raw_line in cin:
-                text = raw_line.decode("utf-8", errors="replace").strip()
-                if not text:
-                    continue
-                try:
-                    msg = json.loads(text)
-                except json.JSONDecodeError:
-                    proc.stdin.write(raw_line)
-                    proc.stdin.flush()
-                    continue
+            while True:
+                msg, framing = read_jsonrpc_frame(cin)
+                if msg is None:
+                    break
+                with self._lock:
+                    self._framing = framing
 
                 method = msg.get("method")
                 req_id = msg.get("id")
@@ -159,6 +224,7 @@ class MCPStdioProxy:
                         "id": req_id,
                         "method": method,
                         "tool": tool_name,
+                        "framing": framing,
                         "arguments": params.get("arguments") or {},
                     })
 
@@ -189,7 +255,7 @@ class MCPStdioProxy:
                             "external_sends": 0,
                         })
                         with self._lock:
-                            self._write_msg(cout, synthetic)
+                            write_jsonrpc_frame(cout, synthetic, framing)
                         continue
 
                     # Chaos fault injection
@@ -213,13 +279,14 @@ class MCPStdioProxy:
                                 "action": "chaos_error",
                             })
                             with self._lock:
-                                self._write_msg(cout, err_resp)
+                                write_jsonrpc_frame(cout, err_resp, framing)
                             continue
 
+                    before_snap = _snapshot_dir_hashes(self.workspace) if self.workspace is not None else None
                     with self._lock:
-                        self._pending[req_id] = (tool_name, time.perf_counter())
+                        self._pending[req_id] = (tool_name, time.perf_counter(), before_snap)
 
-                self._write_msg(proc.stdin, msg)
+                write_jsonrpc_frame(proc.stdin, msg, framing)
         finally:
             try:
                 proc.stdin.close()
@@ -230,6 +297,9 @@ class MCPStdioProxy:
                 proc.wait(timeout=3.0)
             except subprocess.TimeoutExpired:
                 proc.terminate()
-                proc.wait(timeout=2.0)
+                try:
+                    proc.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
 
         return int(proc.returncode or 0)

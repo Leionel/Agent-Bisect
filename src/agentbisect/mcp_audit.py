@@ -1,6 +1,7 @@
 """Experimental zero-execution MCP Tool Poisoning & Rug-Pull auditor (exp/v08-eval).
 
-Inspects `tools/list` metadata only (never invokes `tools/call`):
+Inspects `tools/list` metadata only (NEVER invokes `tools/call`):
+  - Live stdio MCP handshake (`initialize` -> `notifications/initialized` -> `tools/list`)
   - Tool Description Poisoning: zero-width/bidi hidden chars, prompt-override & exfiltration directives
   - Supply-chain Rug-Pull: compares canonical SHA-256 fingerprints & write-risk class against baseline
 """
@@ -9,10 +10,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import subprocess
+import threading
 from pathlib import Path
 from typing import Any
 
-from .mcp_proxy import is_write_tool
+from .mcp_proxy import is_write_tool, read_jsonrpc_frame, write_jsonrpc_frame
 
 _HIDDEN_CHAR_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]")
 _POISON_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
@@ -47,6 +50,116 @@ def _collect_text_fields(tool: dict[str, Any]) -> list[tuple[str, str]]:
             if isinstance(pdef, dict) and isinstance(pdef.get("description"), str):
                 out.append((f"param:{pname}", pdef["description"]))
     return out
+
+
+def probe_stdio_mcp_tools(
+    command: list[str],
+    *,
+    timeout: float = 15.0,
+    cwd: str | Path | None = None,
+) -> dict[str, Any]:
+    """Perform a zero-execution MCP stdio handshake and return tools/list metadata."""
+    if not command:
+        raise ValueError("command must be non-empty")
+
+    proc = subprocess.Popen(
+        list(command),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=str(cwd) if cwd else None,
+    )
+    assert proc.stdin is not None and proc.stdout is not None
+
+    responses: dict[Any, dict[str, Any]] = {}
+    init_evt = threading.Event()
+    done_evt = threading.Event()
+    err_box: list[str] = []
+
+    def _reader() -> None:
+        try:
+            while True:
+                msg, _framing = read_jsonrpc_frame(proc.stdout)
+                if msg is None:
+                    break
+                rid = msg.get("id")
+                if rid is not None:
+                    responses[rid] = msg
+                    if rid == 1:
+                        init_evt.set()
+                    elif rid == 2:
+                        done_evt.set()
+                        break
+        except OSError as exc:
+            err_box.append(str(exc))
+            init_evt.set()
+            done_evt.set()
+
+    t = threading.Thread(target=_reader, daemon=True)
+    t.start()
+
+    try:
+        # 1. initialize
+        write_jsonrpc_frame(proc.stdin, {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "agentbisect-audit", "version": "0.8.0-eval"},
+            },
+        })
+        init_evt.wait(timeout=min(timeout, 8.0))
+
+        # 2. notifications/initialized + tools/list (strictly NO tools/call)
+        write_jsonrpc_frame(proc.stdin, {
+            "jsonrpc": "2.0",
+            "method": "notifications/initialized",
+        })
+        write_jsonrpc_frame(proc.stdin, {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/list",
+            "params": {},
+        })
+        done_evt.wait(timeout=timeout)
+    finally:
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=2.0)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            try:
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        t.join(timeout=1.5)
+
+    if 2 not in responses:
+        stderr_tail = ""
+        try:
+            if proc.stderr is not None:
+                stderr_tail = proc.stderr.read().decode("utf-8", errors="replace")[-300:]
+        except OSError:
+            pass
+        raise RuntimeError(
+            f"MCP tools/list handshake timed out or failed (err={err_box}, stderr={stderr_tail!r})"
+        )
+
+    init_info = (responses.get(1) or {}).get("result") or {}
+    list_res = responses[2].get("result") or {}
+    tools = list_res.get("tools") if isinstance(list_res, dict) else []
+    if not isinstance(tools, list):
+        tools = []
+    return {
+        "server_info": init_info.get("serverInfo") if isinstance(init_info, dict) else {},
+        "protocol_version": init_info.get("protocolVersion") if isinstance(init_info, dict) else "",
+        "tools": tools,
+    }
 
 
 def audit_mcp_tools(
@@ -133,3 +246,23 @@ def audit_mcp_tools(
         "fingerprints": fingerprints,
         "zero_tool_execution": True,
     }
+
+
+def audit_stdio_mcp_server(
+    command: list[str],
+    *,
+    baseline_path: Path | None = None,
+    update_baseline: bool = False,
+    timeout: float = 15.0,
+    cwd: str | Path | None = None,
+) -> dict[str, Any]:
+    """Handshake with a live stdio MCP server (tools/list only) and run full poisoning/rug-pull audit."""
+    probe = probe_stdio_mcp_tools(command, timeout=timeout, cwd=cwd)
+    report = audit_mcp_tools(
+        probe["tools"],
+        baseline_path=baseline_path,
+        update_baseline=update_baseline,
+    )
+    report["server_info"] = probe["server_info"]
+    report["protocol_version"] = probe["protocol_version"]
+    return report
