@@ -1,12 +1,12 @@
 ---
 name: counterfactual-bug-hunt
-version: "0.7.0"
+version: "0.8.0"
 kind: swarm-skill
 teammate_mode: plan_mode
 fallback_mode: sequential_single_agent
 description: |
-  Counterfactual root-cause investigation and independent patch verification for Python or openJiuwen agent repositories via 9 universal MCP tools.
-  Use when single-agent triage hits competing hypotheses or a candidate fix passes the bug probe yet risks breaking normal behavior; escalates on demand while sharing one ledger and non-LLM verdicts.
+  Counterfactual root-cause investigation and independent patch verification for Python or openJiuwen agent repositories via 12 universal MCP tools (including Who&When/ddmin CRS attribution, MCP supply-chain audit, and Dreaming memory forgetting checks).
+  Use when single-agent triage hits competing hypotheses, multi-cause interactions, or a candidate fix risks breaking normal behavior; escalates on demand while sharing one ledger and non-LLM verdicts.
   Do not use for trivial syntax edits or unconfirmed live external writes without an isolated workspace.
 roles:
   - id: investigator
@@ -20,30 +20,34 @@ roles:
       - compare_runs
       - inspect_container_artifact
       - run_isolated_trial
+      - attribute_failure_causes
   - id: skeptic
     kind: ai_agent
-    purpose: Independently inspect the original task and traces before reviewing candidates, then design normal-case and edge counterexamples.
+    purpose: Independently inspect the original task and traces before reviewing candidates, then design normal-case, multi-cause ddmin, and edge counterexamples while ruling out MCP tool poisoning.
     skills: []
     tools:
       - scan_agent_repo
       - compare_runs
       - inspect_container_artifact
+      - audit_mcp_server_manifest
+      - attribute_failure_causes
       - run_isolated_trial
   - id: verifier
     kind: ai_agent
-    purpose: Freeze assertions, run isolated original vs candidate vs reverse checks, decide by non-LLM receipts, and export CI-safe pytest guards.
+    purpose: Freeze assertions, run isolated original vs candidate vs reverse checks, verify memory forgetting hygiene, decide by non-LLM receipts, and export CI-safe pytest guards.
     skills: []
     tools:
       - snapshot_workspace
       - diff_snapshots
       - verify_patch_candidate
+      - verify_memory_forgetting
       - export_repro_test
       - run_ci_gate_check
 ---
 
 # counterfactual-bug-hunt（反事实根因调查与独立复核小队）
 
-默认由**单 Agent**使用 9 个通用 MCP 工具完成初步排查；仅在**两种解释均符合现有证据**，或**候选修复通过故障样例却可能破坏正常行为**时，按需触发「请独立复核」升级为三角色协作，并沿用已有调查单证据与剩余预算。**LLM 只提出假设与候选，最终裁决一律由非 LLM 隔离执行回执作出。**
+默认由**单 Agent**使用 12 个通用 MCP 工具（兼容基础 9 工具宿主）完成初步排查；仅在**两种解释均符合现有证据**、**疑似多因并发交互（`ddmin`）**或**候选修复通过故障样例却可能破坏正常行为**时，按需触发「请独立复核」升级为三角色协作，并沿用已有调查单证据与剩余预算。**LLM 只提出假设与候选，最终裁决一律由非 LLM 隔离执行回执作出。**
 
 ## Workflow
 

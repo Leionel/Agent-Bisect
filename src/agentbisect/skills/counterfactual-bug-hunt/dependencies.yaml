@@ -27,3 +27,12 @@ tools:
   - name: run_ci_gate_check
     required: true
     purpose: Run the fail-closed CI gate on a repository with exported guard_fix regression tests and verify tested_commit and block/allow transitions.
+  - name: audit_mcp_server_manifest
+    required: false
+    purpose: Zero-execution audit of exported MCP tools/list metadata for tool poisoning, hidden unicode, and supply-chain rug-pull drift.
+  - name: verify_memory_forgetting
+    required: false
+    purpose: Run 4-stage isolated counterfactual forgetting check to rule out Dreaming memory forget deficits without harming adjacent normal rules.
+  - name: attribute_failure_causes
+    required: false
+    purpose: Compute Who&When attribution, O(log K) step bisect / Zeller ddmin multi-cause reduction, and Causal Responsibility Scores (CRS).

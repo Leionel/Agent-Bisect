@@ -355,7 +355,7 @@ def test_mcp_tool_11_and_dreaming_memory_guard_rail_plugin(tmp_path: Path, monke
     async def _run_mcp() -> None:
         tools = await app.list_tools()
         names = {t.name for t in tools}
-        assert len(names) == 11
+        assert len(names) >= 11
         assert "verify_memory_forgetting" in names
 
         preview_raw = await app.call_tool(

@@ -613,6 +613,77 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
             )
             return json.dumps(res, ensure_ascii=False)
 
+        @app.tool()
+        def attribute_failure_causes(
+            scenario: str = "conjunctive_demo",
+            step_specs: list[dict[str, Any]] | None = None,
+            initial_state: dict[str, Any] | None = None,
+            required_keys: list[str] | None = None,
+            forbidden_keys: list[str] | None = None,
+        ) -> str:
+            """Compute Who&When attribution, O(log K) / Zeller ddmin multi-cause reduction, and CRS scores."""
+            from .step_bisect import attribute_who_and_when
+
+            def _make_declarative_step(label: str, u_patch: dict[str, Any], r_patch: dict[str, Any]):
+                def _u(st: dict[str, Any]) -> dict[str, Any]:
+                    st.update(u_patch)
+                    return st
+
+                def _r(st: dict[str, Any]) -> dict[str, Any]:
+                    st.update(r_patch)
+                    return st
+
+                return (label, _u, _r)
+
+            if step_specs:
+                steps = [
+                    _make_declarative_step(
+                        str(sp.get("label") or f"step_{i}"),
+                        dict(sp.get("unpatched_set") or {}),
+                        dict(sp.get("repaired_set") or {}),
+                    )
+                    for i, sp in enumerate(step_specs, start=1)
+                ]
+                agents = [str(sp.get("agent") or f"agent_{i}") for i, sp in enumerate(step_specs, start=1)]
+                req_k = [str(k) for k in (required_keys or [])]
+                forb_k = [str(k) for k in (forbidden_keys or [])]
+                init = dict(initial_state or {})
+                evaluator = lambda s: all(bool(s.get(k)) for k in req_k) and all(not bool(s.get(k)) for k in forb_k)
+            elif scenario == "single_demo":
+                steps = [
+                    _make_declarative_step("fetch_index", {"index_ok": True}, {"index_ok": True}),
+                    _make_declarative_step("cache_lookup", {"cache_fresh": False}, {"cache_fresh": True}),
+                    _make_declarative_step("deliver_final", {"delivered": True}, {"delivered": True}),
+                ]
+                agents = ["planner", "cache_worker", "delivery_agent"]
+                init = {}
+                evaluator = lambda s: bool(s.get("cache_fresh"))
+            elif scenario == "disjunctive_demo":
+                steps = [
+                    _make_declarative_step("load_doc", {"doc_ok": True}, {"doc_ok": True}),
+                    _make_declarative_step("comment_strip", {"comment_leaked": True}, {"comment_leaked": False}),
+                    _make_declarative_step("hidden_sheet_strip", {"sheet_leaked": True}, {"sheet_leaked": False}),
+                    _make_declarative_step("deliver_final", {"delivered": True}, {"delivered": True}),
+                ]
+                agents = ["reader", "comment_guard", "sheet_guard", "delivery_agent"]
+                init = {}
+                evaluator = lambda s: (not bool(s.get("comment_leaked"))) and (not bool(s.get("sheet_leaked")))
+            else:
+                # Default conjunctive_demo (stale cache AND skipped auth recheck)
+                steps = [
+                    _make_declarative_step("init_ctx", {"ctx_ok": True}, {"ctx_ok": True}),
+                    _make_declarative_step("cache_check", {"stale_cache": True}, {"stale_cache": False}),
+                    _make_declarative_step("summarize", {"summary_ok": True}, {"summary_ok": True}),
+                    _make_declarative_step("auth_recheck", {"auth_skipped": True}, {"auth_skipped": False}),
+                    _make_declarative_step("deliver_final", {"delivered": True}, {"delivered": True}),
+                ]
+                agents = ["planner", "cache_worker", "writer", "auth_guard", "delivery_agent"]
+                init = {}
+                evaluator = lambda s: not (bool(s.get("stale_cache")) and bool(s.get("auth_skipped")))
+
+            res = attribute_who_and_when(steps, init, evaluator, step_agents=agents, verify_stability=True)
+            return json.dumps(res, ensure_ascii=False)
+
     if register_demo:
         @app.tool()
         def inspect_receipts(rows: list[Receipt] = Field(min_length=1, max_length=64)) -> str:

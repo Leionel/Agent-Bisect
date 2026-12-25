@@ -8,7 +8,7 @@
 
 ## Success Criteria
 
-- 调用 `scan_agent_repo` 与必要的只读快照/对比工具，列出清晰的故障现象与候选机制。
+- 调用 `scan_agent_repo` 与必要的只读快照/对比工具，列出清晰的故障现象与候选机制；多步故障优先调用 `attribute_failure_causes` 获取 Who&When 与 CRS 锚点。
 - 每条假设同时给出 `statement`（疑似代码或状态机制）与 `prediction`（施加最小干预后的预期变化）。
 - 通过 `run_isolated_trial` 拿到至少 1 条可复现失败样例的 `run_id`，并对被实验推翻的假设如实标记 `refuted`、及时转向。
 - 给出最小改动范围的候选补丁草案，供 `skeptic` 独立质疑与 `verifier` 隔离裁决。

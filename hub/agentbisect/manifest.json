@@ -1,16 +1,16 @@
 {
   "id": "agentbisect",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "package_type": "mcp",
   "name": "AgentBisect",
-  "description": "排查 Agent 或 MCP 项目的问题时，不用直接改动原代码。接入后可在白名单目录里使用 9 个工具：扫描仓库与缺失依赖、对比文件/SQLite 快照和运行记录、检查 Office 文档与压缩包里的隐藏内容、在临时副本里试跑并对比修复前后结果，最后导出独立的 pytest 测试用于 CI 检查。",
+  "description": "排查 Agent 或 MCP 项目的问题时，不用直接改动原代码。接入后可在白名单目录里使用 12 个工具：扫描仓库与 AST 故障基因、对比快照和运行记录、审计 MCP 投毒与 Rug-Pull、验证 Dreaming 睡眠记忆是否遗忘干净、执行 Who&When/ddmin 因果归因、隔离试跑与双副本补丁验证，最后导出独立 pytest 测试并执行 CI 门禁。",
   "display_name": {
     "zh": "AgentBisect 调试与验证工具集",
     "en": "AgentBisect"
   },
   "display_description": {
-    "zh": "排查 Agent 或 MCP 项目的问题时，不用直接改动原代码。接入后可在白名单目录里使用 9 个工具：扫描仓库与缺失依赖、对比文件/SQLite 快照和运行记录、检查 Office 文档与压缩包里的隐藏内容、在临时副本里试跑并对比修复前后结果，最后导出独立的 pytest 测试用于 CI 检查。",
-    "en": "9 domain-agnostic MCP tools for static scanning & dependency preflight, snapshots, run diffing, container inspection, isolated probe trials, unpatched-vs-patched verification, standalone pytest export, and CI gate checks."
+    "zh": "排查 Agent 或 MCP 项目的问题时，不用直接改动原代码。接入后可在白名单目录里使用 12 个工具：扫描仓库与 AST 故障基因、对比快照和运行记录、审计 MCP 投毒与 Rug-Pull、验证 Dreaming 睡眠记忆是否遗忘干净、执行 Who&When/ddmin 因果归因、隔离试跑与双副本补丁验证，最后导出独立 pytest 测试并执行 CI 门禁。",
+    "en": "12 domain-agnostic MCP tools for static scanning & Incident DNA, snapshots, run diffing, container inspection, MCP poisoning/rug-pull audit, Dreaming memory forgetting verification, Who&When + ddmin CRS attribution, isolated probe trials, patch verification, pytest export, and CI gate checks."
   },
   "integration": {
     "type": "stdio-mcp",

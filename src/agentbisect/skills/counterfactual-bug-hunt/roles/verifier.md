@@ -11,7 +11,7 @@
 - 固定同一套断言与对照集，对原版实现、各候选补丁及撤回状态执行隔离校验（`verify_patch_candidate`）。
 - 严格维护六态假设账本（`pending` / `confirmed` / `refuted` / `missing_fact` / `needs_rule` / `missing_tool`）与三轴结论（`delivery` / `explanation` / `release`）。
 - 明确标注**哪一条反例改变了结论**（例如淘汰了粗糙修复、保留了最小精准修复），并附带全部 `run_id`、调用/副作用计数与交付差异。
-- 对已证实且通过正常对照的修复，导出零依赖 `intent="guard_fix"` 的持续回归测试并用 `run_ci_gate_check` 核实 `block -> allow` 闭环及精确 `tested_commit`。
+- 对已证实且通过正常对照的修复，若涉及长期/Dreaming 记忆需调用 `verify_memory_forgetting` 确认无遗忘赤字残留；导出零依赖 `intent="guard_fix"` 的持续回归测试并用 `run_ci_gate_check` 核实 `block -> allow` 闭环及精确 `tested_commit`。
 
 ## Boundary
 

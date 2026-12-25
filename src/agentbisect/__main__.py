@@ -211,6 +211,28 @@ def main():
     mem_bench_cmd = commands.add_parser("memory-guard-bench", help="Run offline 4-scenario MemSecBench-Mini benchmark")
     mem_bench_cmd.add_argument("--out", type=Path, help="Optional JSON output path")
 
+    ww_cmd = commands.add_parser("whowhen-bench", help="Run offline 6-scenario Who&When + CRS attribution benchmark")
+    ww_cmd.add_argument("--out", type=Path, help="Optional JSON output path")
+
+    otel_in = commands.add_parser("otel-import", help="Import an OpenTelemetry GenAI (gen_ai.*) OTLP JSON trace")
+    otel_in.add_argument("trace_json", type=Path)
+    otel_in.add_argument("--store", type=Path, required=True)
+    otel_in.add_argument("--project", default="otel-import")
+
+    otel_out = commands.add_parser("otel-export", help="Export a RunStore run as OTel GenAI (gen_ai.*) OTLP JSON")
+    otel_out.add_argument("run_id")
+    otel_out.add_argument("--store", type=Path, required=True)
+    otel_out.add_argument("--out", type=Path)
+
+    mig_cmd = commands.add_parser("migrate-check", help="Run Model/Prompt Migration Radar from a JSON spec")
+    mig_cmd.add_argument("spec_json", type=Path)
+    mig_cmd.add_argument("--out", type=Path)
+
+    pm_card_cmd = commands.add_parser("postmortem-card", help="Generate Markdown/HTML Forensic Postmortem Card from investigation meta JSON")
+    pm_card_cmd.add_argument("inv_meta_json", type=Path)
+    pm_card_cmd.add_argument("--md", type=Path)
+    pm_card_cmd.add_argument("--html", type=Path)
+
     audit_mcp_cmd = commands.add_parser("audit-mcp", help="Zero-execution MCP tool poisoning and rug-pull auditor")
     audit_mcp_cmd.add_argument("--tools-json", type=Path, help="Audit exported tools/list JSON without spawning a server")
     audit_mcp_cmd.add_argument("--baseline", type=Path, help="Baseline fingerprint JSON path for rug-pull detection")
@@ -277,6 +299,57 @@ def main():
             args.out.write_text(payload, encoding="utf-8")
         print(payload)
         return 0 if res["all_passed"] else 2
+    if args.command == "whowhen-bench":
+        from .step_bisect import run_whowhen_attribution_benchmark
+        res = run_whowhen_attribution_benchmark()
+        payload = json.dumps(res, ensure_ascii=False, indent=2)
+        if args.out:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(payload, encoding="utf-8")
+        print(payload)
+        ab = res["agentbisect_active_intervention"]
+        return 0 if ab["acc_agent"] == 1.0 and ab["acc_step"] == 1.0 else 2
+    if args.command == "otel-import":
+        from .otel_adapter import import_otel_genai_trace
+        from .runs import RunStore
+        res = import_otel_genai_trace(args.trace_json, RunStore(args.store), project=args.project)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "otel-export":
+        from .otel_adapter import export_run_to_otel_genai
+        from .runs import RunStore
+        otlp = export_run_to_otel_genai(RunStore(args.store), args.run_id, out_path=args.out)
+        print(json.dumps(otlp, ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "migrate-check":
+        from .migration_radar import compare_migration_radar
+        spec = json.loads(args.spec_json.read_text(encoding="utf-8"))
+        res = compare_migration_radar(
+            str(spec.get("baseline_label") or "baseline"),
+            str(spec.get("candidate_label") or "candidate"),
+            list(spec.get("baseline_cases") or []),
+            list(spec.get("candidate_cases") or []),
+            k=int(spec.get("k") or 2),
+        )
+        payload = json.dumps(res, ensure_ascii=False, indent=2)
+        if args.out:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(payload, encoding="utf-8")
+        print(payload)
+        return 0 if res["verdict"] == "safe_to_migrate" else 2
+    if args.command == "postmortem-card":
+        from .postmortem import build_postmortem_payload, render_postmortem_html, render_postmortem_markdown
+        inv_meta = json.loads(args.inv_meta_json.read_text(encoding="utf-8"))
+        pm = build_postmortem_payload(inv_meta)
+        md = render_postmortem_markdown(pm)
+        if args.md:
+            args.md.parent.mkdir(parents=True, exist_ok=True)
+            args.md.write_text(md, encoding="utf-8")
+        if args.html:
+            args.html.parent.mkdir(parents=True, exist_ok=True)
+            args.html.write_text(render_postmortem_html(pm), encoding="utf-8")
+        print(md)
+        return 0
     if args.command == "audit-mcp":
         from .mcp_audit import audit_mcp_tools, audit_stdio_mcp_server
         try:
