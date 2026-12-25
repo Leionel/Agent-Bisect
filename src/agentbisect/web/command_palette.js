@@ -143,7 +143,7 @@ function buildCommands(c,actions){
 
 export function openCommandPalette(c,actions={}){
   if(activeClose){activeClose();return}
-  if(document.querySelector('.ab-modal-backdrop,.safe-modal-backdrop'))return
+  if(document.querySelector('.ab-modal-backdrop,.safe-modal-backdrop,dialog[open]'))return
   const all=buildCommands(c,actions)
   const prev=document.activeElement
   const backdrop=document.createElement('div')
@@ -235,6 +235,7 @@ export function installCommandPalette(getCtx,actions={}){
   if(paletteInstalled)return
   paletteInstalled=true
   document.addEventListener('keydown',e=>{
+    if(e.defaultPrevented)return
     if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&String(e.key).toLowerCase()==='k'){
       e.preventDefault()
       e.stopImmediatePropagation()
