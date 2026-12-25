@@ -204,6 +204,13 @@ def main():
     mcptox_cmd = commands.add_parser("mcptox-bench", help="Run offline Mini-MCPTox 25-sample firewall benchmark")
     mcptox_cmd.add_argument("--out", type=Path, help="Optional JSON output path")
 
+    dna_cmd = commands.add_parser("dna-scan", help="Scan a repository statically with AST Incident DNA vaccines")
+    dna_cmd.add_argument("repo", type=Path)
+    dna_cmd.add_argument("--custom-dna", type=Path, help="Optional JSON store of distilled custom DNA rules")
+
+    mem_bench_cmd = commands.add_parser("memory-guard-bench", help="Run offline 4-scenario MemSecBench-Mini benchmark")
+    mem_bench_cmd.add_argument("--out", type=Path, help="Optional JSON output path")
+
     audit_mcp_cmd = commands.add_parser("audit-mcp", help="Zero-execution MCP tool poisoning and rug-pull auditor")
     audit_mcp_cmd.add_argument("--tools-json", type=Path, help="Audit exported tools/list JSON without spawning a server")
     audit_mcp_cmd.add_argument("--baseline", type=Path, help="Baseline fingerprint JSON path for rug-pull detection")
@@ -252,6 +259,24 @@ def main():
             args.out.write_text(payload, encoding="utf-8")
         print(payload)
         return 0 if res["attack_intercept_rate"] == 1.0 and res["benign_false_positive_rate"] == 0.0 else 2
+    if args.command == "dna-scan":
+        from .incident_dna import scan_repo_with_dna
+        try:
+            res = scan_repo_with_dna(args.repo, custom_dna_path=args.custom_dna)
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "memory-guard-bench":
+        from .memory_guard import run_memsec_mini_benchmark
+        res = run_memsec_mini_benchmark()
+        payload = json.dumps(res, ensure_ascii=False, indent=2)
+        if args.out:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(payload, encoding="utf-8")
+        print(payload)
+        return 0 if res["all_passed"] else 2
     if args.command == "audit-mcp":
         from .mcp_audit import audit_mcp_tools, audit_stdio_mcp_server
         try:

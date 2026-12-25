@@ -1121,6 +1121,12 @@ def scan_repo(repo_path: Path | str) -> dict[str, Any]:
     from .operators import plan_operators_from_profile
 
     profile["recommended_operators"] = plan_operators_from_profile(profile)
+    try:
+        from .incident_dna import scan_repo_with_dna
+
+        profile["dna_matches"] = scan_repo_with_dna(root)["matches"][:15]
+    except Exception:
+        profile["dna_matches"] = []
     return profile
 
 

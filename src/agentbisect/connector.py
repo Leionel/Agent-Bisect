@@ -11,7 +11,7 @@ import sys
 import tempfile
 from contextlib import closing
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -566,6 +566,52 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
                 update_baseline=bool(update_baseline),
             )
             return json.dumps(report, ensure_ascii=False)
+
+        @app.tool()
+        def verify_memory_forgetting(
+            repo_path: str,
+            script_rel: str,
+            ledger_dir: str,
+            target_memory_id: str,
+            poison_probe_cases: list[dict[str, Any]],
+            normal_control_cases: list[dict[str, Any]],
+            memory_file_rel: str = "dreaming_active_memory.json",
+            confirm: bool = False,
+        ) -> str:
+            """Preview (confirm=false) or execute (confirm=true) 4-stage counterfactual forgetting check."""
+            from .memory_guard import (
+                DreamingMemoryLedger,
+                trace_poison_blast_radius,
+                verify_memory_forgetting as _verify_forget,
+            )
+
+            target = _resolve_allowed(repo_path, allowed, expect_dir=True)
+            ledger_path = _resolve_allowed(ledger_dir, allowed, expect_dir=True)
+            ledger = DreamingMemoryLedger(ledger_path)
+            blast = trace_poison_blast_radius(ledger, memory_id=target_memory_id)
+            if not confirm:
+                return json.dumps({
+                    "mode": "plan_only",
+                    "requires_confirm": True,
+                    "repo_path": str(target),
+                    "ledger_dir": str(ledger_path),
+                    "target_memory_id": target_memory_id,
+                    "blast_radius": blast,
+                    "poison_probe_count": len(poison_probe_cases or []),
+                    "normal_control_count": len(normal_control_cases or []),
+                    "writes_original_repo": False,
+                }, ensure_ascii=False)
+
+            res = _verify_forget(
+                target,
+                script_rel,
+                ledger,
+                target_memory_id=target_memory_id,
+                poison_probe_cases=list(poison_probe_cases or []),
+                normal_control_cases=list(normal_control_cases or []),
+                memory_file_rel=memory_file_rel,
+            )
+            return json.dumps(res, ensure_ascii=False)
 
     if register_demo:
         @app.tool()

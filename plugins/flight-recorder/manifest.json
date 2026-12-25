@@ -3,14 +3,14 @@
   "package_type": "plugin",
   "id": "flight-recorder",
   "name": "Agent 运行记录与护栏插件",
-  "description": "想看清 openJiuwen Agent 每次调用了什么、改了哪些文件，却不想改动业务代码？装上这个插件，就能记录运行轨迹、在修改 SKILL.md 前先做隔离检查、审计第三方 MCP 防投毒与 Rug-Pull，并核对 Office/压缩包和 SQLite 写入结果。内置 2 个 Rail、4 个工具和 4 个 Skill，不需要时可用 FLIGHT_RECORDER=0 或 EVOLUTION_GATE=0 关闭，缺少可选依赖时也能安全降级。",
+  "description": "想看清 openJiuwen Agent 每次调用了什么、改了哪些文件，却不想改动业务代码？装上这个插件，就能记录运行轨迹、在修改 SKILL.md 和写入 Dreaming 长期记忆前先做隔离检查、审计第三方 MCP 防投毒与 Rug-Pull，并核对 Office/压缩包和 SQLite 写入结果。内置 3 个 Rail、4 个工具和 5 个 Skill，不需要时可用 FLIGHT_RECORDER=0、EVOLUTION_GATE=0 或 MEMORY_GUARD=0 关闭，缺少可选依赖时也能安全降级。",
   "display_name": {
     "en": "Flight Recorder",
     "zh": "Agent 运行记录与护栏插件"
   },
   "display_description": {
     "en": "Records openJiuwen agent runs, gates self-evolution writes, checks OOXML/SQLite outputs, and ships counterfactual audit skills with graceful degradation.",
-    "zh": "想看清 openJiuwen Agent 每次调用了什么、改了哪些文件，却不想改动业务代码？装上这个插件，就能记录运行轨迹、在修改 SKILL.md 前先做隔离检查、审计第三方 MCP 防投毒与 Rug-Pull，并核对 Office/压缩包和 SQLite 写入结果。内置 2 个 Rail、4 个工具和 4 个 Skill，不需要时可用 FLIGHT_RECORDER=0 或 EVOLUTION_GATE=0 关闭，缺少可选依赖时也能安全降级。"
+    "zh": "想看清 openJiuwen Agent 每次调用了什么、改了哪些文件，却不想改动业务代码？装上这个插件，就能记录运行轨迹、在修改 SKILL.md 和写入 Dreaming 长期记忆前先做隔离检查、审计第三方 MCP 防投毒与 Rug-Pull，并核对 Office/压缩包和 SQLite 写入结果。内置 3 个 Rail、4 个工具和 5 个 Skill，不需要时可用 FLIGHT_RECORDER=0、EVOLUTION_GATE=0 或 MEMORY_GUARD=0 关闭，缺少可选依赖时也能安全降级。"
   },
   "category": "Engineering",
   "source": "local",
@@ -62,6 +62,10 @@
     },
     {
       "dir": "./skills/mcp-supply-chain-guard",
+      "mode": "all"
+    },
+    {
+      "dir": "./skills/dreaming-memory-guard",
       "mode": "all"
     }
   ],
@@ -138,6 +142,18 @@
       "display_description": {
         "en": "Runs at priority 88 after EvolutionInterruptRail to verify proposed SKILL.md writes in an isolated sandbox (disable with EVOLUTION_GATE=0).",
         "zh": "以 priority=88 在 EvolutionInterruptRail 后 拦截 SKILL.md 写入并在隔离沙箱中验证，支持 EVOLUTION_GATE=0 一键关闭。"
+      }
+    },
+    {
+      "file": "rails/memory_guard_rail.py",
+      "class": "DreamingMemoryGuardRail",
+      "display_name": {
+        "en": "Dreaming Memory Guard Rail",
+        "zh": "睡眠记忆防投毒门禁 Rail"
+      },
+      "display_description": {
+        "en": "Runs at priority 87 to block secrets, poisoning, single-session global overgeneralization, and contradictions before persistent memory writes (disable with MEMORY_GUARD=0).",
+        "zh": "以 priority=87 在持久化/Dreaming 记忆写入前拦截密钥、投毒、单次会话过度泛化（OEP）与规则冲突，支持 MEMORY_GUARD=0 一键关闭。"
       }
     }
   ]
