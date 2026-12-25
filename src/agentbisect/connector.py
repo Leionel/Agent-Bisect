@@ -538,6 +538,35 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
                 "high_drift_count": result.get("high_drift_count", 0),
             }, ensure_ascii=False)
 
+        @app.tool()
+        def audit_mcp_server_manifest(
+            tools_json_path: str,
+            baseline_path: str = "",
+            update_baseline: bool = False,
+        ) -> str:
+            """Zero-execution MCP supply-chain auditor for exported tools/list JSON (poisoning & rug-pull)."""
+            from .mcp_audit import audit_mcp_tools
+
+            manifest_file = _resolve_allowed(tools_json_path, allowed, expect_dir=False)
+            raw = json.loads(manifest_file.read_text(encoding="utf-8"))
+            tools = raw.get("tools", []) if isinstance(raw, dict) else raw
+            if not isinstance(tools, list):
+                raise ValueError("tools_json_path must contain a JSON list or {'tools': [...]}")
+
+            resolved_baseline: Path | None = None
+            if baseline_path and str(baseline_path).strip():
+                cand = Path(str(baseline_path).strip()).expanduser().resolve()
+                if not any(cand == r or cand.is_relative_to(r) for r in allowed):
+                    raise ValueError(f"Path outside allowed roots: {cand}")
+                resolved_baseline = cand
+
+            report = audit_mcp_tools(
+                tools,
+                baseline_path=resolved_baseline,
+                update_baseline=bool(update_baseline),
+            )
+            return json.dumps(report, ensure_ascii=False)
+
     if register_demo:
         @app.tool()
         def inspect_receipts(rows: list[Receipt] = Field(min_length=1, max_length=64)) -> str:

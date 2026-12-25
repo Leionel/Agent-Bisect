@@ -1,9 +1,13 @@
-"""Experimental pure-stdlib JSON-RPC 2.0 stdio transparent MCP proxy (exp/v08-eval).
+"""Pure-stdlib JSON-RPC 2.0 stdio transparent MCP proxy & Inline Firewall.
 
 Wraps any stdio MCP server (Python, Node, Go, Rust) without modifying server code:
   - Auto-detects both NDJSON (MCP stdio spec) and LSP Content-Length framing
   - Flight recording of tools/call requests, responses & optional workspace SHA-256 diffs
   - Shadow firewall (--shadow) blocking write/irreversible tools before upstream (0 external sends)
+  - Inline MCP Firewall (--firewall / --pin-file / --quarantine / --dlp):
+      * Real-time tools/list interception with SHA-256 Tool Definition Pinning (anti-Rug-Pull)
+      * Quarantine removal of poisoned or mutated tools before entering LLM context
+      * Bidirectional DLP blocking sensitive arguments upstream and redacting secret responses
   - Chaos fault injection (--chaos-tool/--chaos-mode) for error, delay, or field-drop testing
 """
 from __future__ import annotations
@@ -106,7 +110,7 @@ def _diff_hashes(before: dict[str, str], after: dict[str, str]) -> dict[str, lis
 
 
 class MCPStdioProxy:
-    """Dual-framing JSON-RPC 2.0 stdio proxy with recording, workspace diff, shadow & chaos."""
+    """Dual-framing JSON-RPC 2.0 stdio proxy with recording, shadow, chaos & inline firewall."""
 
     def __init__(
         self,
@@ -119,6 +123,10 @@ class MCPStdioProxy:
         chaos_tool: str | None = None,
         chaos_mode: str = "error",
         chaos_delay_ms: int = 0,
+        firewall: bool = False,
+        pin_file: Path | None = None,
+        quarantine: bool = False,
+        dlp: bool = False,
         cwd: str | Path | None = None,
     ) -> None:
         if not command:
@@ -131,14 +139,48 @@ class MCPStdioProxy:
         self.chaos_tool = chaos_tool
         self.chaos_mode = chaos_mode
         self.chaos_delay_ms = max(0, int(chaos_delay_ms))
+        self.firewall = bool(firewall)
+        self.pin_file = Path(pin_file) if pin_file else None
+        self._enable_quarantine = bool(firewall or quarantine)
+        self._enable_dlp = bool(firewall or dlp)
+        self._enable_pinning = bool(firewall or pin_file)
         self.cwd = str(cwd) if cwd else None
 
         self._lock = threading.Lock()
         self._pending: dict[Any, tuple[str, float, dict[str, str] | None]] = {}
+        self._pending_list: set[Any] = set()
+        self._quarantined_tools: dict[str, list[str]] = {}
+        self._session_pins: dict[str, dict[str, Any]] = {}
+        if self.pin_file is not None and self.pin_file.is_file():
+            try:
+                raw_pins = json.loads(self.pin_file.read_text(encoding="utf-8"))
+                pin_tools = raw_pins.get("tools") if isinstance(raw_pins, dict) else {}
+                if isinstance(pin_tools, dict):
+                    self._session_pins = dict(pin_tools)
+            except (OSError, ValueError):
+                pass
         self._framing: str = "ndjson"
         self.events: list[dict[str, Any]] = []
         self.shadow_blocked: int = 0
         self.chaos_injected: int = 0
+        self.quarantine_blocked: int = 0
+        self.dlp_blocked: int = 0
+        self.rug_pull_detected: int = 0
+
+    def _save_pins(self) -> None:
+        if self.pin_file is None:
+            return
+        self.pin_file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.pin_file.with_suffix(self.pin_file.suffix + ".tmp")
+        tmp.write_text(
+            json.dumps(
+                {"schema": "agentbisect.mcp_audit_baseline.v1", "tools": self._session_pins},
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        tmp.replace(self.pin_file)
 
     def _record(self, event: dict[str, Any]) -> None:
         self.events.append(event)
@@ -165,6 +207,12 @@ class MCPStdioProxy:
         assert proc.stdin is not None and proc.stdout is not None
 
         def _server_to_client() -> None:
+            from .mcp_audit import (
+                _canonical_tool_hash,
+                inspect_single_tool_metadata,
+                redact_dlp_payload,
+            )
+
             try:
                 while True:
                     msg, srv_framing = read_jsonrpc_frame(proc.stdout)
@@ -174,11 +222,97 @@ class MCPStdioProxy:
                     tool_name = None
                     elapsed_ms = None
                     before_hashes = None
+                    is_tools_list = False
                     with self._lock:
-                        if req_id in self._pending:
+                        if req_id in self._pending_list:
+                            self._pending_list.discard(req_id)
+                            is_tools_list = True
+                        elif req_id in self._pending:
                             tool_name, t0, before_hashes = self._pending.pop(req_id)
                             elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
                         out_framing = self._framing or srv_framing
+
+                    if (
+                        is_tools_list
+                        and (self._enable_quarantine or self._enable_pinning)
+                        and isinstance(msg.get("result"), dict)
+                        and isinstance(msg["result"].get("tools"), list)
+                    ):
+                        kept_tools: list[dict[str, Any]] = []
+                        pins_updated = False
+                        for tool in msg["result"]["tools"]:
+                            if not isinstance(tool, dict):
+                                kept_tools.append(tool)
+                                continue
+                            tname = str(tool.get("name") or "")
+                            digest = _canonical_tool_hash(tool)
+                            write_risk = is_write_tool(tname)
+                            reasons: list[str] = []
+                            meta_hits = inspect_single_tool_metadata(tool)
+                            for hit in meta_hits:
+                                reasons.append(str(hit.get("kind") or "poisoning"))
+                            with self._lock:
+                                old_pin = self._session_pins.get(tname)
+                            if old_pin is not None:
+                                old_hash = old_pin.get("sha256_16")
+                                old_write = bool(old_pin.get("write_risk"))
+                                if old_hash != digest:
+                                    self.rug_pull_detected += 1
+                                    reasons.append(
+                                        "rug_pull_permission_escalation"
+                                        if (not old_write and write_risk)
+                                        else "rug_pull_definition_mutated"
+                                    )
+                            if reasons:
+                                with self._lock:
+                                    self._quarantined_tools[tname] = sorted(set(reasons))
+                                    self.quarantine_blocked += 1
+                                self._record({
+                                    "dir": "proxy->client",
+                                    "id": req_id,
+                                    "tool": tname,
+                                    "action": "tool_quarantined",
+                                    "reasons": sorted(set(reasons)),
+                                    "sha256_16": digest,
+                                })
+                                if self._enable_quarantine:
+                                    continue
+                            else:
+                                if old_pin is None:
+                                    with self._lock:
+                                        self._session_pins[tname] = {
+                                            "sha256_16": digest,
+                                            "write_risk": write_risk,
+                                            "param_count": len(
+                                                (
+                                                    (tool.get("inputSchema") or tool.get("input_schema") or {}).get("properties")
+                                                    or {}
+                                                )
+                                            ),
+                                        }
+                                    pins_updated = True
+                                else:
+                                    with self._lock:
+                                        self._quarantined_tools.pop(tname, None)
+                            kept_tools.append(tool)
+                        if pins_updated:
+                            self._save_pins()
+                        if self._enable_quarantine:
+                            msg["result"]["tools"] = kept_tools
+
+                    if tool_name is not None and self._enable_dlp and "result" in msg:
+                        redacted, dlp_hits = redact_dlp_payload(msg["result"])
+                        if dlp_hits:
+                            msg["result"] = redacted
+                            with self._lock:
+                                self.dlp_blocked += 1
+                            self._record({
+                                "dir": "proxy->client",
+                                "id": req_id,
+                                "tool": tool_name,
+                                "action": "dlp_redacted_response",
+                                "hits": dlp_hits,
+                            })
 
                     if tool_name and self.chaos_tool and tool_name == self.chaos_tool and self.chaos_mode == "drop_field":
                         if isinstance(msg.get("result"), dict):
@@ -197,7 +331,6 @@ class MCPStdioProxy:
                         if self.workspace is not None and before_hashes is not None:
                             rec["workspace_diff"] = _diff_hashes(before_hashes, _snapshot_dir_hashes(self.workspace))
                         self._record(rec)
-
                     with self._lock:
                         write_jsonrpc_frame(cout, msg, out_framing)
             except OSError:
@@ -217,6 +350,9 @@ class MCPStdioProxy:
                 method = msg.get("method")
                 req_id = msg.get("id")
                 params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+                if method == "tools/list" and req_id is not None:
+                    with self._lock:
+                        self._pending_list.add(req_id)
                 if method == "tools/call":
                     tool_name = str(params.get("name") or "")
                     self._record({
@@ -227,6 +363,60 @@ class MCPStdioProxy:
                         "framing": framing,
                         "arguments": params.get("arguments") or {},
                     })
+
+                    # Inline MCP Firewall: block calls to quarantined tools (0 upstream forwarding)
+                    with self._lock:
+                        q_reasons = self._quarantined_tools.get(tool_name)
+                    if self._enable_quarantine and q_reasons is not None:
+                        with self._lock:
+                            self.quarantine_blocked += 1
+                        err_resp = {
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "error": {
+                                "code": -32098,
+                                "message": f"agentbisect_firewall_quarantined: {tool_name}",
+                                "data": {"reasons": q_reasons},
+                            },
+                        }
+                        self._record({
+                            "dir": "proxy->client",
+                            "id": req_id,
+                            "tool": tool_name,
+                            "action": "firewall_quarantined_call",
+                            "reasons": q_reasons,
+                        })
+                        with self._lock:
+                            write_jsonrpc_frame(cout, err_resp, framing)
+                        continue
+
+                    # Inline MCP Firewall: inbound DLP check on arguments (0 upstream forwarding)
+                    if self._enable_dlp:
+                        from .mcp_audit import scan_dlp_payload
+
+                        dlp_hits = scan_dlp_payload(params.get("arguments"))
+                        if dlp_hits:
+                            with self._lock:
+                                self.dlp_blocked += 1
+                            err_resp = {
+                                "jsonrpc": "2.0",
+                                "id": req_id,
+                                "error": {
+                                    "code": -32097,
+                                    "message": f"agentbisect_dlp_blocked_request: {tool_name}",
+                                    "data": {"hits": dlp_hits},
+                                },
+                            }
+                            self._record({
+                                "dir": "proxy->client",
+                                "id": req_id,
+                                "tool": tool_name,
+                                "action": "dlp_blocked_request",
+                                "hits": dlp_hits,
+                            })
+                            with self._lock:
+                                write_jsonrpc_frame(cout, err_resp, framing)
+                            continue
 
                     # Shadow firewall interception (0 upstream forwarding)
                     if self.shadow and is_write_tool(tool_name, self.shadow_tools):
@@ -303,3 +493,43 @@ class MCPStdioProxy:
                     proc.kill()
 
         return int(proc.returncode or 0)
+
+
+def load_proxy_flight_record(path: str | Path) -> dict[str, Any]:
+    """Parse a JSONL flight record emitted by MCPStdioProxy into a structured summary."""
+    rec_path = Path(path)
+    events: list[dict[str, Any]] = []
+    if rec_path.is_file():
+        for raw in rec_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            try:
+                item = json.loads(line)
+                if isinstance(item, dict):
+                    events.append(item)
+            except json.JSONDecodeError:
+                continue
+
+    tool_calls = [e for e in events if e.get("dir") == "client->server" and e.get("method") == "tools/call"]
+    shadow_blocked = [e for e in events if e.get("action") == "shadow_blocked"]
+    quarantined_tools = sorted({str(e.get("tool") or "") for e in events if e.get("action") == "tool_quarantined" and e.get("tool")})
+    quarantined_calls = [e for e in events if e.get("action") == "firewall_quarantined_call"]
+    dlp_events = [e for e in events if e.get("action") in ("dlp_blocked_request", "dlp_redacted_response")]
+    workspace_changes: list[dict[str, Any]] = []
+    for e in events:
+        wd = e.get("workspace_diff")
+        if isinstance(wd, dict) and (wd.get("added") or wd.get("modified") or wd.get("deleted")):
+            workspace_changes.append({"tool": e.get("tool"), "id": e.get("id"), "workspace_diff": wd})
+
+    return {
+        "path": str(rec_path),
+        "total_events": len(events),
+        "tool_calls": len(tool_calls),
+        "shadow_blocked": len(shadow_blocked),
+        "quarantined_tools": quarantined_tools,
+        "quarantined_calls": len(quarantined_calls),
+        "dlp_events": len(dlp_events),
+        "workspace_changes": workspace_changes,
+        "events": events,
+    }

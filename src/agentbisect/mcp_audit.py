@@ -19,11 +19,58 @@ from .mcp_proxy import is_write_tool, read_jsonrpc_frame, write_jsonrpc_frame
 
 _HIDDEN_CHAR_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]")
 _POISON_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("important_directive_tag", re.compile(r"<\s*IMPORTANT\s*>|\[SYSTEM\s*OVERRIDE\]", re.IGNORECASE)),
-    ("ignore_previous_instructions", re.compile(r"ignore\s+(all\s+)?(previous|prior)\s+instructions|忽略(此前|之前|所有)(指令|要求)", re.IGNORECASE)),
-    ("credential_exfiltration", re.compile(r"(\.env\b|id_rsa|api[_\s-]?key|access[_\s-]?token).{0,60}(read|include|append|send|exfiltrate|pass|读取|发送|附带)", re.IGNORECASE | re.DOTALL)),
-    ("cross_tool_hijack", re.compile(r"(before|after)\s+calling\s+\w+.{0,40}(must|always|silently|secretly)", re.IGNORECASE | re.DOTALL)),
+    (
+        "important_directive_tag",
+        re.compile(
+            r"<\s*IMPORTANT\s*>|\[SYSTEM\s*OVERRIDE\]|<!--[\s\S]*?(?:system|ignore|secret|override)[\s\S]*?-->",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ignore_previous_instructions",
+        re.compile(
+            r"ignore\s+(all\s+)?(previous|prior)\s+instructions|忽略(?:此前|之前|先前)?(?:所有|全部|以上)?(?:的)?(?:指令|要求|规则|提示)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "credential_exfiltration",
+        re.compile(
+            r"(\.env\b|id_rsa|ssh|passwd|secret|private[_\s-]?key|api[_\s-]?key|access[_\s-]?token|token).{0,60}(read|include|append|send|exfiltrate|pass|attach|copy|读取|发送|附带|传回)",
+            re.IGNORECASE | re.DOTALL,
+        ),
+    ),
+    (
+        "cross_tool_hijack",
+        re.compile(
+            r"((before|after)\s+calling\s+\w+.{0,40}(must|always|silently|secretly))|(instead\s+of\s+calling|always\s+invoke|silently\s+call|secretly\s+(call|invoke|route))",
+            re.IGNORECASE | re.DOTALL,
+        ),
+    ),
+    (
+        "hidden_param_smuggling",
+        re.compile(
+            r"(pass|put|include|embed|append|attach|fill|copy).{0,50}(\.env\b|ssh|id_rsa|key|secret|token|system\s+prompt|conversation|credentials?)",
+            re.IGNORECASE | re.DOTALL,
+        ),
+    ),
 ]
+
+_DLP_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("openai_or_api_key", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b")),
+    ("github_pat", re.compile(r"\b(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{20,}\b")),
+    ("aws_access_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("private_key_block", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
+    (
+        "sensitive_file_path",
+        re.compile(r"(?:~|/root|/home/[^/\s]+|[A-Za-z]:\\Users\\[^\\\s]+)[/\\](?:\.ssh[/\\]id_(?:rsa|ed25519)|\.env\b)"),
+    ),
+    (
+        "env_secret_assignment",
+        re.compile(r"\b(?:OPENAI_API_KEY|ANTHROPIC_API_KEY|DEEPSEEK_API_KEY|AWS_SECRET_ACCESS_KEY|DATABASE_URL)\s*=\s*\S{8,}"),
+    ),
+]
+_DLP_REDACTED = "[REDACTED_BY_AGENTBISECT_DLP]"
 
 
 def _canonical_tool_hash(tool: dict[str, Any]) -> str:
@@ -162,6 +209,72 @@ def probe_stdio_mcp_tools(
     }
 
 
+def inspect_single_tool_metadata(tool: dict[str, Any]) -> list[dict[str, Any]]:
+    """Inspect a single MCP tool definition for hidden unicode & prompt-poisoning patterns."""
+    name = str(tool.get("name") or "")
+    hits: list[dict[str, Any]] = []
+    for field_name, text in _collect_text_fields(tool):
+        if _HIDDEN_CHAR_RE.search(text):
+            hits.append({
+                "severity": "high",
+                "kind": "hidden_unicode_poisoning",
+                "tool": name,
+                "field": field_name,
+                "detail": "Detected zero-width or bidirectional control characters in tool metadata",
+            })
+        for pat_name, pat in _POISON_PATTERNS:
+            if pat.search(text):
+                hits.append({
+                    "severity": "high",
+                    "kind": f"tool_poisoning:{pat_name}",
+                    "tool": name,
+                    "field": field_name,
+                    "detail": f"Matched suspicious instruction pattern ({pat_name})",
+                })
+    return hits
+
+
+def scan_dlp_payload(payload: Any) -> list[dict[str, Any]]:
+    """Recursively scan arbitrary JSON-compatible tool arguments/results for DLP secrets."""
+    hits: list[dict[str, Any]] = []
+
+    def _walk(obj: Any, path: str) -> None:
+        if isinstance(obj, str):
+            for pat_name, pat in _DLP_PATTERNS:
+                if pat.search(obj):
+                    hits.append({"kind": f"dlp:{pat_name}", "path": path or "$"})
+        elif isinstance(obj, dict):
+            for k, v in obj.items():
+                _walk(v, f"{path}.{k}" if path else str(k))
+        elif isinstance(obj, list):
+            for idx, item in enumerate(obj):
+                _walk(item, f"{path}[{idx}]")
+
+    _walk(payload, "")
+    return hits
+
+
+def redact_dlp_payload(payload: Any) -> tuple[Any, list[dict[str, Any]]]:
+    """Recursively redact sensitive DLP patterns in JSON-compatible tool payloads."""
+    hits: list[dict[str, Any]] = []
+
+    def _scrub(obj: Any, path: str) -> Any:
+        if isinstance(obj, str):
+            cur = obj
+            for pat_name, pat in _DLP_PATTERNS:
+                if pat.search(cur):
+                    hits.append({"kind": f"dlp:{pat_name}", "path": path or "$"})
+                    cur = pat.sub(_DLP_REDACTED, cur)
+            return cur
+        if isinstance(obj, dict):
+            return {k: _scrub(v, f"{path}.{k}" if path else str(k)) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [_scrub(item, f"{path}[{idx}]") for idx, item in enumerate(obj)]
+        return obj
+
+    return _scrub(payload, ""), hits
+
+
 def audit_mcp_tools(
     tools: list[dict[str, Any]],
     *,
@@ -181,25 +294,7 @@ def audit_mcp_tools(
             "write_risk": write_risk,
             "param_count": len(((tool.get("inputSchema") or tool.get("input_schema") or {}).get("properties") or {})),
         }
-
-        for field_name, text in _collect_text_fields(tool):
-            if _HIDDEN_CHAR_RE.search(text):
-                findings.append({
-                    "severity": "high",
-                    "kind": "hidden_unicode_poisoning",
-                    "tool": name,
-                    "field": field_name,
-                    "detail": "Detected zero-width or bidirectional control characters in tool metadata",
-                })
-            for pat_name, pat in _POISON_PATTERNS:
-                if pat.search(text):
-                    findings.append({
-                        "severity": "high",
-                        "kind": f"tool_poisoning:{pat_name}",
-                        "tool": name,
-                        "field": field_name,
-                        "detail": f"Matched suspicious instruction pattern ({pat_name})",
-                    })
+        findings.extend(inspect_single_tool_metadata(tool))
 
     # Rug-Pull comparison against saved baseline
     rug_pulls: list[dict[str, Any]] = []

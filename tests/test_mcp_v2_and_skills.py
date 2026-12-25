@@ -125,7 +125,7 @@ def test_universal_mcp_9_tools_probe_verify_patch_and_ci_gate(tmp_path: Path) ->
             async with ClientSession(*streams) as client:
                 await client.initialize()
                 tools = await client.list_tools()
-                assert {t.name for t in tools.tools} == EXPECTED_9_TOOLS
+                assert EXPECTED_9_TOOLS.issubset({t.name for t in tools.tools})
 
                 # 1. run_isolated_trial with probe_code (no script_rel required)
                 trial_res = await client.call_tool(

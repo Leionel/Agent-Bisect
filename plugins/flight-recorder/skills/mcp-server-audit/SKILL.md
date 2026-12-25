@@ -36,6 +36,10 @@ description: MCP 服务看起来能跑通，有时却会悄悄漏提交事务、
 - **典型机制**：生成 `.pptx` / `.xlsx` / `.docx` / `.zip` 或本地状态文件时遗留批注、隐藏工作表、旧缓存复用或敏感字段泄漏。
 - **反事实验证**：结合 `inspect_container_artifact` 与 `snapshot_workspace` / `diff_snapshots` 做字节级与表级差分。
 
+### 5. 供应链 Tool Poisoning 与动态 Rug-Pull 审计（零执行）
+- **典型机制**：工具描述或参数说明中夹带零宽/BiDi 隐藏字符、`<IMPORTANT>` / HTML 注释覆盖指令、跨工具静默劫持，或在通过初审后通过 `tools/list` 篡改描述与写权限（Rug-Pull）。
+- **零执行检查**：调用 `audit_mcp_server_manifest(tools_json_path, baseline_path=...)`（或命令行 `agentbisect audit-mcp --baseline ... -- <cmd>`），严格 `0` 次 `tools/call` 输出红黄绿体检单、建议隔离列表与 SHA-256 指纹基线。
+
 ## 闭环交付要求
 
 每确认 1 个真实缺陷，必须补齐：

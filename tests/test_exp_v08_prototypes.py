@@ -277,7 +277,8 @@ def test_mcp_audit_dogfood_own_agentbisect_mcp(tmp_path: Path) -> None:
     ]
     report = audit_stdio_mcp_server(cmd, timeout=20.0)
     assert report["zero_tool_execution"] is True
-    assert report["tools_audited"] == 9
+    assert report["tools_audited"] >= 9
+    assert "audit_mcp_server_manifest" in report["fingerprints"]
     assert report["light"] == "green"
     assert report["poisoning_findings"] == []
 

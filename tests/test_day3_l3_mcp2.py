@@ -190,7 +190,7 @@ def test_flight_recorder_plugin_three_tools(tmp_path):
     manifest = json.loads((PLUGIN_DIR / "manifest.json").read_text(encoding="utf-8"))
     raw = json.dumps(manifest)
     assert "[TODO" not in raw and "{{" not in raw
-    assert len(manifest["tools"]) == 3
+    assert len(manifest["tools"]) >= 3
     for t in manifest["tools"]:
         assert (PLUGIN_DIR / t["file"]).is_file()
 

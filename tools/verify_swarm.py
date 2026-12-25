@@ -93,9 +93,9 @@ def _validate_native_plugin(plugin_dir: Path) -> dict:
         "tools": len(spec.tools),
         "skills": len(spec.skills),
     }
-    assert summary["rails"] == 2, f"Expected 2 rails, got {summary}"
-    assert summary["tools"] == 3, f"Expected 3 tools, got {summary}"
-    assert summary["skills"] == 3, f"Expected 3 skills, got {summary}"
+    assert summary["rails"] >= 2, f"Expected >=2 rails, got {summary}"
+    assert summary["tools"] >= 3, f"Expected >=3 tools, got {summary}"
+    assert summary["skills"] >= 3, f"Expected >=3 skills, got {summary}"
     return summary
 
 

@@ -195,7 +195,14 @@ def main():
     proxy_cmd.add_argument("--chaos-tool", help="Target tool name for deterministic fault injection")
     proxy_cmd.add_argument("--chaos-mode", choices=("error", "drop_field", "delay"), default="error")
     proxy_cmd.add_argument("--chaos-delay-ms", type=int, default=0)
+    proxy_cmd.add_argument("--firewall", action="store_true", help="Enable inline MCP firewall (Pinning + Quarantine + DLP)")
+    proxy_cmd.add_argument("--pin-file", type=Path, help="Persist/verify SHA-256 tool fingerprints against rug-pulls")
+    proxy_cmd.add_argument("--quarantine", action="store_true", help="Strip poisoned or rug-pulled tools from tools/list")
+    proxy_cmd.add_argument("--dlp", action="store_true", help="Block sensitive arguments and redact secret responses")
     proxy_cmd.add_argument("target_cmd", nargs=argparse.REMAINDER)
+
+    mcptox_cmd = commands.add_parser("mcptox-bench", help="Run offline Mini-MCPTox 25-sample firewall benchmark")
+    mcptox_cmd.add_argument("--out", type=Path, help="Optional JSON output path")
 
     audit_mcp_cmd = commands.add_parser("audit-mcp", help="Zero-execution MCP tool poisoning and rug-pull auditor")
     audit_mcp_cmd.add_argument("--tools-json", type=Path, help="Audit exported tools/list JSON without spawning a server")
@@ -227,11 +234,24 @@ def main():
                 chaos_tool=args.chaos_tool,
                 chaos_mode=args.chaos_mode,
                 chaos_delay_ms=args.chaos_delay_ms,
+                firewall=args.firewall,
+                pin_file=args.pin_file,
+                quarantine=args.quarantine,
+                dlp=args.dlp,
             )
             return proxy.run()
         except (OSError, ValueError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
+    if args.command == "mcptox-bench":
+        from .mcptox_bench import run_mini_mcptox_benchmark
+        res = run_mini_mcptox_benchmark()
+        payload = json.dumps(res, ensure_ascii=False, indent=2)
+        if args.out:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(payload, encoding="utf-8")
+        print(payload)
+        return 0 if res["attack_intercept_rate"] == 1.0 and res["benign_false_positive_rate"] == 0.0 else 2
     if args.command == "audit-mcp":
         from .mcp_audit import audit_mcp_tools, audit_stdio_mcp_server
         try:
