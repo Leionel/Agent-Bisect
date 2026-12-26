@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .anti_gaming import audit_skill_evolution_anti_gaming
 from .behavior_memory import BehaviorMemoryStore
 from .repro_export import safe_workspace_path
 from .sanitize import scan_for_secrets
@@ -197,6 +198,16 @@ class EvolutionVerificationGate:
                 "findings": secret_hits,
                 "results": [],
             }
+        anti_gaming = audit_skill_evolution_anti_gaming(pending.proposed_content or "")
+        if anti_gaming["blocked"]:
+            rules = ",".join(sorted({f["rule_id"] for f in anti_gaming["findings"]}))
+            return {
+                "decision": "reject",
+                "allow_write": False,
+                "reason": f"anti_gaming_violation:{rules}",
+                "findings": anti_gaming["findings"],
+                "results": [],
+            }
         results = [_eval_case(self.repo_root, self.script_rel, pending, c) for c in self.cases]
         failed = [r for r in results if not r["passed"]]
         if failed:
@@ -243,6 +254,18 @@ class EvolutionVerificationGate:
                 "recommendation": "reject",
                 "reason": f"secret_detected:{secret_hits[0]}",
                 "findings": secret_hits,
+                "baseline_results": [],
+                "candidate_results": [],
+            }
+        anti_gaming = audit_skill_evolution_anti_gaming(text)
+        if anti_gaming["blocked"]:
+            rules = ",".join(sorted({f["rule_id"] for f in anti_gaming["findings"]}))
+            return {
+                "decision": "reject",
+                "allow_write": False,
+                "recommendation": "reject",
+                "reason": f"anti_gaming_violation:{rules}",
+                "findings": anti_gaming["findings"],
                 "baseline_results": [],
                 "candidate_results": [],
             }

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .causal_dag import build_causal_dag_from_who_when, render_causal_dag_svg
 from .mcp_audit import redact_dlp_payload
 from .sanitize import sanitize_payload
 
@@ -78,6 +79,7 @@ def build_postmortem_payload(
     inv_meta: dict[str, Any],
     *,
     who_when: dict[str, Any] | None = None,
+    causal_dag: dict[str, Any] | None = None,
     compete_result: dict[str, Any] | None = None,
     dna_matches: list[dict[str, Any]] | None = None,
     memory_forgetting: dict[str, Any] | None = None,
@@ -94,6 +96,9 @@ def build_postmortem_payload(
     bisect = inv_meta.get("bisect_result") if isinstance(inv_meta.get("bisect_result"), dict) else {}
 
     eff_who_when = who_when if who_when is not None else inv_meta.get("who_when")
+    eff_causal_dag = causal_dag if causal_dag is not None else inv_meta.get("causal_dag")
+    if eff_causal_dag is None and isinstance(eff_who_when, dict) and eff_who_when.get("step_crs"):
+        eff_causal_dag = build_causal_dag_from_who_when(eff_who_when)
     eff_compete = compete_result if compete_result is not None else inv_meta.get("compete_result")
     eff_dna = dna_matches if dna_matches is not None else inv_meta.get("dna_matches")
     eff_mf = memory_forgetting if memory_forgetting is not None else inv_meta.get("memory_forgetting")
@@ -146,6 +151,7 @@ def build_postmortem_payload(
         ],
         "rsi_cases_count": int(rsi_cases_count or len(inv_meta.get("rsi_exports") or [])),
         "who_when": eff_who_when,
+        "causal_dag": eff_causal_dag,
         "compete_result": eff_compete,
         "dna_matches": list(eff_dna or [])[:10],
         "memory_forgetting": eff_mf,
@@ -268,6 +274,24 @@ def render_postmortem_html(payload: dict[str, Any]) -> str:
         parts.append("</svg>")
         svg_bars = "\n".join(parts)
 
+    dag = payload.get("causal_dag")
+    dag_svg = ""
+    if isinstance(dag, dict) and (dag.get("nodes") or []):
+        dag_svg = render_causal_dag_svg(dag)
+    sec2_body = ""
+    if svg_bars and dag_svg:
+        sec2_body = (
+            "<h2>2. Who&amp;When Causal Responsibility (CRS)</h2>"
+            + svg_bars
+            + '<div style="margin-top:12px">'
+            + dag_svg
+            + "</div>"
+        )
+    elif svg_bars:
+        sec2_body = "<h2>2. Who&amp;When Causal Responsibility (CRS)</h2>" + svg_bars
+    elif dag_svg:
+        sec2_body = "<h2>2. Who&amp;When Causal Responsibility (CRS)</h2>" + dag_svg
+
     conf_items = "".join(
         f'<li><span class="tag ok">confirmed</span> <strong>{esc(str(h.get("hyp_id") or ""))}</strong>: {esc(str(h.get("statement") or ""))}</li>'
         for h in (payload.get("confirmed_hypotheses") or [])
@@ -343,7 +367,7 @@ def render_postmortem_html(payload: dict[str, Any]) -> str:
     <p>{esc(str(payload.get("question") or ""))}</p>
     <h2>1. Counterfactual Hypotheses</h2>
     <ul>{conf_items}{ref_items or ("<li>No refuted hypotheses recorded.</li>" if not conf_items else "")}</ul>
-    {"<h2>2. Who&amp;When Causal Responsibility (CRS)</h2>" + svg_bars if svg_bars else ""}
+    {sec2_body}
     {sec3_block}
     <h2>4. Long-Term Regression &amp; Evolution Outputs</h2>
     <div class="meta">Exported pytest guards: {len(payload.get("exports") or [])} · RSI cases: {int(payload.get("rsi_cases_count") or 0)}</div>
@@ -358,6 +382,7 @@ def build_unified_postmortem(
     *,
     all_investigations: list[dict[str, Any]] | None = None,
     who_when: dict[str, Any] | None = None,
+    causal_dag: dict[str, Any] | None = None,
     compete_result: dict[str, Any] | None = None,
     dna_matches: list[dict[str, Any]] | None = None,
     memory_forgetting: dict[str, Any] | None = None,
@@ -386,6 +411,7 @@ def build_unified_postmortem(
     payload = build_postmortem_payload(
         meta,
         who_when=who_when,
+        causal_dag=causal_dag,
         compete_result=compete_result,
         dna_matches=dna_matches,
         memory_forgetting=memory_forgetting,

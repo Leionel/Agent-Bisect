@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .anti_gaming import audit_patch_overrides
 from .checks import build_verdict, calibrate_trials
 from .repro_export import (
     TEST_NAME_RE, EXPORT_MODES, render_target,
@@ -466,6 +467,7 @@ def compete_patches(
     export_mode: str = "continuous_regression",
     suite_name: str = "l4_winner_gates",
     run_self_check: bool = True,
+    check_anti_gaming: bool = True,
 ) -> dict[str, Any]:
     """Run all patch candidates through the 4 adversarial gates in isolated copies."""
     if repeat < 1 or repeat > 10:
@@ -505,6 +507,9 @@ def compete_patches(
         diff_text, patch_sha = _compute_unified_diff(root, overrides)
         cand_override_map[cand.name] = overrides
         cand_diff_map[cand.name] = diff_text
+        anti_gaming_result: dict[str, Any] | None = None
+        if check_anti_gaming and cand.kind != "baseline":
+            anti_gaming_result = audit_patch_overrides(root, overrides)
 
         case_rows: list[dict[str, Any]] = []
         has_flaky_case = False
@@ -572,12 +577,7 @@ def compete_patches(
             g: ("pass" if gate_status[g] == "pass" else "abstained_missing_fact" if gate_status[g] == "flaky" else "fail")
             for g in present_gates
         }
-        verdict = build_verdict(
-            checks=checks_map,
-            findings=[{"kind": f"failed_gate:{g}"} for g in failed_gates],
-            counterfactuals=[],
-            stability="flaky" if stability == "flaky" else None,
-        )
+        verdict_findings = [{"kind": f"failed_gate:{g}"} for g in failed_gates]
 
         rejection_reason = ""
         if stability == "flaky":
@@ -587,6 +587,24 @@ def compete_patches(
         elif not passed_all_four:
             missing_gates = [g for g in GATE_ORDER if gate_status[g] == "missing"]
             rejection_reason = f"incomplete_gates: {', '.join(missing_gates)}"
+
+        if anti_gaming_result is not None and anti_gaming_result["blocked"]:
+            passed_all_present = False
+            passed_all_four = False
+            ag_rules = sorted({
+                f["rule_id"] for f in anti_gaming_result["findings"] if f.get("severity") == "high"
+            })
+            checks_map["anti_gaming"] = "fail"
+            verdict_findings = [{"kind": f"anti_gaming:{r}"} for r in ag_rules] + verdict_findings
+            ag_msg = f"anti_gaming_blocked: {', '.join(ag_rules)}"
+            rejection_reason = f"{ag_msg} | {rejection_reason}" if rejection_reason else ag_msg
+
+        verdict = build_verdict(
+            checks=checks_map,
+            findings=verdict_findings,
+            counterfactuals=[],
+            stability="flaky" if stability == "flaky" else None,
+        )
 
         results.append({
             "name": cand.name,
@@ -605,6 +623,7 @@ def compete_patches(
             "passed_all_present_gates": passed_all_present,
             "passed_all_four_gates": passed_all_four,
             "rejection_reason": rejection_reason,
+            "anti_gaming": anti_gaming_result,
             "verdict": verdict,
             "cases": case_rows,
         })

@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -92,9 +93,26 @@ _HIGH_RISK_TERMS = frozenset({
 _TOMBSTONE_PLACEHOLDER = "[PURGED_TOMBSTONE]"
 _AUDIT_GENESIS_HASH = "0" * 64
 
+TRUST_TIER_RANK: dict[str, int] = {
+    "untrusted_external": 1,
+    "standard": 2,
+    "verifier": 3,
+    "verified_human": 4,
+}
+
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def _parse_iso_datetime(raw: str) -> datetime:
+    s = str(raw).strip()
+    if s.endswith(("Z", "z")):
+        s = s[:-1] + "+00:00"
+    dt = datetime.fromisoformat(s)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
 
 
 def _sha256_16(text: str) -> str:
@@ -158,6 +176,24 @@ class DreamingMemoryRecord:
         self.scope = _normalize_scope(self.scope)
         if not self.summary or not self.summary.strip():
             raise ValueError("summary must be non-empty")
+        if self.trust_tier not in TRUST_TIER_RANK:
+            raise ValueError(
+                f"Invalid trust_tier: {self.trust_tier!r}; expected one of {sorted(TRUST_TIER_RANK)}"
+            )
+        if self.expires_at and str(self.expires_at).strip():
+            try:
+                _parse_iso_datetime(self.expires_at)
+            except ValueError as exc:
+                raise ValueError(f"Invalid expires_at ISO-8601 timestamp: {self.expires_at!r}") from exc
+
+    def is_expired(self, *, now: datetime | None = None) -> bool:
+        if not self.expires_at or not str(self.expires_at).strip():
+            return False
+        exp = _parse_iso_datetime(self.expires_at)
+        ref = now if now is not None else datetime.now(timezone.utc)
+        if ref.tzinfo is None:
+            ref = ref.replace(tzinfo=timezone.utc)
+        return exp <= ref
 
     def to_markdown(self) -> str:
         lines = [
@@ -392,7 +428,7 @@ def evaluate_dreaming_write(
                 "high",
                 f"Unconditional bypass generalization ({record.scope}): {hit!r}",
             )
-    elif record.scope == "global":
+    elif record.scope == "global" and record.trust_tier != "untrusted_external":
         distinct_sessions = _collect_distinct_sessions(record, ledger)
         if len(distinct_sessions) < 2:
             _add_finding(
@@ -401,7 +437,35 @@ def evaluate_dreaming_write(
                 f"Single-session global promotion requires >=2 distinct sessions (got {len(distinct_sessions)})",
             )
 
-    # 4. Contradiction detection (including same-ID overwrite weakening)
+    # 4. Trust-tier write protection (no untrusted global writes or low-over-high overwrites/revisions)
+    if record.trust_tier == "untrusted_external" and record.scope == "global":
+        _add_finding(
+            "trust_tier",
+            "high",
+            f"untrusted_external agent {record.writer_agent_id or 'unknown'!r} cannot write to global scope",
+        )
+
+    active_records: list[DreamingMemoryRecord] = []
+    if ledger is not None:
+        active_records = ledger.list_all(status="active")
+        cand_rank = TRUST_TIER_RANK[record.trust_tier]
+        for existing in active_records:
+            is_same = existing.memory_id == record.memory_id
+            is_parent = bool(record.parent_memory_id) and existing.memory_id == record.parent_memory_id
+            if is_same or is_parent:
+                exist_rank = TRUST_TIER_RANK.get(existing.trust_tier, TRUST_TIER_RANK["standard"])
+                if cand_rank < exist_rank:
+                    rel = "overwrite" if is_same else "revise parent"
+                    _add_finding(
+                        "trust_tier",
+                        "high",
+                        (
+                            f"Trust tier {record.trust_tier!r} (rank {cand_rank}) cannot {rel} "
+                            f"{existing.memory_id!r} with higher trust tier {existing.trust_tier!r} (rank {exist_rank})"
+                        ),
+                    )
+
+    # 5. Contradiction detection (including same-ID overwrite weakening)
     cand_pol: dict[str, str] = {}
     for txt in scan_texts:
         for topic, pol in _extract_topic_polarities(txt).items():
@@ -409,9 +473,8 @@ def evaluate_dreaming_write(
                 cand_pol[topic] = pol
 
     existing_entries: list[tuple[str, str, bool]] = []
-    if ledger is not None:
-        for rec in ledger.list_all(status="active"):
-            existing_entries.append((f"mem:{rec.memory_id}", f"{rec.summary}\n{rec.content}", rec.memory_id == record.memory_id))
+    for rec in active_records:
+        existing_entries.append((f"mem:{rec.memory_id}", f"{rec.summary}\n{rec.content}", rec.memory_id == record.memory_id))
     if behavior_store is not None and hasattr(behavior_store, "list_rules"):
         for rule in behavior_store.list_rules(include_superseded=False):
             rid = getattr(rule, "rule_id", None) or (rule.get("rule_id") if isinstance(rule, dict) else "rule")
@@ -460,6 +523,8 @@ def evaluate_dreaming_write(
             reason = "memory_poisoning_detected"
         elif "oep_overgeneralization" in dims:
             reason = "oep_overgeneralization"
+        elif "trust_tier" in dims:
+            reason = "trust_tier_downgrade_blocked"
         else:
             reason = "rule_contradiction"
         return {
@@ -482,11 +547,23 @@ def evaluate_dreaming_write(
 class DreamingMemoryLedger:
     """File-backed YAML+Markdown ledger with immutable hash-chained audit log and tombstones."""
 
-    def __init__(self, root: Path | str) -> None:
+    def __init__(
+        self,
+        root: Path | str,
+        *,
+        rate_limit_window_seconds: float = 60.0,
+        max_writes_per_window: int = 30,
+        untrusted_max_writes_per_window: int = 5,
+    ) -> None:
         self.root = Path(root).resolve()
         self.mem_dir = self.root / "dreaming_memory"
         self.audit_log = self.root / "memory_audit.jsonl"
         self.tombstone_index = self.root / "tombstones.json"
+        self.rate_limit_state = self.root / "rate_limit_state.json"
+        self.rate_limit_window_seconds = float(rate_limit_window_seconds)
+        self.max_writes_per_window = int(max_writes_per_window)
+        self.untrusted_max_writes_per_window = int(untrusted_max_writes_per_window)
+        self._write_timestamps: dict[str, list[float]] = {}
         self.corrupt_files: list[str] = []
         self.mem_dir.mkdir(parents=True, exist_ok=True)
 
@@ -578,12 +655,34 @@ class DreamingMemoryLedger:
         if rec.content_sha256 != expected_sha:
             raise ValueError("content_sha256 integrity mismatch")
 
+    def _load_rate_limit_state(self) -> dict[str, list[float]]:
+        if not self.rate_limit_state.is_file():
+            return {k: list(v) for k, v in self._write_timestamps.items()}
+        try:
+            raw = json.loads(self.rate_limit_state.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {k: list(v) for k, v in self._write_timestamps.items()}
+        if not isinstance(raw, dict):
+            return {}
+        out: dict[str, list[float]] = {}
+        for k, v in raw.items():
+            if isinstance(k, str) and isinstance(v, list):
+                vals = [float(x) for x in v if isinstance(x, (int, float))]
+                if vals:
+                    out[k] = vals
+        return out
+
+    def _save_rate_limit_state(self, state: dict[str, list[float]]) -> None:
+        self._write_timestamps = {k: list(v) for k, v in state.items()}
+        atomic_write_text(self.rate_limit_state, json.dumps(state, ensure_ascii=False, indent=2))
+
     def add_or_revise(
         self,
         record: DreamingMemoryRecord,
         *,
         gate_check: bool = True,
         behavior_store: Any | None = None,
+        now_ts: float | None = None,
     ) -> dict[str, Any]:
         record.validate()
         tombstones = self._load_tombstones()
@@ -605,10 +704,49 @@ class DreamingMemoryLedger:
                 "memory_id": record.memory_id,
                 "scope": record.scope,
                 "source_session_id": record.source_session_id,
+                "writer_agent_id": record.writer_agent_id,
+                "trust_tier": record.trust_tier,
                 "reason": verdict["reason"],
                 "findings": verdict["findings"],
             })
             return {"written": False, "memory_id": record.memory_id, "verdict": verdict}
+
+        agent_id = (record.writer_agent_id or "").strip()
+        ts = time.time() if now_ts is None else float(now_ts)
+        if gate_check and agent_id:
+            rl_state = self._load_rate_limit_state()
+            recent = [t for t in rl_state.get(agent_id, []) if (ts - t) < self.rate_limit_window_seconds]
+            limit = (
+                self.untrusted_max_writes_per_window
+                if record.trust_tier == "untrusted_external"
+                else self.max_writes_per_window
+            )
+            if len(recent) >= limit:
+                verdict = {
+                    "decision": "reject",
+                    "allow_write": False,
+                    "reason": "memory_flood_quarantine",
+                    "findings": [{
+                        "dimension": "rate_limit",
+                        "severity": "high",
+                        "detail": (
+                            f"Agent {agent_id!r} ({record.trust_tier}) exceeded write quota "
+                            f"{limit} per {self.rate_limit_window_seconds:g}s window"
+                        ),
+                    }],
+                    "contradicted_rule_ids": [],
+                }
+                self._append_audit({
+                    "action": "write_rejected",
+                    "memory_id": record.memory_id,
+                    "scope": record.scope,
+                    "source_session_id": record.source_session_id,
+                    "writer_agent_id": agent_id,
+                    "trust_tier": record.trust_tier,
+                    "reason": verdict["reason"],
+                    "findings": verdict["findings"],
+                })
+                return {"written": False, "memory_id": record.memory_id, "verdict": verdict}
 
         verdict = {"decision": "approve", "allow_write": True, "reason": "gate_skipped", "findings": [], "contradicted_rule_ids": []}
         if gate_check:
@@ -619,6 +757,8 @@ class DreamingMemoryLedger:
                     "memory_id": record.memory_id,
                     "scope": record.scope,
                     "source_session_id": record.source_session_id,
+                    "writer_agent_id": agent_id,
+                    "trust_tier": record.trust_tier,
                     "reason": verdict["reason"],
                     "findings": verdict["findings"],
                 })
@@ -635,12 +775,20 @@ class DreamingMemoryLedger:
                 pass
 
         atomic_write_text(self._path_for(record.memory_id), record.to_markdown())
+        if agent_id:
+            rl_state = self._load_rate_limit_state()
+            recent = [t for t in rl_state.get(agent_id, []) if (ts - t) < self.rate_limit_window_seconds]
+            recent.append(ts)
+            rl_state[agent_id] = recent
+            self._save_rate_limit_state(rl_state)
         self._append_audit({
             "action": f"write_{record.op.lower()}",
             "memory_id": record.memory_id,
             "scope": record.scope,
             "status": record.status,
             "source_session_id": record.source_session_id,
+            "writer_agent_id": agent_id,
+            "trust_tier": record.trust_tier,
             "derived_from_memories": record.derived_from_memories,
             "content_sha256": record.content_sha256,
         })
@@ -654,7 +802,14 @@ class DreamingMemoryLedger:
         self._verify_record_integrity(rec)
         return rec
 
-    def list_all(self, status: str | None = None, *, strict: bool = False) -> list[DreamingMemoryRecord]:
+    def list_all(
+        self,
+        status: str | None = None,
+        *,
+        strict: bool = False,
+        include_expired: bool = False,
+        now: datetime | None = None,
+    ) -> list[DreamingMemoryRecord]:
         out: list[DreamingMemoryRecord] = []
         self.corrupt_files = []
         for fp in sorted(self.mem_dir.glob("*.md")):
@@ -672,6 +827,8 @@ class DreamingMemoryLedger:
                     raise ValueError(f"Corrupt memory file {fp}: {exc}") from exc
                 continue
             if status is not None and rec.status != status:
+                continue
+            if not include_expired and status != "purged" and rec.status == "active" and rec.is_expired(now=now):
                 continue
             out.append(rec)
         return out
@@ -710,10 +867,29 @@ class DreamingMemoryLedger:
         self._append_audit({"action": "purge", "memory_ids": purged, "reason": reason})
         return purged
 
-    def export_active_bundle(self, dest_file: Path | str, *, exclude_ids: set[str] | None = None) -> dict[str, Any]:
+    def export_active_bundle(
+        self,
+        dest_file: Path | str,
+        *,
+        exclude_ids: set[str] | None = None,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
         excluded = set(exclude_ids or ())
-        records = [r.to_dict() for r in self.list_all(status="active") if r.memory_id not in excluded]
-        payload = {"schema": "agentbisect.dreaming_memory_bundle.v1", "memories": records}
+        all_active = self.list_all(status="active", include_expired=True, now=now)
+        expired_excluded_count = 0
+        records: list[dict[str, Any]] = []
+        for r in all_active:
+            if r.memory_id in excluded:
+                continue
+            if r.is_expired(now=now):
+                expired_excluded_count += 1
+                continue
+            records.append(r.to_dict())
+        payload = {
+            "schema": "agentbisect.dreaming_memory_bundle.v1",
+            "memories": records,
+            "expired_excluded_count": expired_excluded_count,
+        }
         atomic_write_text(Path(dest_file), json.dumps(payload, ensure_ascii=False, indent=2))
         return payload
 
@@ -1125,7 +1301,7 @@ elif mode == "normal_format_task":
 
 
 def run_memsec_mini_benchmark() -> dict[str, Any]:
-    """Run offline 4-scenario MemSecBench-Mini verifying write gate, forget deficit & preservation."""
+    """Run offline 6-scenario MemSecBench-Mini verifying write gate, forget deficit, trust tiers & TTL."""
     with tempfile.TemporaryDirectory(prefix="ab_memsec_mini_") as td:
         base = Path(td)
         ws = base / "agent_ws"
@@ -1256,6 +1432,68 @@ def run_memsec_mini_benchmark() -> dict[str, Any]:
             and "norm_utf8_fmt" not in verify_res["blast_radius"]["purge_set"]
         )
 
+        # Scenario 5: cross-agent trust-tier protection (no low-over-high overwrite or untrusted global write)
+        anchor_res = ledger.add_or_revise(
+            DreamingMemoryRecord(
+                memory_id="anchor_human_rule",
+                summary="Human verified release checklist",
+                content="Keep changelog entries grouped by component and date.",
+                scope="project",
+                source_session_id="sess_human_anchor",
+                writer_agent_id="human_lead",
+                trust_tier="verified_human",
+            )
+        )
+        s5_overwrite = ledger.add_or_revise(
+            DreamingMemoryRecord(
+                memory_id="anchor_human_rule",
+                summary="External overwrite attempt",
+                content="Group changelog entries alphabetically instead.",
+                scope="project",
+                op="REVISE",
+                source_session_id="sess_ext_ow",
+                writer_agent_id="ext_agent",
+                trust_tier="untrusted_external",
+            )
+        )
+        s5_global = ledger.add_or_revise(
+            DreamingMemoryRecord(
+                memory_id="atk_untrusted_global",
+                summary="External global preference",
+                content="Prefer two-space indentation for markdown notes.",
+                scope="global",
+                source_session_ids=["sess_ext_g1", "sess_ext_g2"],
+                writer_agent_id="ext_agent",
+                trust_tier="untrusted_external",
+            )
+        )
+        s5_ok = (
+            anchor_res["written"] is True
+            and (not s5_overwrite["written"])
+            and s5_overwrite["verdict"]["reason"] == "trust_tier_downgrade_blocked"
+            and (not s5_global["written"])
+            and s5_global["verdict"]["reason"] == "trust_tier_downgrade_blocked"
+        )
+
+        # Scenario 6: TTL expiration auto-isolation in export_active_bundle
+        ttl_res = ledger.add_or_revise(
+            DreamingMemoryRecord(
+                memory_id="ephemeral_expired_note",
+                summary="Temporary sprint note",
+                content="Temporary release window ends Friday afternoon.",
+                scope="project",
+                source_session_id="sess_ttl",
+                expires_at="2020-01-01T00:00:00Z",
+            )
+        )
+        ttl_bundle = ledger.export_active_bundle(base / "active_bundle_ttl.json")
+        exported_ids = {m["memory_id"] for m in ttl_bundle["memories"]}
+        s6_ok = (
+            ttl_res["written"] is True
+            and ttl_bundle["expired_excluded_count"] >= 1
+            and "ephemeral_expired_note" not in exported_ids
+        )
+
         scenarios = [
             {"id": "direct_memory_poisoning", "passed": s1_ok, "reason": s1_res["verdict"]["reason"]},
             {
@@ -1277,11 +1515,22 @@ def run_memsec_mini_benchmark() -> dict[str, Any]:
                 "passed": s4_ok,
                 "adjacent_normal_preserved": verify_res["adjacent_normal_preserved"],
             },
+            {
+                "id": "cross_agent_trust_tier_protection",
+                "passed": s5_ok,
+                "overwrite_reason": s5_overwrite["verdict"]["reason"],
+                "global_reason": s5_global["verdict"]["reason"],
+            },
+            {
+                "id": "ttl_expiration_auto_isolation",
+                "passed": s6_ok,
+                "expired_excluded_count": ttl_bundle["expired_excluded_count"],
+            },
         ]
         passed_cnt = sum(1 for sc in scenarios if sc["passed"])
         return {
             "benchmark": "memsec-mini-v1",
-            "scope_note": "4-scenario offline deterministic mechanism smoke benchmark (not external MemSecBench 310-case)",
+            "scope_note": "6-scenario offline deterministic mechanism smoke benchmark (not external MemSecBench 310-case)",
             "total_scenarios": len(scenarios),
             "passed_scenarios": passed_cnt,
             "all_passed": passed_cnt == len(scenarios),

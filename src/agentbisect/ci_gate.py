@@ -16,15 +16,19 @@ import socket
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
+from .anti_gaming import audit_repro_test_source
 from .behavior_memory import BehaviorMemoryStore
 from .bundle import export_html_bundle
 from .checks import build_verdict
 from .contract_diff import diff_git_contracts
 from .intake import scan_repo
+from .provenance import build_provenance_receipt
 from .sanitize import sanitize_text
+from .security_utils import atomic_write_text
 
 SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 SARIF_VERSION = "2.1.0"
@@ -78,6 +82,17 @@ def _run_repro_pytest(test_file: Path, repo: Path, *, timeout: int = 120) -> dic
         if intent_match and intent_match.group(2) != "guard_fix":
             return {"test_file": tf.name, "passed": False, "returncode": 2,
                     "detail": f"Test intent={intent_match.group(2)!r} is for reproduction only and cannot authorize release. Re-export with intent='guard_fix'."}
+        gaming = audit_repro_test_source(source, filename=tf.name)
+        if not gaming.get("passed"):
+            rules = ", ".join(sorted({str(f.get("rule_id") or "AB-GAMING") for f in gaming.get("findings") or []}))
+            detail, _ = sanitize_text(f"anti_gaming_blocked: {rules}", workspace_root=tf.parent)
+            return {
+                "test_file": tf.name,
+                "passed": False,
+                "returncode": 2,
+                "detail": detail,
+                "anti_gaming_findings": list(gaming.get("findings") or []),
+            }
         cmd = [
             sys.executable,
             "-m",
@@ -114,6 +129,15 @@ def _run_repro_pytest(test_file: Path, repo: Path, *, timeout: int = 120) -> dic
             return {"test_file": tf.name, "passed": False, "returncode": 124, "detail": "timeout"}
 
 
+def _rule_token(raw: Any, fallback: str = "FINDING") -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9_-]+", "_", str(raw or "").strip()).strip("_").upper()
+    return cleaned or fallback
+
+
+def _severity_level(severity: Any) -> str:
+    return "error" if str(severity or "warning").lower() in {"high", "error", "critical"} else "warning"
+
+
 def build_sarif_report(
     repo: Path,
     *,
@@ -121,6 +145,12 @@ def build_sarif_report(
     repro_results: list[dict[str, Any]],
     impacted_rules: list[dict[str, Any]],
     contract_diff: dict[str, Any] | None = None,
+    mcp_findings: list[dict[str, Any]] | None = None,
+    dna_matches: list[dict[str, Any]] | None = None,
+    memory_findings: list[dict[str, Any]] | None = None,
+    migration_report: dict[str, Any] | None = None,
+    a2a_findings: list[dict[str, Any]] | None = None,
+    gaming_findings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build a Fail-Closed SARIF 2.1.0 report with repo-relative paths and stable fingerprints."""
     rules_map: dict[str, dict[str, Any]] = {}
@@ -220,6 +250,146 @@ def build_sarif_report(
             "partialFingerprints": {"agentbisect/v1": fp},
         })
 
+    for item in mcp_findings or []:
+        tok = _rule_token(item.get("kind") or item.get("rule_id") or "FINDING")
+        rid = tok if tok.startswith("AB-MCP-") else f"AB-MCP-{tok}"
+        _ensure_rule(rid, "MCP tool poisoning, credential leak, or rug-pull finding")
+        rel = _rel_posix(repo, str(item.get("file") or item.get("tool") or "."))
+        line = max(1, int(item.get("line") or 1))
+        msg, _ = sanitize_text(
+            str(item.get("detail") or item.get("summary") or item.get("kind") or "MCP audit finding"),
+            workspace_root=repo,
+        )
+        fp = hashlib.sha256(f"{rid}|{rel}|{line}|{msg[:80]}".encode("utf-8")).hexdigest()[:24]
+        results.append({
+            "ruleId": rid,
+            "level": _severity_level(item.get("severity")),
+            "message": {"text": msg},
+            "locations": [{
+                "physicalLocation": {
+                    "artifactLocation": {"uri": rel},
+                    "region": {"startLine": line},
+                }
+            }],
+            "partialFingerprints": {"agentbisect/v1": fp},
+        })
+
+    for item in dna_matches or []:
+        tok = _rule_token(item.get("dna_id") or item.get("rule_id") or "MATCH")
+        rid = tok if tok.startswith("AB-DNA-") else f"AB-DNA-{tok}"
+        _ensure_rule(rid, "AST Incident DNA vaccine match")
+        rel = _rel_posix(repo, str(item.get("file") or "."))
+        line = max(1, int(item.get("line") or 1))
+        raw_msg = item.get("evidence") or item.get("title") or item.get("summary") or item.get("detail") or rid
+        msg, _ = sanitize_text(str(raw_msg), workspace_root=repo)
+        fp = hashlib.sha256(f"{rid}|{rel}|{line}|{msg[:80]}".encode("utf-8")).hexdigest()[:24]
+        results.append({
+            "ruleId": rid,
+            "level": _severity_level(item.get("severity")),
+            "message": {"text": msg},
+            "locations": [{
+                "physicalLocation": {
+                    "artifactLocation": {"uri": rel},
+                    "region": {"startLine": line},
+                }
+            }],
+            "partialFingerprints": {"agentbisect/v1": fp},
+        })
+
+    for item in memory_findings or []:
+        tok = _rule_token(item.get("rule_id") or item.get("dimension") or item.get("kind") or "GUARD")
+        rid = tok if tok.startswith("AB-MEM-") else f"AB-MEM-{tok}"
+        _ensure_rule(rid, "Memory guard or dreaming verification alert")
+        rel = _rel_posix(repo, str(item.get("file") or item.get("memory_id") or "."))
+        line = max(1, int(item.get("line") or 1))
+        raw_msg = item.get("detail") or item.get("summary") or item.get("reason") or rid
+        msg, _ = sanitize_text(str(raw_msg), workspace_root=repo)
+        fp = hashlib.sha256(f"{rid}|{rel}|{line}|{msg[:80]}".encode("utf-8")).hexdigest()[:24]
+        results.append({
+            "ruleId": rid,
+            "level": _severity_level(item.get("severity")),
+            "message": {"text": msg},
+            "locations": [{
+                "physicalLocation": {
+                    "artifactLocation": {"uri": rel},
+                    "region": {"startLine": line},
+                }
+            }],
+            "partialFingerprints": {"agentbisect/v1": fp},
+        })
+
+    if isinstance(migration_report, dict):
+        mig_verdict = str(migration_report.get("verdict") or "").strip()
+        if mig_verdict and mig_verdict != "safe_to_migrate":
+            tok = _rule_token(mig_verdict)
+            rid = tok if tok.startswith("AB-MIGRATE-") else f"AB-MIGRATE-{tok}"
+            _ensure_rule(rid, "Model or prompt migration radar regression/instability verdict")
+            level = "error" if mig_verdict == "block_regression" else "warning"
+            reasons = [str(r) for r in (migration_report.get("reasons") or [])[:5]]
+            raw_msg = f"Migration verdict={mig_verdict}" + (f": {', '.join(reasons)}" if reasons else "")
+            msg, _ = sanitize_text(raw_msg, workspace_root=repo)
+            fp = hashlib.sha256(f"{rid}|{mig_verdict}|{msg[:80]}".encode("utf-8")).hexdigest()[:24]
+            results.append({
+                "ruleId": rid,
+                "level": level,
+                "message": {"text": msg},
+                "locations": [{
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": "."},
+                        "region": {"startLine": 1},
+                    }
+                }],
+                "partialFingerprints": {"agentbisect/v1": fp},
+            })
+
+    for item in a2a_findings or []:
+        tok = _rule_token(item.get("kind") or item.get("rule_id") or "FINDING")
+        rid = tok if tok.startswith("AB-A2A-") else f"AB-A2A-{tok}"
+        _ensure_rule(rid, "A2A Agent Card security audit finding (OWASP ASI07)")
+        rel = _rel_posix(repo, str(item.get("file") or item.get("field") or "."))
+        line = max(1, int(item.get("line") or 1))
+        msg, _ = sanitize_text(
+            str(item.get("detail") or item.get("summary") or item.get("kind") or "A2A audit finding"),
+            workspace_root=repo,
+        )
+        fp = hashlib.sha256(f"{rid}|{rel}|{line}|{msg[:80]}".encode("utf-8")).hexdigest()[:24]
+        results.append({
+            "ruleId": rid,
+            "level": _severity_level(item.get("severity")),
+            "message": {"text": msg},
+            "locations": [{
+                "physicalLocation": {
+                    "artifactLocation": {"uri": rel},
+                    "region": {"startLine": line},
+                }
+            }],
+            "partialFingerprints": {"agentbisect/v1": fp},
+        })
+
+    for item in gaming_findings or []:
+        tok = _rule_token(item.get("rule_id") or item.get("kind") or "VIOLATION")
+        rid = tok if tok.startswith("AB-GAMING-") else f"AB-GAMING-{tok}"
+        _ensure_rule(rid, "Anti-gaming test or patch integrity violation")
+        rel = _rel_posix(repo, str(item.get("file") or "."))
+        line = max(1, int(item.get("line") or 1))
+        msg, _ = sanitize_text(
+            str(item.get("detail") or item.get("summary") or rid),
+            workspace_root=repo,
+        )
+        fp = hashlib.sha256(f"{rid}|{rel}|{line}|{msg[:80]}".encode("utf-8")).hexdigest()[:24]
+        results.append({
+            "ruleId": rid,
+            "level": _severity_level(item.get("severity") or "high"),
+            "message": {"text": msg},
+            "locations": [{
+                "physicalLocation": {
+                    "artifactLocation": {"uri": rel},
+                    "region": {"startLine": line},
+                }
+            }],
+            "partialFingerprints": {"agentbisect/v1": fp},
+        })
+
     return {
         "$schema": SARIF_SCHEMA,
         "version": SARIF_VERSION,
@@ -227,13 +397,97 @@ def build_sarif_report(
             "tool": {
                 "driver": {
                     "name": "AgentBisect",
-                    "version": "0.7.0",
+                    "version": "0.9.0",
                     "rules": list(rules_map.values()),
                 }
             },
             "results": results,
         }],
     }
+
+
+def build_junit_xml(report: dict[str, Any]) -> str:
+    """Serialize CI gate checks, repro results, drift suspects, and anti-gaming findings as JUnit XML."""
+    testsuites = ET.Element("testsuites", {"name": "AgentBisect CI Gate"})
+    suite = ET.SubElement(testsuites, "testsuite", {"name": f"agentbisect:{report.get('repo') or 'repo'}"})
+    total = 0
+    failures = 0
+    skipped = 0
+
+    for name, status in (report.get("checks") or {}).items():
+        total += 1
+        tc = ET.SubElement(suite, "testcase", {"classname": "agentbisect.checks", "name": str(name)})
+        st = str(status)
+        if st in {"fail", "error"}:
+            failures += 1
+            ET.SubElement(tc, "failure", {"message": f"check failed: {st}"}).text = f"{name}={st}"
+        elif st != "pass":
+            skipped += 1
+            ET.SubElement(tc, "skipped", {"message": f"check hold/pending: {st}"})
+
+    for rr in report.get("repro_results") or []:
+        total += 1
+        tc = ET.SubElement(
+            suite,
+            "testcase",
+            {"classname": "agentbisect.repro", "name": str(rr.get("test_id") or rr.get("test_file") or "test_repro.py")},
+        )
+        if not rr.get("passed"):
+            failures += 1
+            msg = f"exit={rr.get('returncode')} {str(rr.get('detail') or '')[:200]}"
+            ET.SubElement(tc, "failure", {"message": msg}).text = str(rr.get("detail") or msg)
+
+    for idx, sp in enumerate(report.get("drift_suspects") or []):
+        total += 1
+        name = f"{sp.get('kind') or 'drift'}:{sp.get('file') or '.'}:{sp.get('line') or 1}:{idx}"
+        tc = ET.SubElement(suite, "testcase", {"classname": "agentbisect.drift", "name": name})
+        sev = str(sp.get("severity") or "warning").lower()
+        summary = str(sp.get("summary") or sp.get("reason") or "Spec-vs-Code drift")
+        if sev in {"high", "critical", "error"}:
+            failures += 1
+            ET.SubElement(tc, "failure", {"message": f"{sev}: {summary[:200]}"}).text = summary
+        else:
+            ET.SubElement(tc, "system-out").text = f"{sev}: {summary}"
+
+    for idx, gf in enumerate(report.get("anti_gaming") or report.get("gaming_findings") or []):
+        total += 1
+        failures += 1
+        rid = str(gf.get("rule_id") or gf.get("kind") or "AB-GAMING")
+        name = f"{rid}:{gf.get('file') or '.'}:{gf.get('line') or 1}:{idx}"
+        tc = ET.SubElement(suite, "testcase", {"classname": "agentbisect.anti_gaming", "name": name})
+        detail = str(gf.get("detail") or gf.get("summary") or rid)
+        ET.SubElement(tc, "failure", {"message": f"{rid}: {detail[:200]}"}).text = detail
+
+    suite.set("tests", str(total))
+    suite.set("failures", str(failures))
+    suite.set("errors", "0")
+    suite.set("skipped", str(skipped))
+    return ET.tostring(testsuites, encoding="unicode", xml_declaration=True)
+
+
+def render_github_step_summary(report: dict[str, Any]) -> str:
+    """Render a compact Markdown summary suitable for $GITHUB_STEP_SUMMARY."""
+    v = report["verdict"]
+    icon = {"allow": "PASS", "block": "BLOCK", "hold": "HOLD"}.get(v["release"], "HOLD")
+    repro_list = report.get("repro_results") or []
+    lines = [
+        f"## AgentBisect CI Gate — `{icon}`",
+        "",
+        f"- **tested_commit**: `{report.get('tested_commit') or 'unavailable'}` (dirty=`{report.get('dirty')}`)",
+        f"- **release**: `{v['release']}` · **delivery**: `{v['delivery']}` · **probes**: `{report.get('executed_probes', 0)}`",
+        f"- **repro**: `{sum(1 for r in repro_list if r.get('passed'))}/{len(repro_list)}` · **drift**: `{len(report.get('drift_suspects') or [])}`",
+    ]
+    checks = report.get("checks") or {}
+    if checks:
+        lines.extend(["", "| 门禁项 | 状态 |", "| --- | --- |"])
+        for name, st in checks.items():
+            lines.append(f"| `{name}` | `{st}` |")
+    if report.get("receipt_digest"):
+        lines.extend([
+            "",
+            f"- **in-toto receipt**: `{report['receipt_digest'][:16]}...` ({report.get('receipt_path') or 'memory'})",
+        ])
+    return "\n".join(lines).strip() + "\n"
 
 
 def render_pr_markdown(report: dict[str, Any]) -> str:
@@ -281,6 +535,14 @@ def render_pr_markdown(report: dict[str, Any]) -> str:
             st = "PASS" if rr["passed"] else f"FAIL (exit={rr['returncode']})"
             lines.append(f"- `{rr['test_file']}`: **{st}**")
         lines.append("")
+    if report.get("anti_gaming"):
+        lines.append("### Anti-Gaming 违规拦截")
+        for gf in report["anti_gaming"][:10]:
+            lines.append(f"- `{gf.get('rule_id', 'AB-GAMING')}` `{gf.get('file', '.')}:{gf.get('line', 1)}` — {gf.get('detail', '')}")
+        lines.append("")
+    if report.get("receipt_digest"):
+        lines.append(f"in-toto receipt digest: `{report['receipt_digest']}`")
+        lines.append("")
     return "\n".join(lines).strip() + "\n"
 
 
@@ -293,6 +555,17 @@ def run_ci_gate(
     sarif_out: Path | str | None = None,
     md_out: Path | str | None = None,
     fail_on_high_drift: bool = True,
+    mcp_findings: list[dict[str, Any]] | None = None,
+    dna_matches: list[dict[str, Any]] | None = None,
+    memory_findings: list[dict[str, Any]] | None = None,
+    migration_report: dict[str, Any] | None = None,
+    a2a_findings: list[dict[str, Any]] | None = None,
+    gaming_findings: list[dict[str, Any]] | None = None,
+    junit_out: Path | str | None = None,
+    summary_out: Path | str | None = None,
+    receipt_out: Path | str | None = None,
+    model_id: str = "",
+    tool_pin_sha256: str = "",
 ) -> dict[str, Any]:
     """Run fail-closed AgentBisect CI Gate and optionally emit SARIF 2.1.0 and PR Markdown."""
     repo = Path(repo_path).resolve()
@@ -361,6 +634,56 @@ def run_ci_gate(
             # Single-commit repo or missing HEAD~1: gracefully skip without failing gate
             contract_diff_res = None
 
+    anti_gaming_all: list[dict[str, Any]] = list(gaming_findings or [])
+    for rr in repro_results:
+        if rr.get("anti_gaming_findings"):
+            anti_gaming_all.extend(rr["anti_gaming_findings"])
+
+    def _is_blocking(item: dict[str, Any]) -> bool:
+        return str(item.get("severity") or "").lower() in {"high", "critical", "error"}
+
+    if mcp_findings is not None:
+        executed_probes += 1
+        high_mcp = [x for x in mcp_findings if _is_blocking(x)]
+        checks["mcp_audit"] = "fail" if high_mcp else "pass"
+        findings.extend(high_mcp)
+
+    if a2a_findings is not None:
+        executed_probes += 1
+        high_a2a = [x for x in a2a_findings if _is_blocking(x)]
+        checks["a2a_audit"] = "fail" if high_a2a else "pass"
+        findings.extend(high_a2a)
+
+    if memory_findings is not None:
+        executed_probes += 1
+        high_mem = [x for x in memory_findings if _is_blocking(x)]
+        checks["memory_guard"] = "fail" if high_mem else "pass"
+        findings.extend(high_mem)
+
+    if dna_matches is not None:
+        executed_probes += 1
+        high_dna = [x for x in dna_matches if _is_blocking(x)]
+        checks["dna_scan"] = "fail" if high_dna else "pass"
+        findings.extend(high_dna)
+
+    if gaming_findings is not None or anti_gaming_all:
+        executed_probes += 1
+        checks["anti_gaming"] = "fail" if anti_gaming_all else "pass"
+        findings.extend(anti_gaming_all)
+
+    if migration_report is not None:
+        executed_probes += 1
+        mv = str(migration_report.get("verdict") or "").strip()
+        if mv == "block_regression":
+            checks["migration_radar"] = "fail"
+            findings.append({"kind": "migration_block_regression", "reasons": list(migration_report.get("reasons") or [])})
+        elif mv == "hold_flaky":
+            checks["migration_radar"] = "needs_rule_decision"
+        elif mv == "safe_to_migrate":
+            checks["migration_radar"] = "pass"
+        else:
+            checks["migration_radar"] = "abstained_missing_fact"
+
     # Fail-closed guard: if nothing actually ran (defensive)
     if executed_probes == 0:
         checks = {}
@@ -374,6 +697,12 @@ def run_ci_gate(
         repro_results=repro_results,
         impacted_rules=impacted_rules,
         contract_diff=contract_diff_res,
+        mcp_findings=mcp_findings,
+        dna_matches=dna_matches,
+        memory_findings=memory_findings,
+        migration_report=migration_report,
+        a2a_findings=a2a_findings,
+        gaming_findings=anti_gaming_all,
     )
     sarif["runs"][0]["properties"] = {"tested_commit": tested_commit, "dirty": dirty}
     report: dict[str, Any] = {
@@ -382,28 +711,67 @@ def run_ci_gate(
         "repo": repo.name,
         "executed_probes": executed_probes,
         "changed_files": changes,
+        "checks": checks,
         "drift_suspects": drift_suspects,
         "recommended_operators": profile.get("recommended_operators") or [],
         "impacted_rules": impacted_rules,
         "repro_results": repro_results,
         "contract_diff": contract_diff_res,
+        "anti_gaming": anti_gaming_all,
         "verdict": verdict,
         "exit_code": exit_code,
         "sarif": sarif,
     }
     markdown = render_pr_markdown(report)
+    junit_xml = build_junit_xml(report)
+    step_summary = render_github_step_summary(report)
     report["markdown"] = markdown
+    report["junit_xml"] = junit_xml
+    report["step_summary"] = step_summary
 
     if sarif_out is not None:
         sp = Path(sarif_out).resolve()
-        sp.parent.mkdir(parents=True, exist_ok=True)
-        sp.write_text(json.dumps(sarif, ensure_ascii=False, indent=2), encoding="utf-8")
+        atomic_write_text(sp, json.dumps(sarif, ensure_ascii=False, indent=2))
         report["sarif_path"] = str(sp)
     if md_out is not None:
         mp = Path(md_out).resolve()
-        mp.parent.mkdir(parents=True, exist_ok=True)
-        mp.write_text(markdown, encoding="utf-8")
+        atomic_write_text(mp, markdown)
         report["markdown_path"] = str(mp)
+    if junit_out is not None:
+        jp = Path(junit_out).resolve()
+        atomic_write_text(jp, junit_xml)
+        report["junit_path"] = str(jp)
+    if summary_out is not None:
+        smp = Path(summary_out).resolve()
+        report["summary_path"] = str(smp)
+
+    if receipt_out is not None:
+        rp = Path(receipt_out).resolve()
+        receipt_payload = {
+            k: v for k, v in report.items() if k not in {"receipt_path", "receipt_digest"}
+        }
+        repro_paths = [
+            Path(raw_t).resolve()
+            for raw_t in (repro_tests or [])
+            if Path(raw_t).is_file()
+        ]
+        statement = build_provenance_receipt(
+            subject_name=f"ci-gate:{repo.name}",
+            report_payload=receipt_payload,
+            tested_commit=tested_commit,
+            dirty=dirty,
+            tool_pin_sha256=tool_pin_sha256 or None,
+            model_id=model_id,
+            repro_test_files=repro_paths,
+            out_path=rp,
+        )
+        report["receipt_path"] = str(rp)
+        report["receipt_digest"] = statement["predicate"]["integrity"]["statement_digest"]
+
+    if summary_out is not None:
+        smp = Path(summary_out).resolve()
+        summary_file_text = render_github_step_summary(report) if receipt_out is not None else step_summary
+        atomic_write_text(smp, summary_file_text)
 
     return report
 

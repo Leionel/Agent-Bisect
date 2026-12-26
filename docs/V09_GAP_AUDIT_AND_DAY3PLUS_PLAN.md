@@ -1,10 +1,9 @@
 # AgentBisect v0.9 Day 1–3 深度缺口审计与 Day 3+ 演进方案
 
-> **审计基线**：Day 1 `7a3753d` · Day 2 `d830800` · Day 3 `a9b2148`（工作树干净，`pyproject.toml:11` 维持 `dependencies = []`）  
+> **审计基线**：Day 1 `7a3753d` · Day 2 `d830800` · Day 3 `a9b2148` → **全部 P0/P1 与 Day 3 修坑已修复验收并提交 `aedc751`**（`pyproject.toml:11` 维持 `dependencies = []`）  
 > **配套蓝图**：[V09_DEEPENING_PLAN.md](./V09_DEEPENING_PLAN.md)  
-> **审计日期**：2026-12-25  
-> **性质**：只读代码审计 + 内存复现 + 2025–2026 前沿规范对标（零源码改动）  
-> **核心结论**：若把各路调研建议全部叠加，总工期将膨胀至 **7–9 天**，直接击穿 Day 5 实证与 Day 7 24h 封板红线；经去重合并（共享净化/脱敏底座）并剔除过度工程后，**必须止血的 Day 1–3 真洞与规范坑可压缩至 1.0–1.5 天（约 10–12h）**，保住 Day 4–7 交付节奏。
+> **更新日期**：2026-12-26  
+> **状态**：§1.1（P0 #1–#6）、§1.2（P1 #1–#4）与 §2（Day 3 四大模块 + SwarmSkill `0 warning` + 2 处历史测试断言）均已 **`✅ 完成并验收（aedc751）`**；提前 2.5 天释放出 12.26–12.27 黄金窗口，正式纳入 **Wave 2 七项高 ROI 扩展**（详见 §4 与主蓝图第九节）。
 
 ---
 
@@ -20,9 +19,9 @@
 
 ---
 
-## 一、Day 1–2 已核实的真洞与深化项
+## 一、Day 1–2 已核实的真洞与深化项（✅ 全部已完成并验收 · `aedc751`）
 
-### 1.1 P0 必补真洞（合计约 7–8h，可合并施工）
+### 1.1 P0 必补真洞（✅ P0 #1–#6 全部修复并通过复测闭环）
 
 | # | 严重度 | 问题摘要 | 代码证据与复现结果 | 纯标准库修复思路 | 工时 | 验证方式 |
 | --- | --- | --- | --- | --- | ---: | --- |
@@ -35,7 +34,7 @@
 
 > **工期合并说明**：#1、#3、#4、#6 的公共净化与安全路径代码可一次抽取（`resolve_safe_path()` + `normalize_for_scan()` + `sanitize.sanitize_payload` 统一入口），避免重复修改。
 
-### 1.2 P1 增强项（有余力做，否则在文档明示适用边界）
+### 1.2 P1 增强项（✅ P1 #1–#4 全部完成并验收 · `aedc751`）
 
 1. **MCP 2025-11 扩展原语轻量告警**（1–2h）：在 `mcp_proxy.py` 中对 `sampling/createMessage`、`elicitation/create`（URL-mode HTTPS 提示）、`resources/read`、`prompts/get`、`notifications/tools/list_changed`（当前均 0 引用）加轻量告警事件而非全栈策略。
 2. **`memory_guard.py` 极性保护与审计哈希链**（1.5h + 1h）：增加中英安全同义桶与正向记忆 `review_only` 极性保护（防 `purge_set` 误伤正常记忆）；给 `memory_audit.jsonl` 增加 SHA-256 哈希链。
@@ -44,7 +43,9 @@
 
 ---
 
-## 二、Day 3 已提交模块（`a9b2148`）必须修正的规范与设计坑（合计约 5.5–6h）
+## 二、Day 3 已提交模块（`a9b2148`）规范与设计修坑（✅ 全部已完成并验收 · `aedc751`）
+
+> 验收摘要：核心合并 11 套件 `75 passed, 1 skipped, 0 failed` · 历史漂移断言 2 项清零（`2 passed`）· Node `9 pass, 0 fail` · 官方 `validate_swarmskill.py` **`[PASS] 0 warning(s), 0 error(s).`** · `scan_repo_with_dna(Path("."))` **`0` 命中**。
 
 ### 2.1 OTel GenAI（`gen_ai.*`）标准演进坑（~1.5h）
 - **实证问题**（`src/agentbisect/otel_adapter.py`）：
@@ -81,44 +82,46 @@
 
 ---
 
-## 三、OWASP Top 10 for Agentic Applications (ASI01–ASI10) 覆盖盲区
+## 三、OWASP Top 10 for Agentic Applications (ASI01–ASI10) 覆盖矩阵（含 Wave 2 预期）
 
-| 条目 | Day 1–3 现状 | 核心空白（诚实标注） |
-| --- | --- | --- |
-| ASI01 Goal Hijack | 中（MCP/记忆注入拦截） | 缺多轮 RAG/网页/邮件间接注入链追踪 |
-| ASI02 Tool Misuse | 强（Shadow/DLP/audit-mcp/SQL-DNA） | 缺参数越界策略 DSL |
-| **ASI03 Identity & Privilege Abuse** | **空白** | 缺 OAuth/CIMD 增量 Scope 差分与代理提权检查（超 `stdio` 边界） |
-| ASI04 Supply Chain | 强（Pin/Rug-Pull/轮子验真/0%第三方） | 缺 eval 报告 `in-toto` 哈希回执与摘要绑定 |
-| ASI05 Unexpected RCE | 中（tempdir/白名单 env/symlink/noconftest） | 缺 OS 级网络隔离沙箱（纯 stdlib 边界诚实披露） |
-| ASI06 Memory & Context Poisoning | 强（Dreaming `memory_guard`+遗忘验证） | 缺向量库/RAG 检索排序投毒 |
-| **ASI07 Insecure Inter-Agent Comm** | **空白** | 缺 A2A Agent Card 体检、跨 Agent 委托注入/HMAC 完整性 |
-| ASI08 Cascading Failures | 强（`ddmin`/Who&When/CRS/时间旅行） | 缺多跳故障传播 DAG 可视化 |
-| **ASI09 Human-Agent Trust Exploitation** | **弱**（有安心演习卡） | 缺“高置信措辞但零运行时证据”反橡皮图章黄标 |
-| **ASI10 Rogue Agents** | **弱** | 缺硬步数/token/成本熔断与循环放大（DoW）门禁 |
-
----
-
-## 四、Day 3+ 强烈建议纳入的高 ROI 新项（仅收口 4 项轻量拼图）
-
-> 注：Denial-of-Wallet（延迟/Token/步数回归门禁）已直接合并进 **§2.3 `migration_radar.py`** 修复，不另计工时。
-
-| # | 新增项 | 建议落位 | 预估工时 | 咬合模块 / 改动点 | 解决什么空白与答辩记忆点 |
-| --- | --- | --- | ---: | --- | --- |
-| 1 | **`guard_fix` 语义反转 + Diff 级 Anti-Gaming 门禁** | **Day 5 跑表前**（优先） | 2h | `repro_export.py`、`ci_gate.py:77-80`、`patch_compete.py`、`evolution_gate.py` | 堵住 `docs/eval_v08_branch.md` 已实证的 `tomato-reviewer` `guard_fix` 锁死缺陷输出漏洞（要求缺陷态必挂 + 修复态必过），并拦改 `tests/` / `conftest.py` / `@pytest.mark.skip|xfail` / `monkeypatch` / 硬编码返回值。评委爱问“Agent 会不会作弊改测试”，现场直接演示红灯拦下。 |
-| 2 | **SARIF 规则合流 + 版本修正 + JUnit XML** | **Day 4 顺手** | 1.5h | `ci_gate.py:230`（修硬编码 `"0.7.0"`）+ `build_sarif_report()` + `xml.etree` | 将 `AB-MCP-*` / `AB-DNA-*` / `AB-MEM-*` / `AB-MIGRATE-*` 合流进既有 SARIF 2.1.0，并补 JUnit XML 与 GitHub Actions Summary 模板，零改造接入企业 CI。 |
-| 3 | **轻量 `in-toto Statement/v1` 可复现评估回执** | **Day 4 导出旁** | 1.5h | 并入 `postmortem.py` 导出旁 | SHA-256 绑定 `tested_commit`、`dirty`、`tool_pin_sha256`、`model_id`、`repro_tests_sha256`、`report_sha256`（诚实标注无 Sigstore 私钥签名），可验证评估报告未被篡改。 |
-| 4 | **OWASP Agentic ASI 映射徽章 + ASI09 反橡皮图章黄标** | **Day 4 UI + Day 6 文档** | 0.5h | 纯映射字典，不新开内核模块 | 直观展示 ASI02/04/06/08/10 覆盖与 ASI03/07 诚实留白；对“高置信措辞但零运行时证据”输出自动打黄标。 |
+| 条目 | 当前状态（`aedc751`） | Wave 2 完成后预期 | 仍保留至 v1.0 的边界 |
+| --- | --- | --- | --- |
+| ASI01 Goal Hijack | 中（MCP/记忆注入拦截） | 中+（叠加 A2A 委托注入与因果 DAG 追踪） | 多轮网页/邮件开放域注入链 |
+| ASI02 Tool Misuse | 强（Shadow/DLP/audit-mcp/SQL-DNA） | 强（叠加 Anti-Gaming） | 参数越界策略 DSL |
+| **ASI03 Identity & Privilege Abuse** | 空白 | 空白（诚实声明） | OAuth/CIMD 增量 Scope 差分与 IdP 授权流（超 `stdio` 边界） |
+| ASI04 Supply Chain | 强（Pin/Rug-Pull/轮子验真/0%第三方） | 极强（叠加 `in-toto` 哈希回执 + `verify-receipt`） | Sigstore 私钥远程签名 |
+| ASI05 Unexpected RCE | 中（tempdir/白名单 env/symlink/noconftest） | 中（保持诚实边界） | OS 级网络隔离沙箱 |
+| ASI06 Memory & Context Poisoning | 强（Dreaming `memory_guard`+遗忘验证+墓碑+哈希链） | 极强（叠加信任分层/TTL/写配额，6 场景） | 真向量库/RAG 检索排序投毒 |
+| **ASI07 Insecure Inter-Agent Comm** | 空白 | **静态基线覆盖**（#3 A2A `agent.json` 体检 + HMAC 委托签验） | 在线 A2A TLS/mTLS 运行时代理 |
+| ASI08 Cascading Failures | 强（`ddmin`/Who&When/CRS/时间旅行） | 极强（叠加 #5 纯 SVG 因果 DAG + #6 `Who&When` 外部小样本） | 通用文件/SQLite `DeterminismManifest` 热分叉 |
+| **ASI09 Human-Agent Trust Exploitation** | 弱（有安心演习卡） | **强**（#1 Anti-Gaming + #7 ASI09 反橡皮图章黄标） | 人类审批 UX 实验研究 |
+| **ASI10 Rogue Agents** | 强（`migration_radar` DoW 延迟/Token/步数门禁已接入） | 强（#7 `full-forensics` + #4 写速率配额护栏） | 线上实时流量熔断器 |
 
 ---
 
-## 五、明确放入 v1.0 路线图、绝不硬塞进最后 4 天的诱人陷阱
+## 四、Wave 2 黄金窗口正式纳入的 7 项高 ROI 扩展（12.26–12.27）
 
-| 候选方向 | 不塞进当前 4 天的原因 | 最小零风险预留（可选） |
+> Day 1–3 加固于 **12.26 上午提前 2.5 天收官（`aedc751`）**，释放 12.26–12.27 黄金窗口，正式将下列 7 项高 ROI 扩展纳入 v0.9 范围（严守 `dependencies = []` 纯标准库红线）：
+
+| # | 扩展项 | 建议批次 | 模块 / 咬合点 | 核心价值与答辩记忆点 |
+| --- | --- | --- | --- | --- |
+| 1 | **`guard_fix` 语义反转 + Diff 级 Anti-Gaming 门禁** | **Wave 2A（12.26）** | `src/agentbisect/anti_gaming.py`，咬合 `repro_export.py`、`ci_gate.py:77-80`、`patch_compete.py`、`evolution_gate.py` | 堵住 `docs/eval_v08_branch.md` 已实证的 `tomato-reviewer` `guard_fix` 锁死缺陷输出漏洞（要求缺陷态必挂 + 修复态必过），拦改 `tests/` / `conftest.py` / `skip|xfail` / `monkeypatch` / 硬编码返回值。 |
+| 2 | **CI/CD 工业闭环三件套** | **Wave 2A（12.26）** | `ci_gate.py:230`（`0.7.0 → 0.9.0`）+ `src/agentbisect/provenance.py` + `verify-receipt` | SARIF 2.1.0 全规则合流（`AB-MCP-*` / `AB-DNA-*` / `AB-MEM-*` / `AB-MIGRATE-*` / `AB-A2A-*` / `AB-GAMING-*`）+ JUnit XML + `$GITHUB_STEP_SUMMARY` + `in-toto Statement/v1` SHA-256 可复现回执。 |
+| 3 | **A2A Agent Card 静态安全体检 + HMAC 委托签验** | **Wave 2A（12.26）** | `src/agentbisect/a2a_audit.py` + CLI `audit-a2a` | 复用 `security_utils` 检 `agent.json` 隐藏字符/投毒/非 HTTPS endpoint/越权 capability，并支持跨 Agent 委托 HMAC-SHA256 签验，补齐 OWASP **ASI07**，升级 MCP + A2A 双协议栈。 |
+| 4 | **多 Agent 共享记忆治理** | **Wave 2B（12.27）** | `src/agentbisect/memory_guard.py`（启用已预留字段） | 启用 `writer_agent_id` / `trust_tier` / `expires_at`：信任分层禁低覆高、TTL 自动过期、写速率配额护栏；`MemSecBench-Mini` 扩至 6 场景。 |
+| 5 | **纯标准库分层因果 DAG SVG 渲染器** | **Wave 2B（12.27）** | `src/agentbisect/causal_dag.py` + `postmortem.py` HTML 卡 | 基于 OTel `span_id`/`parent_span_id` + `Who&When` CRS 输出零 JS 依赖分层拓扑 SVG，直接嵌回复盘卡与工作台。 |
+| 6 | **`Who&When` 公开轨迹导入适配器 + 对照骨架** | **Wave 2B（12.27）** | `src/agentbisect/whowhen_adapter.py` | 支持导入公开 `Kevin355/Who_and_When` 轨迹结构并输出 `Acc_agent`/`Acc_step`/Wilson 95% CI，12.30 跑真实 10–15 条公开样本去自证。 |
+| 7 | **端到端 `full-forensics` 一键编排 + OWASP ASI 映射与 ASI09 黄标** | **Wave 2B（12.27）** | `src/agentbisect/pipeline.py` + CLI `full-forensics` | 薄胶水层串联「导入 → 因果归因+DAG → 多维审计 → 复盘卡+SARIF+回执」，保持底层模块低耦合；内置 ASI01–ASI10 映射与 ASI09 反橡皮图章黄标。 |
+
+---
+
+## 五、仍明确放入 v1.0 路线图的 3 类工程克制边界
+
+| 候选方向 | 仍不塞进 v0.9 的原因 | 最小零风险现状 |
 | --- | --- | --- |
-| 通用文件/SQLite `DeterminismManifest` 热分叉 + 完整 Monte Carlo Shapley + 多跳 Execution DAG 可视化 | 工期 2–3 天，复杂度高、极易引入新回归，挤爆 Day 4 UI 与 Day 5 实证 | 无，直接写入 PPT v1.0 路线图 |
-| 跨模块 4 合 1 内核流水线大重构 | `otel_adapter`/`migration_radar`/`postmortem` 当前确实互相 0 引用，但只需在 `workbench.py` 与 `eval_*.py` 胶水层串通闭环即可 | 保持模块独立、按需胶水串联 |
-| 多 Agent 共享记忆传染仲裁 + Vector DB/SQLite 多存储遗忘适配器 + 跨函数 CFG/DFG 切片 | 偏离纯标准库轻量定位，易膨胀为静态分析/存储引擎工程 | `DreamingMemoryRecord` 预留可选字段 `writer_agent_id`/`trust_tier`/`expires_at`（0.5h） |
-| A2A Agent Card 体检、MCP 2025-11-25 OAuth 2.1 CIMD 全栈、线上 Shadow-Canary、TestPrune、RAG 向量投毒、完整 `Who&When` 127 题实跑 | 超出 `stdio` 零依赖边界或会烧穿 Day 5 模型预算与时间 | 写入 PPT 前瞻路线图与安全边界说明，反而体现工程克制 |
+| 通用文件/SQLite/时钟/随机源 `DeterminismManifest` 热分叉 + 完整 Monte Carlo Shapley | 跨平台边界极杂、随机采样带方差，不如现有确定性 `O(log K)` + `ddmin` + `crs_normalized` 稳健可复现 | 写入 PPT v1.0 路线图 |
+| 真 Vector DB 适配器 / RAG 向量检索投毒 / MCP OAuth 2.1 CIMD IdP 全栈 / 线上 Shadow-Canary | 需第三方 SDK 或远端 TLS/IdP 基础设施，超出本地纯标准库 `stdio` 定位 | 写入安全边界说明 |
+| 跨函数 Python CFG/DFG 切片与过程间污点分析 | 动态语言下极易误报爆炸（吸取 `incident_dna` 67→0 教训） | 留待 v1.0 独立引擎 |
 
 ---
 
@@ -160,16 +163,17 @@
 
 ---
 
-## 七、推荐施工时间轴（重排后稳保 Day 7）
+## 七、重排后时间轴（12.26–01.01 修订版）
 
 ```mermaid
 flowchart LR
-  S0["止血冲刺（约 10–12h）\n§1.1 Day 1–2 P0 真洞\n+ §2 Day 3 规范/SVG/统计修坑"]
-  S1["Day 4\n工作台双模式接线 + 隐形字符徽章\n+ SARIF/JUnit/in-toto/ASI + gh-pages"]
-  S2["Day 5\nAnti-Gaming 门禁 + 补 3 eval 脚本\n表 1–4 实证 + 上游 PR + validate_swarmskill"]
-  S3["Day 6\n统一版本号与资产计数\n重剪 1080P 视频 + 精修 PPT + 文档同步"]
-  S4["Day 7\n纯封板：解压件终验\n0.0% 审计 + 脱敏扫描 + 双推打包"]
-  S0 --> S1 --> S2 --> S3 --> S4
+  S0["已完成（12.26 上午）\naedc751：Day 1–3 核心\n+ P0/P1 + Day 3 修坑"]
+  S1["Wave 2A（12.26）\n#1 Anti-Gaming + #2 SARIF/JUnit/in-toto\n+ #3 A2A Card & HMAC"]
+  S2["Wave 2B（12.27）\n#4 共享记忆治理 + #5 SVG DAG\n+ #6 Who&When 适配器 + #7 full-forensics"]
+  S3["12.28–12.29\n工作台双模式全量接线\n+ gh-pages 离线同步"]
+  S4["12.30\n表 1–4 实证 + 公开小样本\n+ 上游 PR 提交"]
+  S5["12.31–01.01\n统一 0.9.0 / 视频 / PPT\n+ 24h 解压件纯封板"]
+  S0 --> S1 --> S2 --> S3 --> S4 --> S5
 ```
 
 ---

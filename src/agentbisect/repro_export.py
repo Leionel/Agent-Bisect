@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from .anti_gaming import verify_guard_fix_semantics
 from .trace import _copy_isolated, _is_link, _is_secret_name
 
 _SAFE_ENV_KEYS = (
@@ -346,6 +347,7 @@ def export_repro_test_package(
     run_self_check: bool = True,
     mode: str = "continuous_regression",
     intent: str = "guard_fix",
+    verify_buggy_fails: bool = False,
 ) -> dict[str, Any]:
     """Export a standalone zero-AgentBisect-import pytest package and optionally self-check it."""
     if mode not in EXPORT_MODES:
@@ -392,6 +394,17 @@ def export_repro_test_package(
     )
     assert "import agentbisect" not in source and "from agentbisect" not in source
     test_file.write_text(source, encoding="utf-8")
+
+    guard_fix_verification: dict[str, Any] | None = None
+    if intent == "guard_fix" and verify_buggy_fails:
+        guard_fix_verification = verify_guard_fix_semantics(test_file, target)
+        if not guard_fix_verification["passed"]:
+            test_file.unlink(missing_ok=True)
+            verdict = guard_fix_verification.get("verdict", "semantic_inversion_detected")
+            reason = guard_fix_verification.get("reason", "guard_fix verification failed")
+            if verdict == "semantic_inversion_detected":
+                raise ValueError(f"semantic_inversion_detected: {reason}")
+            raise ValueError(f"{verdict}: {reason}")
 
     self_check: dict[str, Any] = {"ran": False, "returncode": None, "passed": False, "output": ""}
     if run_self_check:
@@ -448,4 +461,5 @@ def export_repro_test_package(
         "script_args": args_list,
         "assertions": norm_asserts,
         "self_check": self_check,
+        "guard_fix_verification": guard_fix_verification,
     }

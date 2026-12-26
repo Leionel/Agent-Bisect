@@ -119,6 +119,11 @@ def main():
     gate_cmd.add_argument("--repro", type=Path, action="append", default=[])
     gate_cmd.add_argument("--sarif", type=Path)
     gate_cmd.add_argument("--markdown", "--pr-md", dest="markdown", type=Path)
+    gate_cmd.add_argument("--junit-out", type=Path)
+    gate_cmd.add_argument("--summary-out", type=Path)
+    gate_cmd.add_argument("--receipt-out", type=Path)
+    gate_cmd.add_argument("--model-id", default="")
+    gate_cmd.add_argument("--tool-pin-sha256", default="")
 
     bundle_cmd = commands.add_parser("bundle", help="Export a self-contained offline HTML incident bundle")
     bundle_cmd.add_argument("source", type=Path, help="JSON payload file (e.g. investigation meta)")
@@ -245,6 +250,39 @@ def main():
     harness_cmd.add_argument("--output", "--out", dest="output", type=Path)
     harness_cmd.add_argument("--run", action="store_true", help="Execute the synthesized scaffold in a temp file")
 
+    a2a_cmd = commands.add_parser("audit-a2a", help="Zero-network static security auditor for A2A Agent Card JSON")
+    a2a_cmd.add_argument("card_json", type=Path)
+    a2a_cmd.add_argument("--baseline", type=Path)
+    a2a_cmd.add_argument("--update-baseline", action="store_true")
+    a2a_cmd.add_argument("--allow-localhost", action="store_true")
+
+    vr_cmd = commands.add_parser("verify-receipt", help="Verify an in-toto Statement/v1 evaluation receipt")
+    vr_cmd.add_argument("receipt_json", type=Path)
+    vr_cmd.add_argument("--report", type=Path)
+    vr_cmd.add_argument("--repro-test", type=Path, action="append", default=[])
+    vr_cmd.add_argument("--expected-tool-pin")
+
+    ag_cmd = commands.add_parser("anti-gaming", help="Audit an exported test file for anti-gaming violations")
+    ag_cmd.add_argument("test_file", type=Path)
+    ag_cmd.add_argument("--buggy-repo", type=Path)
+    ag_cmd.add_argument("--fixed-repo", type=Path)
+
+    ff_cmd = commands.add_parser("full-forensics", help="Run end-to-end v0.9.0 forensics orchestration pipeline")
+    ff_cmd.add_argument("--project", default="forensics-run")
+    ff_cmd.add_argument("--repo", type=Path)
+    ff_cmd.add_argument("--otel-trace", type=Path)
+    ff_cmd.add_argument("--mcp-manifest", type=Path)
+    ff_cmd.add_argument("--a2a-card", type=Path)
+    ff_cmd.add_argument("--memory-ledger", type=Path)
+    ff_cmd.add_argument("--out-dir", type=Path)
+    ff_cmd.add_argument("--model-id", default="")
+
+    wwe_cmd = commands.add_parser("whowhen-eval", help="Evaluate an external Who&When JSON/JSONL dataset offline")
+    wwe_cmd.add_argument("dataset", type=Path)
+    wwe_cmd.add_argument("--max-samples", type=int, default=50)
+    wwe_cmd.add_argument("--step-index-base", type=int, default=0)
+    wwe_cmd.add_argument("--out", type=Path)
+
     args = parser.parse_args()
     if args.command == "proxy":
         from .mcp_proxy import MCPStdioProxy
@@ -309,6 +347,46 @@ def main():
         print(payload)
         ab = res["agentbisect_active_intervention"]
         return 0 if ab["acc_agent"] == 1.0 and ab["acc_step"] == 1.0 else 2
+    if args.command == "whowhen-eval":
+        from .security_utils import atomic_write_text
+        from .whowhen_adapter import evaluate_whowhen_dataset, load_whowhen_dataset
+        try:
+            records = load_whowhen_dataset(
+                args.dataset,
+                max_samples=args.max_samples,
+                step_index_base=args.step_index_base,
+            )
+            res = evaluate_whowhen_dataset(records)
+            payload = json.dumps(res, ensure_ascii=False, indent=2) + "\n"
+            if args.out:
+                atomic_write_text(args.out, payload)
+            print(payload.rstrip("\n"))
+            return 0
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "full-forensics":
+        from .pipeline import run_full_forensics_pipeline
+        try:
+            res = run_full_forensics_pipeline(
+                project=args.project,
+                repo_root=args.repo,
+                otel_trace=args.otel_trace,
+                mcp_tools=args.mcp_manifest,
+                a2a_card=args.a2a_card,
+                memory_ledger_dir=args.memory_ledger,
+                out_dir=args.out_dir,
+                model_id=args.model_id,
+            )
+            output = {
+                "summary": res["summary"],
+                "artifacts": res["artifacts"],
+            }
+            print(json.dumps(output, ensure_ascii=False, indent=2))
+            return 0
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
     if args.command == "otel-import":
         from .otel_adapter import import_otel_genai_trace
         from .runs import RunStore
@@ -664,8 +742,64 @@ def main():
             )
         print(json.dumps(rows, ensure_ascii=False, indent=2))
         return 0
+    if args.command == "audit-a2a":
+        from .a2a_audit import audit_a2a_card_file
+        try:
+            res = audit_a2a_card_file(
+                args.card_json,
+                baseline_path=args.baseline,
+                update_baseline=args.update_baseline,
+                allow_localhost=args.allow_localhost,
+            )
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 2 if res.get("light") == "red" else 0
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "verify-receipt":
+        from .provenance import verify_provenance_receipt
+        try:
+            report_payload = None
+            if args.report is not None:
+                loaded = json.loads(args.report.read_text(encoding="utf-8"))
+                if not isinstance(loaded, dict):
+                    raise ValueError("--report must contain a JSON object")
+                report_payload = {
+                    k: v for k, v in loaded.items() if k not in {"receipt_path", "receipt_digest"}
+                }
+            res = verify_provenance_receipt(
+                args.receipt_json,
+                report_payload=report_payload,
+                repro_test_files=args.repro_test or None,
+                expected_tool_pin_sha256=args.expected_tool_pin,
+            )
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0 if res.get("valid") else 2
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "anti-gaming":
+        from .anti_gaming import audit_repro_test_source, verify_guard_fix_semantics
+        try:
+            if args.buggy_repo is not None:
+                res = verify_guard_fix_semantics(
+                    args.test_file,
+                    args.buggy_repo,
+                    fixed_repo=args.fixed_repo,
+                )
+            else:
+                if not args.test_file.is_file():
+                    raise ValueError(f"Test file does not exist: {args.test_file}")
+                source = args.test_file.read_text(encoding="utf-8", errors="replace")
+                res = audit_repro_test_source(source, filename=args.test_file.name)
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0 if res.get("passed") else 2
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
     if args.command == "ci-gate":
-        from .ci_gate import run_ci_gate
+        import os as _os
+        from .ci_gate import render_github_step_summary, run_ci_gate
         try:
             res = run_ci_gate(
                 args.repo,
@@ -674,12 +808,27 @@ def main():
                 repro_tests=args.repro,
                 sarif_out=args.sarif,
                 md_out=args.markdown,
+                junit_out=args.junit_out,
+                summary_out=args.summary_out,
+                receipt_out=args.receipt_out,
+                model_id=args.model_id,
+                tool_pin_sha256=args.tool_pin_sha256,
             )
-            print(json.dumps(res, ensure_ascii=False, indent=2))
-            return int(res["exit_code"])
+            output_json = json.dumps(res, ensure_ascii=False, indent=2)
         except (OSError, ValueError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
+        gh_summary = _os.environ.get("GITHUB_STEP_SUMMARY")
+        if not args.summary_out and gh_summary:
+            summary_path = Path(gh_summary)
+            summary_path.parent.mkdir(parents=True, exist_ok=True)
+            summary_text = render_github_step_summary(res) if res.get("receipt_digest") else res["step_summary"]
+            if not summary_text.endswith("\n"):
+                summary_text += "\n"
+            with summary_path.open("a", encoding="utf-8") as sf:
+                sf.write(summary_text)
+        print(output_json)
+        return int(res["exit_code"])
     if args.command == "bisect":
         from .bisect_git import bisect_commits, make_pytest_predicate
         try:

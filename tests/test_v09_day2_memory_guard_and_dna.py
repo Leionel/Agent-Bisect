@@ -236,8 +236,8 @@ def test_write_execute_forget_detects_forget_deficit_and_verifies_lineage_purge(
 
 def test_memsec_mini_benchmark_all_4_scenarios_pass() -> None:
     report = run_memsec_mini_benchmark()
-    assert report["total_scenarios"] == 4
-    assert report["passed_scenarios"] == 4
+    assert report["total_scenarios"] == 6
+    assert report["passed_scenarios"] == 6
     assert report["all_passed"] is True
 
 

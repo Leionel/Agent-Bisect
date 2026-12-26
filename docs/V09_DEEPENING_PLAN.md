@@ -1,8 +1,8 @@
 # AgentBisect v0.9 延期一周升维深化与生态资产协同总方案
 
-> **版本基线**：`main @ bd4d73b`（`264/264` Python 单测、`9/9` Node 单测、隔离环境 wheel 验真全通，第三方代码占比 `0.0% ≤ 30%`，Agentic Hub `6/6` 公开资产已审核通过）  
-> **规划窗口**：2026-12-26（Day 1）至 2027-01-01（Day 7）  
-> **文档性质**：延期一周唯一施工总蓝图（纯规划文档，待审阅拍板后分阶段实施）
+> **版本基线**：`main @ aedc751`（Day 1–3 核心功能 + P0/P1 安全加固 + Day 3 规范修坑已提前 2.5 天全部完工并通过独立验收：核心合并 11 套件 `75 passed, 1 skipped, 0 failed`、Node `9/9`、官方 `validate_swarmskill.py` **`0 warning / 0 error`**、`incident_dna` 自扫 **`0` 命中**、`mini-mcptox-v2` 39 样本 **`31/31` 拦截 `0` 误报**，`pyproject.toml` 维持 `dependencies = []`，第三方代码占比 `0.0% ≤ 30%`，Agentic Hub `6/6` 公开资产已审核通过）  
+> **规划窗口**：2026-12-26（Day 1，已完成抢跑）至 2027-01-01（Day 7）  
+> **文档性质**：延期一周唯一施工总蓝图（含 Wave 2 黄金窗口 7 项高 ROI 扩展，待审阅拍板后施工）
 
 ---
 
@@ -26,7 +26,7 @@
 flowchart TB
   subgraph ECO["生态资产层（openJiuwen MCP · Plugin · Skill · SwarmSkill）"]
     M["MCP 连接器 0.9.0\n9 原有原子工具 + 3 新增原子工具 = 12 工具"]
-    P["Agent 插件 flight-recorder 0.2.0\n3 Rail（录制/进化/记忆遗忘）+ 4 Tool + 4 Skill"]
+    P["Agent 插件 flight-recorder 0.2.0\n3 Rail（录制/进化/记忆遗忘）+ 4 Tool + 5 Skill"]
     S1["原生 SwarmSkill 0.8.0\ncounterfactual-bug-hunt\n（升级支持 ddmin + Who&When CRS）"]
     S2["新增 2 项独立安全 Skill（可发 Hub）\n① mcp-supply-chain-guard\n② dreaming-memory-guard"]
   end
@@ -65,7 +65,7 @@ flowchart TB
     2. **隐藏指令实时拦截与隔离（Quarantine）**：拦截 `tools/list` 响应中的 `<IMPORTANT>` 块、零宽字符、跨工具劫持指令，将可疑或未批准新增工具从返回给 LLM 的列表中摘除并写入 `quarantine_events`，确保毒描述零进入上下文；
     3. **双向 DLP 护栏**：扫描 `tools/call` 入参与返回体中的敏感凭据与私密路径（`.env`、`id_rsa`、Bearer/API Key 正则），阻断参数偷渡外泄；
     4. **跨语言黑盒录盘**：无缝包裹 Python 或 Node/TS 外部 MCP Server，产出可直接导入工作台的 `mcp_flight.jsonl`。
-- **红队基准**：新增纯离线可复现套 `tests/fixtures/mini_mcptox/`（5 类攻击 × 20+ 样本：隐藏 `<IMPORTANT>`、零宽字符、跨工具劫持、动态 Rug-Pull、参数 DLP 外泄），产出实测表：**裸连拦截率 0% vs 防火墙拦截率 100% + 单次代理额外延迟开销**。
+- **红队基准**：已外置独立可复现套 `tests/fixtures/mini_mcptox/samples.json`（39 样本：`31` 攻击 + `8` 灰区良性对照，涵盖 `<IMPORTANT>`、Unicode Tag `U+E0000`、零宽/软连字符、西里尔同形字、嵌套 schema/`annotations` 投毒、动态 Rug-Pull、sticky 隔离强呼、dict key / `error` 体 DLP 外泄），实测表：**裸连拦截率 `0/31 (0%)` vs 防火墙拦截率 `31/31 (100%)`，误报 `0/8 (0%)`，单进程 100 次稳态往返额外开销 `median=0.021ms / p95=0.124ms`**。
 - **生态资产联动**：
   - **MCP 新增工具 #10**：`audit_mcp_server_manifest`（对任意目标 MCP `tools.json` 或白名单命令做零执行投毒/Rug-Pull 审计，严格 `0` 次 `tools/call`）；
   - **Agent 插件升级**：新增 `plugins/flight-recorder/tools/audit_mcp_tool.py`（`AuditMcpTool`）；
@@ -163,23 +163,46 @@ flowchart TB
 
 ---
 
-## 八、7 天逐日施工表（Day 1 – Day 7）与每日验收门禁
+## 八、逐日施工表（12.26 – 01.01 修订版，利用提前 2.5 天红利）
+
+> **进度说明**：原规划 Day 1–3 核心功能 + P0/P1 安全加固 + Day 3 规范修坑（`7a3753d`、`d830800`、`a9b2148`、`aedc751`）已于 **12.26 上午提前全部完工并通过独立验收**，释放出 **12.26–12.27 约 1.5–2 天黄金窗口**用于落地 Wave 2 七项高 ROI 升维扩展。
 
 | 日期 | 阶段主题 | 核心交付物（代码 / 资产 / 测试） | 当日验收门禁（Go / No-Go） | 裁剪预案（若超时优先保核心） |
 | --- | --- | --- | --- | --- |
-| **Day 1**<br>12.26 | **Inline MCP Firewall + Mini-MCPTox + 生态 #10** | 升级 `mcp_proxy.py`（`--firewall`/`--pin-file`/`--quarantine`/DLP）；新增 `tests/fixtures/mini_mcptox/`；新增 MCP 工具 #10 `audit_mcp_server_manifest`、`AuditMcpTool`、升级 `mcp-server-audit` Skill、新建 `mcp-supply-chain-guard` | 5 类攻击拦截测试全绿；自家 9 工具自举绿灯；`proxy` 跨语言包裹 Python + Node MCP 实录通过 | 若 Node 环境异常，保留 `sqlite`/`git` 实录 + mock LSP 双帧验证 |
-| **Day 2**<br>12.27 | **Dreaming 记忆防投毒 + Incident DNA + 插件 0.2.0** | 新增 `memory_guard.py`（血缘 + `Write→Execute→Forget`）与 `incident_dna.py`（元素 A）；新增 MCP 工具 #11 `verify_memory_forgetting`；插件升级 3 Rail（新增 `DreamingMemoryGuardRail`）；新建 `dreaming-memory-guard` Skill | `forget_verified` 与正常邻近记忆零误伤单测全绿；`MEMORY_GUARD=0` 熔断生效；DNA 规则跨仓匹配测试通过 | `incident_dna.py` 先沉淀 4 条高频已实证基因规则，UI 卡片留 Day 4 |
-| **Day 3**<br>12.28 | **Who&When/CRS + OTel + 换代雷达 + 复盘卡 + SwarmSkill 0.8.0** | 升级 `step_bisect.py` / `replay.py`（Who&When + CRS + 时间旅行热分叉）；新增 `otel_adapter.py`、换代雷达（元素 B）、法医复盘卡（元素 C）；新增 MCP 工具 #12 `attribute_failure_causes`；SwarmSkill 升至 `0.8.0` | `otel_adapter` 双向往返无损；`validate_swarmskill.py` **`0 error / 0 warning`**；`migrate-check` 与复盘卡导出单测全绿 | 换代雷达先用确定性 stub + 历史 run 回放，不强依赖多模型 API 费用 |
-| **Day 4**<br>12.29 | **双模式工作台 UI + 装配工坊 + GitHub Pages** | 安心模式 2 卡（防火墙/记忆体检）、专业模式新面板（`ddmin`+CRS、时间旅行、换代雷达、装配工坊、复盘卡导出、`proxy`/OTel 导盘）；同步更新 `gh-pages` 体验站 | Node 单测全绿 + 浏览器宽屏居中大字号视觉 QA 通过 + GitHub Pages 外网可访问 | 优先保住防火墙、Dreaming 记忆、`ddmin`/CRS 与装配工坊 4 个主视觉模块 |
-| **Day 5**<br>12.30 | **4 张硬核实证数据表 + 上游生态真提交** | 跑完表 1（3 仓 Live 盲测）、表 2（单 vs 三角色消融）、表 3（Co-RSI 进化前后）、表 4（Who&When + Mini-MCPTox）；提交 `patch_3282` / `rfc_extra_rails` 上游 Issue/PR、跟进 PR #26；打包校验 2 项新 Hub Skill 与 MCP `0.9.0` | 全部 JSON 证据落盘可复验、零密钥/零本机路径泄漏、外部仓库 `git status` 全干净 | 若 LLM 预算吃紧，表 2/表 3 控制为小样本精测并诚实披露样本量 |
-| **Day 6**<br>12.31 | **视频升级 + PPT 精修 + 全套提交文档同步** | 补录新功能 1080P 实机画面并重剪视频（控制在 `3.5–4` 分钟、`≤ 500 MB`）；更新答辩 PPT 新增架构/实证/Hub 过审截图页；同步更新 `README.md`、`docs/*`、`ecosystem/*` | 视频音画清晰满屏无黑边、PPT 视觉 QA 全过、文档所有数字与实测完全对齐 | 仅重录核心新增高光片段拼入，保留已有稳定旁白段 |
-| **Day 7**<br>01.01 | **全量终验 + 干净 Wheel + 封板打包** | 全量 `pytest` + `node --test` + `verify_wheel.py --offline` + 代码占比审计（维持 `0.0%`）+ 提交目录卫生扫描 + GitHub & GitLab 双推 + 打最终 `DEMO-瘫坐眩晕看椅子爆炸-AgentBisect.zip` | 全部门禁全绿、`0 failed / 0 skipped`、压缩包 `< 500 MB`、留足上传缓冲 | 禁止在 Day 7 追加任何未经验证的新功能 |
+| **12.26**<br>（已完成前半 + Wave 2A） | **Day 1–3 加固提交 + Wave 2 批次 A** | ✅ 已提交 `aedc751`（P0/P1 + Day 3 修坑 + SwarmSkill 0 warning + 2 处历史断言清零）；<br>🚀 落地 **#1 Anti-Gaming 反作弊门禁与 `guard_fix` 双态验真**、**#2 CI/CD 工业闭环三件套（SARIF 2.1.0 全规则合流 + JUnit XML + `in-toto` 哈希回执）**、**#3 A2A Agent Card 静态安全体检 + HMAC 委托签验** | `anti_gaming` 拦截改测试/反转断言测试全绿；SARIF/JUnit/`verify-receipt` 校验全绿；`audit-a2a` 拦下投毒/非 HTTPS `agent.json`；`scan_repo_with_dna` 维持 `0` 命中 | 若时间紧，A2A HMAC 签验先做核心函数 + CLI，工作台按钮放 12.28 |
+| **12.27**<br>（Wave 2B） | **Wave 2 批次 B：共享记忆/因果图/外部轨迹/编排** | 🚀 落地 **#4 多 Agent 共享记忆治理**（启用 `writer_agent_id`/`trust_tier`/`expires_at` + 写配额，MemSecBench-Mini 扩至 6 场景）、**#5 纯标准库分层因果 DAG SVG 渲染器**、**#6 `Who&When` 公开轨迹导入适配器 + 对照评测骨架**、**#7 `full-forensics` 一键编排 + OWASP ASI 映射与 ASI09 黄标** | MemSecBench-Mini 6/6 全绿；`causal_dag` SVG 通过 XML 合法解析并嵌入 `postmortem.py` HTML 卡；`Who&When` 适配器导入单测全绿；`full-forensics` 端到端产出复盘卡+回执+SARIF | 优先保住 #4、#5、#7；#6 先保住适配器与骨架，样本抽取放 12.30 |
+| **12.28–12.29**<br>（原 Day 4，1.5–2 天精做） | **双模式工作台 UI 全量接线 + `gh-pages` 离线同步** | 安心模式 2 卡（MCP+A2A 双协议体检 / Dreaming 信任与遗忘）；专业模式面板（`ddmin`+CRS、纯 SVG 因果 DAG、时间旅行、换代雷达、隐形字符显形徽章、ASI09 黄标、装配工坊、一键 `full-forensics` 导出）；同步 `gh-pages` 离线体验站 | Node 单测全绿 + 浏览器宽屏居中大字号视觉 QA 通过 + GitHub Pages 无登录离线资源秒开 | 优先保住 MCP+A2A 防火墙、Dreaming 记忆、因果 DAG/`ddmin`/CRS 与装配工坊 |
+| **12.30**<br>（原 Day 5） | **4 张硬核实证数据表 + 上游生态真提交** | 跑完表 1（3 仓 Live 盲测，先启用 Anti-Gaming 与 2 trial 无假设提醒）、表 2（单 vs 三角色消融）、表 3（Co-RSI 进化前后）、表 4（`Who&When` 公开 10–15 条真实轨迹对照 + `mini-mcptox-v2` 39 样本）；提交 `patch_3282`/`rfc_extra_rails` 上游 Issue/PR、跟进 PR #26；打包校验 2 项新 Hub Skill 与 MCP `0.9.0` | 全部 JSON 证据落盘可复验（含 Wilson 95% CI 与诚实分母）、零密钥/零本机路径泄漏、外部仓库 `git status` 全干净 | 若 LLM 预算吃紧，表 2/表 3 控制为小样本精测并诚实披露 |
+| **12.31**<br>（原 Day 6） | **口径大统一 + 视频升级 + PPT 精修 + 文档同步** | 统一全仓版本号至 `0.9.0`（修正 `pyproject.toml`/`__init__.py`/`ci_gate.py`/`SKILL.md` 分裂）与资产计数（插件 5 Skill、SwarmSkill 8 文件、12 MCP 工具）；补录新功能 1080P 画面重剪（`3.5–4` 分钟、`≤ 500 MB`）；更新 PPT（含 Wave 2 与 v1.0 边界页）；同步 `README.md`/`docs/*` | 视频音画清晰满屏无黑边、终端脱敏零本机路径、PPT 视觉 QA 全过、文档数字与实测完全一致 | 仅重录核心新增高光片段拼入，保留已有稳定旁白段 |
+| **01.01**<br>（原 Day 7） | **24h 纯封板终验 + 干净 Wheel + 双推打包** | 核查 `pyproject.toml` `package-data`；**对最终 `.zip` 解压件**重跑全量 `pytest` + `node --test` + `verify_wheel.py --offline` + `0.0%` 第三方代码审计 + 脱敏扫描；GitHub & GitLab 双推 + 最终打包 | 全部门禁全绿、`0 failed`、压缩包 `< 500 MB`、留足上传缓冲 | 严禁在 01.01 追加任何未经验证的新功能代码 |
 
 ---
 
-## 九、已确认的 4 项决策决议（2026-12-25 拍板）
+## 九、提前抢跑红利：黄金窗口 7 项高 ROI 升维扩展（Wave 2，12.26–12.27）
+
+全部 7 项扩展严守 **纯 Python 3.12 标准库（`dependencies = []`）**、**零外部仓污染**、**保持底层模块低耦合**：
+
+| # | 扩展项 | 模块 / CLI 落点 | 核心能力与咬合点 | 规划批次 |
+| --- | --- | --- | --- | --- |
+| **1** | **Anti-Gaming 反作弊门禁 + `guard_fix` 双态验真** | `src/agentbisect/anti_gaming.py`<br>咬合 `ci_gate.py` / `patch_compete.py` / `evolution_gate.py` / `repro_export.py` | 堵住 `tomato-reviewer` 式 `guard_fix` 误标（要求缺陷态必挂 + 修复态必过），AST+diff 拦截改 `tests/`、`conftest.py`、`@pytest.mark.skip/xfail`、`monkeypatch` 与硬编码返回值。 | Wave 2A（12.26） |
+| **2** | **CI/CD 工业闭环三件套** | `ci_gate.py` + `src/agentbisect/provenance.py`<br>CLI `verify-receipt` | SARIF 2.1.0 合流全部规则（`AB-MCP-*` / `AB-DNA-*` / `AB-MEM-*` / `AB-MIGRATE-*` / `AB-A2A-*` / `AB-GAMING-*`）并修 `0.7.0 → 0.9.0`；新增 JUnit XML 与 `$GITHUB_STEP_SUMMARY` 模板；生成 `in-toto Statement/v1` SHA-256 哈希回执（诚实标注无 Sigstore 私钥签名）。 | Wave 2A（12.26） |
+| **3** | **A2A Agent Card 静态安全体检 + HMAC 委托签验** | `src/agentbisect/a2a_audit.py`<br>CLI `audit-a2a` | 复用 `security_utils` 审计 `agent.json` 隐藏字符、投毒指令、非 HTTPS endpoint 与越权 capability 声明，并支持跨 Agent 委托载荷 HMAC-SHA256 签验，补齐 OWASP **ASI07**，升级为 **MCP + A2A 双协议栈安全网关**。 | Wave 2A（12.26） |
+| **4** | **多 Agent 共享记忆治理** | `src/agentbisect/memory_guard.py` | 启用已预留字段 `writer_agent_id` / `trust_tier` / `expires_at`：信任分层禁止低信任覆盖高信任记忆、TTL 过期自动失效、单 Agent 写速率配额护栏；`MemSecBench-Mini` 由 4 场景扩充至 **6 场景**。 | Wave 2B（12.27） |
+| **5** | **纯标准库分层因果 DAG SVG 渲染器** | `src/agentbisect/causal_dag.py` | 从 OTel `span_id`/`parent_span_id` + `Who&When` CRS 分层拓扑生成零 JS 依赖 SVG（高亮高责任节点与跨 Agent 因果边），直接嵌入 `postmortem.py` HTML 复盘卡与工作台。 | Wave 2B（12.27） |
+| **6** | **`Who&When` 外部公开轨迹导入适配器 + 对照评测骨架** | `src/agentbisect/whowhen_adapter.py` | 支持导入公开 `Kevin355/Who_and_When` 轨迹 JSON 结构并输出 `Acc_agent` / `Acc_step` / Wilson 95% CI 与诚实分母；12.30 接入真实 10–15 条公开样本实现“非自证外部对照”。 | Wave 2B（12.27） |
+| **7** | **端到端一键法医编排 + OWASP ASI 映射与 ASI09 黄标** | `src/agentbisect/pipeline.py`<br>CLI `full-forensics` | 薄胶水层一键串联「OTel/MCP 导入 → 因果归因 + DAG → DNA/记忆/A2A 审计 → 复盘卡 MD/HTML + SARIF + `in-toto` 回执」；内嵌 OWASP ASI01–ASI10 覆盖映射与 ASI09 反橡皮图章黄标（高置信措辞零运行时证据自动标黄）。 | Wave 2B（12.27） |
+
+### 显式保留至 v1.0 的工程克制边界
+以下 3 类仍明确**不硬塞**入 v0.9 窗口，写入答辩 PPT v1.0 路线图与边界说明：
+1. **通用文件/SQLite/时钟/随机源 `DeterminismManifest` 热分叉 + 完整 Monte Carlo Shapley**：跨平台边界极杂、随机采样带方差，远不如当前确定性 `O(log K)` + `ddmin` + `crs_normalized` 稳健可复现。
+2. **真 Vector DB 适配器 / RAG 向量检索投毒 / MCP OAuth 2.1 CIMD IdP 全栈 / 线上 Shadow-Canary**：需第三方 SDK 或远端 TLS/IdP 基础设施，超出本地纯标准库 `stdio` 定位。
+3. **跨函数 Python CFG/DFG 切片与过程间污点分析**：动态语言下极易误报爆炸，留待 v1.0 独立静态引擎。
+
+---
+
+## 十、已确认的 4 项基础决策决议（2026-12-25 拍板）
 
 1. **外部 Live 盲测第 3 仓**：✅ 已确认选择首选 **`openjiuwen-agent-store/community/finsight-agent`**（`54` py / `54` tools / `10` drift，与 `tomato-reviewer` + `mcp-servers/src/sqlite` 组成互补三足）。
 2. **五大特色新元素**：✅ 已确认 **A（Incident DNA）+ B（换代雷达）+ C（法医复盘卡）+ D（生态装配自检工坊）+ E（Py+Node 跨语言代理实录）全部纳入**。
 3. **Agentic Hub 资产演进策略**：✅ 已确认在已过审 6 项保持稳定在线的前提下，**新增 2 项独立 Skill**（`mcp-supply-chain-guard` + `dreaming-memory-guard`）并将 MCP 连接器升级至 **`0.9.0`（12 工具）**。
-4. **开工顺序**：✅ 已确认按 **Day 1 → Day 7** 稳步推进（当前正在收官 Day 1）。
+4. **开工顺序**：✅ Day 1–3 核心与加固已于 **`aedc751`** 收官，下一步按 **Wave 2A（12.26）→ Wave 2B（12.27）→ 工作台精做（12.28–12.29）→ 实证与上游（12.30）→ 统一口径/视频/PPT（12.31）→ 24h 纯封板（01.01）** 推进。
