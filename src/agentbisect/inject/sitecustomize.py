@@ -1,7 +1,8 @@
 """Zero-code-edit openJiuwen AgentBisectRail injector loaded via PYTHONPATH.
 
 Activates only when AGENTBISECT_TRACE_DIR is set. Optionally blocks non-loopback
-socket.connect calls when AGENTBISECT_OFFLINE=1.
+socket.connect calls when AGENTBISECT_OFFLINE=1, and installs missing external
+dependency isolation stubs when AGENTBISECT_AUTO_STUB=1.
 """
 from __future__ import annotations
 
@@ -137,7 +138,23 @@ def _install_rail_shim() -> None:
             Runner.run_agent_streaming = classmethod(wrapped_run_stream)
 
 
+def _install_auto_stub() -> None:
+    if os.environ.get("AGENTBISECT_AUTO_STUB", "").strip() != "1":
+        return
+    try:
+        from agentbisect.auto_stub import install_missing_dep_stubs
+
+        ws_env = os.environ.get("AGENTBISECT_WORKSPACE", "").strip()
+        ws = Path(ws_env).resolve() if ws_env else Path.cwd().resolve()
+        log_env = os.environ.get("AGENTBISECT_AUTO_STUB_LOG", "").strip()
+        log_path = Path(log_env) if log_env else None
+        install_missing_dep_stubs(ws, log_path=log_path)
+    except Exception as exc:
+        print(f"[agentbisect-auto-stub] install error: {exc}", file=sys.stderr)
+
+
 _install_offline_guard()
 # Framework startup messages belong to diagnostics, never to the script's output.
 with redirect_stdout(sys.stderr):
     _install_rail_shim()
+_install_auto_stub()

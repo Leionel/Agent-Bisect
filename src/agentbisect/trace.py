@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Sequence
 from uuid import uuid4
@@ -101,6 +102,7 @@ def trace_script(
     offline: bool = False,
     replay_from: str | None = None,
     diverge_at: int | None = None,
+    auto_stub_missing: bool = False,
 ) -> dict[str, Any]:
     """Copy a trusted local repository, inject AgentBisectRail via PYTHONPATH, and run a script or -m module."""
     repo = Path(repo_path).resolve()
@@ -177,6 +179,18 @@ def trace_script(
     else:
         env.pop("AGENTBISECT_DIVERGE_AT", None)
 
+    stub_tmp_dir: tempfile.TemporaryDirectory[str] | None = None
+    stub_log_path: Path | None = None
+    stubbed_imports: list[dict[str, Any]] = []
+    if auto_stub_missing:
+        stub_tmp_dir = tempfile.TemporaryDirectory(prefix="agentbisect_autostub_")
+        stub_log_path = Path(stub_tmp_dir.name) / f"stub_log_{trial_id}.json"
+        env["AGENTBISECT_AUTO_STUB"] = "1"
+        env["AGENTBISECT_AUTO_STUB_LOG"] = str(stub_log_path)
+    else:
+        env.pop("AGENTBISECT_AUTO_STUB", None)
+        env.pop("AGENTBISECT_AUTO_STUB_LOG", None)
+
     cmd = build_trace_command(
         sys.executable,
         ws,
@@ -185,25 +199,37 @@ def trace_script(
         script_args=list(script_args),
     )
     try:
-        proc = subprocess.run(
-            cmd,
-            cwd=str(ws),
-            env=env,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            check=False,
-        )
-        rc = proc.returncode
-        stdout = proc.stdout
-        stderr = proc.stderr
-    except subprocess.TimeoutExpired as exc:
-        rc = -1
-        stdout = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-        stderr = f"trace timed out after {timeout}s"
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=str(ws),
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                check=False,
+            )
+            rc = proc.returncode
+            stdout = proc.stdout
+            stderr = proc.stderr
+        except subprocess.TimeoutExpired as exc:
+            rc = -1
+            stdout = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+            stderr = f"trace timed out after {timeout}s"
+
+        if stub_log_path is not None and stub_log_path.is_file():
+            try:
+                raw_stubs = json.loads(stub_log_path.read_text(encoding="utf-8"))
+                if isinstance(raw_stubs, list):
+                    stubbed_imports = [item for item in raw_stubs if isinstance(item, dict)]
+            except (OSError, ValueError):
+                stubbed_imports = []
+    finally:
+        if stub_tmp_dir is not None:
+            stub_tmp_dir.cleanup()
 
     after_files = snapshot_tree(ws)
     after_dbs = _snapshot_all_sqlite(ws)
@@ -255,4 +281,10 @@ def trace_script(
         "sqlite_diff": sqlite_diff,
         "replay_from": replay_from,
         "diverge_at": int(diverge_at) if diverge_at is not None else None,
+        "stubbed_imports": stubbed_imports,
+        "execution_env": (
+            "isolated_with_missing_dep_stubs"
+            if (auto_stub_missing and stubbed_imports)
+            else "isolated_clean"
+        ),
     }

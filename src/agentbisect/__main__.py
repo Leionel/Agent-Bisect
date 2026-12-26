@@ -285,6 +285,11 @@ def main():
     wwe_cmd.add_argument("--out", type=Path)
     wwe_cmd.add_argument("--strategy", choices=("signal", "upstream"), default="signal")
 
+    dis_cmd = commands.add_parser("disagree", help="Analyze multi-locator disagreement on a single trajectory JSON")
+    dis_cmd.add_argument("trace_json", type=Path)
+    dis_cmd.add_argument("--out", type=Path)
+    dis_cmd.add_argument("--step-index-base", type=int, default=0, choices=(0, 1))
+
     args = parser.parse_args()
     if args.command == "proxy":
         from .mcp_proxy import MCPStdioProxy
@@ -364,6 +369,42 @@ def main():
                                                 evaluation_mode="offline_upstream_v1")
             else:
                 res = evaluate_whowhen_dataset(records)
+            payload = json.dumps(res, ensure_ascii=False, indent=2) + "\n"
+            if args.out:
+                atomic_write_text(args.out, payload)
+            print(payload.rstrip("\n"))
+            return 0
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+    if args.command == "disagree":
+        from .disagreement import analyze_locator_disagreement
+        from .security_utils import atomic_write_text
+        from .whowhen_adapter import normalize_whowhen_record
+        try:
+            trace_path: Path = args.trace_json
+            if not trace_path.is_file():
+                raise FileNotFoundError(f"Trace JSON file not found: {trace_path}")
+            raw = json.loads(trace_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                raise ValueError("Trace JSON must be a JSON object representing a single trajectory")
+            steps = raw.get("steps")
+            is_normalized = (
+                isinstance(steps, list)
+                and "step_index_base" in raw
+                and "redaction_count" in raw
+                and all(
+                    isinstance(s, dict)
+                    and isinstance(s.get("step_index"), int)
+                    and "actor" in s
+                    and "content" in s
+                    for s in steps
+                )
+            )
+            record = raw if is_normalized else normalize_whowhen_record(
+                raw, index=0, step_index_base=args.step_index_base
+            )
+            res = analyze_locator_disagreement(record)
             payload = json.dumps(res, ensure_ascii=False, indent=2) + "\n"
             if args.out:
                 atomic_write_text(args.out, payload)

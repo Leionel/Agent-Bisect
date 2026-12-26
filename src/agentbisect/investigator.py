@@ -18,9 +18,17 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from .anti_gaming import audit_patch_overrides
 from .checks import RuleRef, build_verdict
+from .experiment_planner import (
+    EXPERIMENT_TEMPLATES,
+    generate_metamorphic_variants,
+    plan_experiment_template,
+    select_discriminating_experiment,
+    update_hypotheses_from_observation,
+)
 from .intake import scan_repo
-from .repro_export import export_repro_test_package
+from .repro_export import evaluate_assertions, export_repro_test_package
 from .runs import snapshot_tree, RunStore, _write_json, diff_runs, safe_json
 from .swarm_bridge import build_rsi_cases_from_investigation, export_rsi_dataset_file
 from .trace import _copy_isolated, trace_script
@@ -473,11 +481,12 @@ class InvestigationStore:
         self.append_event(inv_id, "trial", "investigator", trial)
         return meta
 
-    def bump_budget(self, inv_id: str, *, llm_calls: int = 0, steps: int = 0) -> dict[str, int]:
+    def bump_budget(self, inv_id: str, *, llm_calls: int = 0, steps: int = 0, trials: int = 0) -> dict[str, int]:
         meta = self.load(inv_id)["meta"]
         b = meta["budget"]
         b["llm_calls_used"] = int(b.get("llm_calls_used", 0)) + llm_calls
         b["steps_used"] = int(b.get("steps_used", 0)) + steps
+        b["trials_used"] = int(b.get("trials_used", 0)) + trials
         self._save_meta(meta)
         return dict(b)
 
@@ -916,6 +925,7 @@ def _tool_run_experiment(
     interventions: dict[str, Any] | None = None,
     seed_from_run_id: str | None = None,
     probe_code: str | None = None,
+    auto_stub_missing: bool = False,
 ) -> str:
     ctx = _ACTIVE_CTX.get()
     assert ctx is not None
@@ -983,6 +993,7 @@ def _tool_run_experiment(
             interventions=interventions,
             offline=True,
             timeout=90,
+            auto_stub_missing=bool(auto_stub_missing),
         )
     run_id = res["run_ids"][0] if res["run_ids"] else None
     if run_id is None:
@@ -1034,6 +1045,8 @@ def _tool_run_experiment(
         "sqlite_diff": res["sqlite_diff"],
         "stdout": res["stdout"][-500:],
         "runs": res["runs"],
+        "stubbed_imports": list(res.get("stubbed_imports") or []),
+        "execution_env": str(res.get("execution_env") or "isolated_clean"),
     }
     st.record_trial(inv_id, trial_summary)
     meta_after = st.load(inv_id)["meta"]
@@ -1075,6 +1088,366 @@ def _tool_run_experiment(
             "to persist a standalone pytest."
         )
     return json.dumps(tool_resp, ensure_ascii=False)
+
+
+def _validate_override_rel_path(repo_root: Path, raw_rel: str) -> str:
+    """Validate a repo-relative override path against traversal, secrets, and symlink escapes."""
+    rel_s = str(raw_rel or "").strip()
+    p_raw = Path(rel_s)
+    if (
+        not rel_s
+        or p_raw.is_absolute()
+        or ".." in p_raw.parts
+        or any(_is_secret_name(part) for part in p_raw.parts)
+    ):
+        raise ValueError(f"Invalid override path: {raw_rel}")
+    root = repo_root.resolve()
+    cur = root
+    for part in p_raw.parts:
+        cur = cur / part
+        if _is_link(cur):
+            raise ValueError(f"Refusing symlink override path: {raw_rel}")
+    resolved = (root / p_raw).resolve()
+    if not resolved.is_relative_to(root):
+        raise ValueError(f"Override path escapes workspace: {raw_rel}")
+    return p_raw.as_posix()
+
+
+def _tool_plan_discriminating_experiment(
+    mode: str = "template",
+    template: str = "",
+    context: dict[str, Any] | None = None,
+    hypotheses: list[dict[str, Any]] | None = None,
+    candidate_experiments: list[dict[str, Any]] | None = None,
+    input_sample: Any = None,
+    kind: str = "auto",
+    observed_exp_id: str = "",
+    observed_outcome: Any = None,
+) -> str:
+    ctx = _ACTIVE_CTX.get()
+    eff_mode = str(mode or "template").strip().lower()
+    try:
+        if eff_mode == "template":
+            eff_template = str(template or "").strip() or "differential_candidate_probe"
+            plan = plan_experiment_template(eff_template, context=context)
+            result: dict[str, Any] = {"mode": "template", **plan}
+            event_summary: dict[str, Any] = {
+                "mode": "template",
+                "template": eff_template,
+                "goal": str(plan.get("goal") or "")[:200],
+            }
+        elif eff_mode == "metamorphic":
+            if input_sample is None:
+                return json.dumps({"error": "input_sample is required for mode='metamorphic'"}, ensure_ascii=False)
+            eff_kind = str(kind or "auto").strip().lower() or "auto"
+            variants = generate_metamorphic_variants(input_sample, kind=eff_kind)
+            result = {
+                "mode": "metamorphic",
+                "kind": eff_kind,
+                "count": len(variants),
+                "variants": variants,
+            }
+            event_summary = {
+                "mode": "metamorphic",
+                "kind": eff_kind,
+                "variant_count": len(variants),
+                "variant_ids": [str(v.get("variant_id") or "") for v in variants[:8]],
+            }
+        elif eff_mode == "discriminate":
+            sel = select_discriminating_experiment(hypotheses or [], candidate_experiments or [])
+            result = {"mode": "discriminate", **sel}
+            selected = sel.get("selected") if isinstance(sel.get("selected"), dict) else None
+            event_summary = {
+                "mode": "discriminate",
+                "reason": sel.get("reason"),
+                "selected_exp_id": selected.get("exp_id") if selected else None,
+                "active_hypotheses_count": sel.get("active_hypotheses_count"),
+            }
+        elif eff_mode == "update":
+            eff_exp_id = str(observed_exp_id or "").strip()
+            if not eff_exp_id:
+                return json.dumps({"error": "observed_exp_id is required for mode='update'"}, ensure_ascii=False)
+            upd = update_hypotheses_from_observation(
+                hypotheses or [],
+                exp_id=eff_exp_id,
+                observed_outcome=observed_outcome,
+            )
+            result = {"mode": "update", **upd}
+            event_summary = {
+                "mode": "update",
+                "exp_id": eff_exp_id,
+                "refuted_ids": list(upd.get("refuted_ids") or []),
+                "remaining_active_ids": list(upd.get("remaining_active_ids") or []),
+                "next_action": upd.get("next_action"),
+            }
+        else:
+            return json.dumps(
+                {"error": f"Unsupported mode: {mode!r}. Expected one of: template, metamorphic, discriminate, update"},
+                ensure_ascii=False,
+            )
+    except (ValueError, KeyError, TypeError) as exc:
+        return json.dumps({"error": str(exc)}, ensure_ascii=False)
+
+    if ctx is not None:
+        st: InvestigationStore = ctx["store"]
+        inv_id: str = ctx["inv_id"]
+        st.append_event(inv_id, "experiment_planned", "investigator", safe_json(event_summary, max_str=400))
+    return json.dumps(result, ensure_ascii=False)
+
+
+def _tool_verify_candidate_fix(
+    candidate_overrides: dict[str, str],
+    assertions: list[dict[str, Any]],
+    script_args: list[str] | None = None,
+    probe_code: str | None = None,
+    normal_cases: list[dict[str, Any]] | None = None,
+    auto_stub_missing: bool = False,
+) -> str:
+    ctx = _ACTIVE_CTX.get()
+    assert ctx is not None
+    st: InvestigationStore = ctx["store"]
+    inv_id: str = ctx["inv_id"]
+    meta = st.load(inv_id)["meta"]
+    b = meta["budget"]
+    if int(b["trials_used"]) >= int(b["max_trials"]):
+        return json.dumps({
+            "verified": False,
+            "ready_for_guard_fix": False,
+            "reason": "trial_budget_exhausted",
+            "error": "trial_budget_exhausted",
+        }, ensure_ascii=False)
+
+    repo_root = meta.get("repo_root")
+    if not isinstance(candidate_overrides, dict) or not candidate_overrides:
+        return json.dumps({
+            "verified": False,
+            "ready_for_guard_fix": False,
+            "reason": "candidate_overrides_required",
+        }, ensure_ascii=False)
+    if not isinstance(assertions, list) or not assertions:
+        return json.dumps({
+            "verified": False,
+            "ready_for_guard_fix": False,
+            "reason": "assertions_required",
+        }, ensure_ascii=False)
+
+    probe_overrides: dict[str, str] = {}
+    if probe_code and str(probe_code).strip():
+        eff_script_rel = "_ab_probe.py"
+        probe_overrides["_ab_probe.py"] = str(probe_code)
+    else:
+        eff_script_rel = str(meta.get("script_rel") or "").strip()
+    if not repo_root or not eff_script_rel:
+        return json.dumps({
+            "verified": False,
+            "ready_for_guard_fix": False,
+            "reason": "repo_root_and_script_required",
+        }, ensure_ascii=False)
+
+    src_repo = Path(repo_root).resolve()
+    eff_overrides: dict[str, str] = {}
+    for raw_rel, content in candidate_overrides.items():
+        norm_rel = _validate_override_rel_path(src_repo, str(raw_rel))
+        if norm_rel == "_ab_probe.py":
+            raise ValueError("candidate_overrides cannot target _ab_probe.py")
+        eff_overrides[norm_rel] = str(content)
+
+    # Gate 1: Anti-Gaming audit (fail-closed before executing any isolated trials)
+    ag_res = audit_patch_overrides(src_repo, eff_overrides)
+    if ag_res.get("blocked"):
+        st.append_event(inv_id, "candidate_fix_blocked", "investigator", {
+            "reason": "anti_gaming_blocked",
+            "files": sorted(eff_overrides.keys()),
+            "risk_level": ag_res.get("risk_level"),
+            "findings": safe_json(ag_res.get("findings") or [], max_str=300),
+        })
+        return json.dumps({
+            "verified": False,
+            "ready_for_guard_fix": False,
+            "reason": "anti_gaming_blocked",
+            "anti_gaming": ag_res,
+        }, ensure_ascii=False)
+
+    eff_args = [str(a) for a in (script_args or ())]
+    use_stubs = bool(auto_stub_missing)
+
+    def _run_isolated_check(
+        apply_overrides: dict[str, str],
+        run_script_rel: str,
+        run_args: list[str],
+        case_assertions: list[dict[str, Any]],
+    ) -> tuple[str, bool, list[dict[str, Any]], dict[str, Any]]:
+        with tempfile.TemporaryDirectory(prefix="ab_inv_verify_") as td:
+            stage_dir = Path(td) / "staged"
+            _copy_isolated(src_repo, stage_dir)
+            stage_root = stage_dir.resolve()
+            for rel_s, body in apply_overrides.items():
+                dest = (stage_root / rel_s).resolve()
+                if not dest.is_relative_to(stage_root):
+                    raise ValueError(f"Override path escapes workspace: {rel_s}")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(str(body), encoding="utf-8")
+            tr = trace_script(
+                stage_dir,
+                run_script_rel,
+                output_dir=st.root,
+                script_args=tuple(run_args),
+                project=meta["project"],
+                investigation_id=inv_id,
+                offline=True,
+                timeout=90,
+                auto_stub_missing=use_stubs,
+            )
+        rid = str((tr.get("run_ids") or [tr.get("run_id")])[0] or "")
+        passed, eval_details = evaluate_assertions(
+            case_assertions,
+            returncode=int(tr["returncode"]),
+            stdout=str(tr.get("stdout") or ""),
+            stderr=str(tr.get("stderr") or ""),
+            workspace=Path(tr["workspace"]),
+            file_diff=tr.get("file_diff"),
+        )
+        return rid, bool(passed), eval_details, tr
+
+    # Gate 2: Three-state isolated execution (original -> fixed + normal_cases -> reverse withdrawal)
+    st.bump_budget(inv_id, trials=1)
+
+    baseline_overrides = dict(probe_overrides)
+    baseline_run_id, baseline_passed, baseline_details, baseline_res = _run_isolated_check(
+        baseline_overrides, eff_script_rel, eff_args, assertions
+    )
+    if baseline_passed:
+        payload = {
+            "verified": False,
+            "ready_for_guard_fix": False,
+            "reason": "baseline_already_passed_assertions",
+            "anti_gaming": ag_res,
+            "baseline_run_id": baseline_run_id,
+            "baseline_passed": True,
+            "baseline_assertions": baseline_details,
+            "stubbed_imports": list(baseline_res.get("stubbed_imports") or []),
+            "execution_env": str(baseline_res.get("execution_env") or "isolated_clean"),
+        }
+        st.append_event(inv_id, "candidate_fix_rejected", "investigator", {
+            "reason": payload["reason"],
+            "baseline_run_id": baseline_run_id,
+            "files": sorted(eff_overrides.keys()),
+        })
+        return json.dumps(payload, ensure_ascii=False)
+
+    fixed_overrides = {**eff_overrides, **probe_overrides}
+    fixed_run_id, fixed_passed, fixed_details, fixed_res = _run_isolated_check(
+        fixed_overrides, eff_script_rel, eff_args, assertions
+    )
+
+    normal_case_results: list[dict[str, Any]] = []
+    for idx, case in enumerate(normal_cases or (), start=1):
+        if not isinstance(case, dict):
+            raise ValueError(f"normal_cases[{idx - 1}] must be an object")
+        case_name = str(case.get("name") or case.get("label") or f"normal_case_{idx}")
+        case_overrides: dict[str, str] = {}
+        raw_case_ov = case.get("file_overrides")
+        if isinstance(raw_case_ov, dict):
+            for c_rel, c_body in raw_case_ov.items():
+                norm_c = _validate_override_rel_path(src_repo, str(c_rel))
+                case_overrides[norm_c] = str(c_body)
+        case_overrides.update(eff_overrides)
+        case_probe = case.get("probe_code")
+        if case_probe and str(case_probe).strip():
+            case_script = "_ab_probe.py"
+            case_overrides["_ab_probe.py"] = str(case_probe)
+        else:
+            case_script = str(case.get("script_rel") or eff_script_rel).strip()
+            if case_script == "_ab_probe.py" and "_ab_probe.py" in probe_overrides:
+                case_overrides["_ab_probe.py"] = probe_overrides["_ab_probe.py"]
+        case_args = [
+            str(a) for a in (case.get("script_args") if case.get("script_args") is not None else eff_args)
+        ]
+        case_asserts = list(case.get("assertions") or [{"kind": "returncode", "equals": 0}])
+        c_rid, c_passed, c_details, c_res = _run_isolated_check(
+            case_overrides, case_script, case_args, case_asserts
+        )
+        normal_case_results.append({
+            "name": case_name,
+            "run_id": c_rid,
+            "passed": c_passed,
+            "returncode": int(c_res["returncode"]),
+            "assertions": c_details,
+        })
+    normal_cases_passed = all(item["passed"] for item in normal_case_results)
+
+    reverse_run_id, rev_passed, reverse_details, reverse_res = _run_isolated_check(
+        baseline_overrides, eff_script_rel, eff_args, assertions
+    )
+    reverse_reproduced = not rev_passed
+
+    verified = bool((not baseline_passed) and fixed_passed and normal_cases_passed and reverse_reproduced)
+    ready_for_guard_fix = verified
+    if verified:
+        reason = "verified_three_state_and_anti_gaming"
+    elif not fixed_passed:
+        reason = "candidate_fix_failed_assertions"
+    elif not normal_cases_passed:
+        reason = "candidate_fix_failed_normal_cases"
+    elif not reverse_reproduced:
+        reason = "reverse_withdrawal_did_not_reproduce"
+    else:
+        reason = "verification_failed"
+
+    stubbed_imports = list(
+        fixed_res.get("stubbed_imports")
+        or baseline_res.get("stubbed_imports")
+        or reverse_res.get("stubbed_imports")
+        or []
+    )
+    execution_env = (
+        "isolated_with_missing_dep_stubs"
+        if (use_stubs and stubbed_imports)
+        else "isolated_clean"
+    )
+    summary = {
+        "verified": verified,
+        "ready_for_guard_fix": ready_for_guard_fix,
+        "reason": reason,
+        "files_patched": sorted(eff_overrides.keys()),
+        "baseline_run_id": baseline_run_id,
+        "baseline_passed": baseline_passed,
+        "fixed_run_id": fixed_run_id,
+        "fixed_passed": fixed_passed,
+        "normal_cases_passed": normal_cases_passed,
+        "normal_cases_count": len(normal_case_results),
+        "reverse_run_id": reverse_run_id,
+        "reverse_reproduced": reverse_reproduced,
+        "execution_env": execution_env,
+        "stubbed_imports_count": len(stubbed_imports),
+    }
+    st.append_event(
+        inv_id,
+        "candidate_fix_verified" if verified else "candidate_fix_rejected",
+        "investigator",
+        summary,
+    )
+    return json.dumps({
+        "verified": verified,
+        "ready_for_guard_fix": ready_for_guard_fix,
+        "reason": reason,
+        "anti_gaming": ag_res,
+        "baseline_run_id": baseline_run_id,
+        "baseline_passed": baseline_passed,
+        "baseline_assertions": baseline_details,
+        "fixed_run_id": fixed_run_id,
+        "fixed_passed": fixed_passed,
+        "fixed_assertions": fixed_details,
+        "normal_cases_passed": normal_cases_passed,
+        "normal_cases": normal_case_results,
+        "reverse_run_id": reverse_run_id,
+        "reverse_passed": rev_passed,
+        "reverse_reproduced": reverse_reproduced,
+        "reverse_assertions": reverse_details,
+        "files_patched": sorted(eff_overrides.keys()),
+        "stubbed_imports": stubbed_imports,
+        "execution_env": execution_env,
+    }, ensure_ascii=False)
 
 
 def _tool_record_hypothesis(
@@ -1183,9 +1556,36 @@ def _ensure_inv_tools():
                 "interventions": {"type": "object"},
                 "seed_from_run_id": {"type": "string"},
                 "probe_code": {"type": "string", "description": "Optional Python probe script executed as _ab_probe.py inside the isolated copy (useful for libraries/MCP servers without a CLI entry script)."},
+                "auto_stub_missing": {"type": "boolean", "description": "Auto-stub missing third-party imports inside the isolated copy when target code imports uninstalled external SDKs."},
             },
             "required": ["label"],
         }, _tool_run_experiment),
+        ("ab.inv.plan_discriminating_experiment", "inv_plan_discriminating_experiment", "Plan a structured domain-agnostic experiment template, generate semantics-preserving metamorphic variants, select the minimum-cost discriminating experiment across competing hypotheses, or update/refute hypotheses from an observed outcome.", {
+            "type": "object",
+            "properties": {
+                "mode": {"type": "string", "enum": ["template", "metamorphic", "discriminate", "update"]},
+                "template": {"type": "string", "enum": list(EXPERIMENT_TEMPLATES)},
+                "context": {"type": "object"},
+                "hypotheses": {"type": "array", "items": {"type": "object"}},
+                "candidate_experiments": {"type": "array", "items": {"type": "object"}},
+                "input_sample": {"description": "Input sample (string, dict, or JSON string) for metamorphic variant generation."},
+                "kind": {"type": "string", "enum": ["auto", "sql", "json", "mapping", "text"]},
+                "observed_exp_id": {"type": "string"},
+                "observed_outcome": {"description": "Observed experiment outcome used to update and refute hypotheses."},
+            },
+        }, _tool_plan_discriminating_experiment),
+        ("ab.inv.verify_candidate_fix", "inv_verify_candidate_fix", "Verify a candidate fix inside isolated repo copies via anti-gaming audit and three-state execution (original fails -> patched passes assertions & normal_cases -> withdrawn fails again) before exporting a guard_fix regression test.", {
+            "type": "object",
+            "properties": {
+                "candidate_overrides": {"type": "object", "description": "Map of repo-relative file paths to proposed fixed file contents."},
+                "assertions": {"type": "array", "items": {"type": "object"}, "description": "Post-fix assertions expected to fail on the unpatched repo and pass after applying candidate_overrides."},
+                "script_args": {"type": "array", "items": {"type": "string"}},
+                "probe_code": {"type": "string", "description": "Optional Python probe script executed as _ab_probe.py inside each isolated copy."},
+                "normal_cases": {"type": "array", "items": {"type": "object"}, "description": "Optional normal control cases verified against the patched repo to prevent regression."},
+                "auto_stub_missing": {"type": "boolean", "description": "Auto-stub missing third-party imports inside isolated copies."},
+            },
+            "required": ["candidate_overrides", "assertions"],
+        }, _tool_verify_candidate_fix),
         ("ab.inv.record_hypothesis", "inv_record_hypothesis", "Record or update a hypothesis in the ledger. Allowed status values: pending, confirmed, refuted, missing_fact, needs_rule, missing_tool.", {
             "type": "object",
             "properties": {
@@ -1298,6 +1698,8 @@ async def run_investigation(
         "按顺序给出 control_ref、evidence_ref、reverse_ref 和任务规定的 expected_stdout。不得用布尔标记代替试跑。"
         "若下方 L1 静态预检简报已给出高危漂移疑点与建议实验，优先直接读取对应行并设计隔离对照实验，不必重复盲扫拓扑。"
         "若目标仓库是库或 MCP Server 无直接 CLI 入口，可通过 inv_run_experiment(probe_code=...) 在隔离副本中运行短小 Python 反事实探针脚本，导入目标模块验证干净输入与触发输入差异。"
+        "遇到缺失外部第三方依赖时可开启 auto_stub_missing=True；面对多个竞争假设可先调用 inv_plan_discriminating_experiment 生成等价变形或选出最小成本区分实验并据此证伪错误假设。"
+        "确认根因后可用 inv_verify_candidate_fix 在隔离副本完成反作弊审查与三态验真，待 ready_for_guard_fix 为 True 后再导出 intent='guard_fix'。"
         "假设 confirmed 后，可调用 inv_export_repro_test 导出零依赖回归 pytest。"
         "若预算剩余不足 3 次调用且已有 confirmed 假设，优先立即调用 inv_export_repro_test 导出最小独立回归 pytest 并结束，不要因探索次要疑点而耗尽预算。"
         "调用 inv_export_repro_test 时：若断言验证当前未修仓库复现出缺陷，传 intent='reproduce_bug'；仅当断言验证修复后正确行为时才传 intent='guard_fix'。"
