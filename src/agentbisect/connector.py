@@ -23,6 +23,7 @@ from .ci_gate import run_ci_gate
 from .intake import draft_manifest, scan_repo
 from .repro_export import evaluate_assertions, export_repro_test_package
 from .runs import RunStore, diff_runs, diff_sqlite, diff_trees, snapshot_sqlite, snapshot_tree
+from .security_utils import SECRET_NAME_RE, is_link, is_secret_name, resolve_safe_path
 from .trace import _copy_isolated, trace_script
 
 _SNAPSHOT_ID_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -32,50 +33,20 @@ _CONTAINER_EXTS = frozenset({".pptx", ".xlsx", ".docx", ".zip"})
 _SKIP_DIRS = frozenset({
     ".git", ".hg", ".svn", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache", "dist", "build",
 })
-_SECRET_NAME_RE = re.compile(
-    r"(^\.env($|\.))|(\.(pem|key|p12|pfx|crt)$)|(^id_rsa)|(^id_ed25519)|secret|credential",
-    re.IGNORECASE,
-)
+_SECRET_NAME_RE = SECRET_NAME_RE
 _SQLITE_SUFFIXES = frozenset({".db", ".sqlite", ".sqlite3"})
 
 
 def _is_link(path: Path) -> bool:
-    if path.is_symlink():
-        return True
-    if hasattr(path, "is_junction"):
-        try:
-            return bool(path.is_junction())
-        except OSError:
-            return False
-    return False
+    return is_link(path)
 
 
 def _is_secret_name(name: str) -> bool:
-    if name.lower() in {".env.example", ".env.sample", ".env.template"}:
-        return False
-    return bool(_SECRET_NAME_RE.search(name))
+    return is_secret_name(name)
 
 
 def _resolve_allowed(target_str: str, allowed_roots: list[Path], *, expect_dir: bool = True) -> Path:
-    if not allowed_roots:
-        raise ValueError("No --allow-root configured; refusing filesystem access")
-    raw = Path(target_str)
-    if ".." in raw.parts:
-        raise ValueError("Parent traversal ('..') is not permitted")
-    if _is_link(raw):
-        raise ValueError("Symlinks and junctions are not permitted")
-    if _is_secret_name(raw.name):
-        raise ValueError("Secret credential files are excluded")
-    resolved = raw.resolve()
-    if not any(resolved.is_relative_to(root) for root in allowed_roots):
-        raise ValueError("Path is outside allowed roots")
-    if expect_dir:
-        if not resolved.exists() or not resolved.is_dir():
-            raise ValueError(f"Directory does not exist: {target_str}")
-    else:
-        if not resolved.exists() or not resolved.is_file():
-            raise ValueError(f"File does not exist: {target_str}")
-    return resolved
+    return resolve_safe_path(target_str, allowed_roots, expect_dir=expect_dir, must_exist=True)
 
 
 def _validate_rel_override(rel: str) -> str:
@@ -555,10 +526,13 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
 
             resolved_baseline: Path | None = None
             if baseline_path and str(baseline_path).strip():
-                cand = Path(str(baseline_path).strip()).expanduser().resolve()
-                if not any(cand == r or cand.is_relative_to(r) for r in allowed):
-                    raise ValueError(f"Path outside allowed roots: {cand}")
-                resolved_baseline = cand
+                resolved_baseline = resolve_safe_path(
+                    str(baseline_path).strip(),
+                    allowed,
+                    expect_dir=False,
+                    must_exist=False,
+                    allowed_suffixes=(".json",),
+                )
 
             report = audit_mcp_tools(
                 tools,

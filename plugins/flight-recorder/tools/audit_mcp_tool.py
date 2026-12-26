@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from openjiuwen.core.foundation.tool import Tool, ToolCard
 
@@ -16,10 +18,20 @@ def _get(inputs: Any, key: str, default: Any = None) -> Any:
     return getattr(inputs, key, default)
 
 
+def _init_allow_roots(allow_roots: Sequence[str | Path] | None) -> list[Path]:
+    if allow_roots is not None:
+        return [Path(r).expanduser().resolve() for r in allow_roots]
+    env_roots = os.environ.get("AGENTBISECT_ALLOW_ROOTS", "").strip()
+    if env_roots:
+        return [Path(p.strip()).expanduser().resolve() for p in env_roots.split(os.pathsep) if p.strip()]
+    return [Path.cwd().resolve(), Path(tempfile.gettempdir()).resolve()]
+
+
 class RecorderAuditMcpTool(Tool):
     """Audit exported MCP tools/list metadata for poisoning and rug-pull drift without calling tools."""
 
-    def __init__(self) -> None:
+    def __init__(self, allow_roots: Sequence[str | Path] | None = None) -> None:
+        self._allow_roots = _init_allow_roots(allow_roots)
         super().__init__(
             ToolCard(
                 id="recorder_audit_mcp",
@@ -45,15 +57,32 @@ class RecorderAuditMcpTool(Tool):
             return {"success": False, "error": "缺少必填参数 tools_json_path"}
         try:
             from agentbisect.mcp_audit import audit_mcp_tools
+            from agentbisect.security_utils import resolve_safe_path
         except ImportError:
             return {"success": False, "error": _INSTALL_HINT}
         try:
-            manifest_file = Path(manifest_raw)
+            manifest_file = resolve_safe_path(
+                manifest_raw,
+                self._allow_roots,
+                expect_dir=False,
+                must_exist=True,
+                allowed_suffixes=(".json",),
+            )
             raw = json.loads(manifest_file.read_text(encoding="utf-8"))
             tools = raw.get("tools", []) if isinstance(raw, dict) else raw
             if not isinstance(tools, list):
                 return {"success": False, "error": "tools_json_path 必须为工具列表或包含 tools 字段的 JSON 对象"}
-            baseline_path = Path(baseline_raw) if baseline_raw else None
+            baseline_path = (
+                resolve_safe_path(
+                    baseline_raw,
+                    self._allow_roots,
+                    expect_dir=False,
+                    must_exist=False,
+                    allowed_suffixes=(".json",),
+                )
+                if baseline_raw
+                else None
+            )
             report = audit_mcp_tools(tools, baseline_path=baseline_path, update_baseline=update_baseline)
             return {"success": True, **report}
         except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:

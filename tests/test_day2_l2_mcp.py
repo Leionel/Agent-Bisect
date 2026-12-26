@@ -281,9 +281,15 @@ def test_plugin_same_runtime_chain(tmp_path, monkeypatch):
     for key in ("FLIGHT_RECORDER_WORKSPACE", "EVOLUTION_GATE_WORKSPACE"):
         monkeypatch.setenv(key, str(ws))
     manifest = json.loads((PLUGIN_DIR / "manifest.json").read_text(encoding="utf-8"))
-    recorder, gate = [getattr(load(PLUGIN_DIR / row["file"]), row["class"])() for row in manifest["rails"]]
+    rails_by_name = {
+        row["class"]: getattr(load(PLUGIN_DIR / row["file"]), row["class"])()
+        for row in manifest["rails"]
+    }
+    recorder = rails_by_name["FlightRecorderRail"]
+    gate = rails_by_name["FlightEvolutionGateRail"]
+    memory_guard = rails_by_name["DreamingMemoryGuardRail"]
     official = EvolutionInterruptRail()
-    assert (gate.priority, official.priority) == (88, 89)
+    assert (memory_guard.priority, gate.priority, official.priority) == (87, 88, 89)
     calls = []
 
     def observe(rail):
@@ -296,12 +302,13 @@ def test_plugin_same_runtime_chain(tmp_path, monkeypatch):
 
     async def invoke():
         agent = load(FIXTURE_NOTE / "main.py").make_agent("chain-review")
-        for rail in (official, gate, recorder):
+        for rail in (official, gate, memory_guard, recorder):
             observe(rail)
             await agent.register_rail(rail)
         await agent.invoke({"query": "save"}, session=create_agent_session(session_id="chain-review"))
 
     asyncio.run(invoke())
     assert calls.index(type(official).__name__) < calls.index(type(gate).__name__)
+    assert type(memory_guard).__name__ in calls
     assert type(recorder).__name__ in calls and recorder.last_run_id
     assert "new finding 42" in (ws / "notes.md").read_text(encoding="utf8")

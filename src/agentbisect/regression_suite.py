@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .postmortem import build_unified_postmortem, compute_incident_fingerprint
 from .sanitize import sanitize_text
 
 
@@ -164,117 +165,10 @@ class RegressionSuiteRunner:
         }
 
 
-def compute_incident_fingerprint(inv_meta: dict[str, Any]) -> str:
-    """Compute a deterministic 12-hex fingerprint to detect recurring incidents across investigations."""
-    project = str(inv_meta.get("project") or "default").strip().lower()
-    hyps = inv_meta.get("hypotheses") or []
-    lead_hyp = next((h for h in hyps if h.get("status") == "confirmed"), None) or (hyps[0] if hyps else {})
-    stmt = " ".join(str(lead_hyp.get("statement") or inv_meta.get("question") or "").lower().split())[:100]
-    drift_list = (inv_meta.get("intake_brief") or {}).get("drift_suspects") or []
-    top_drift = drift_list[0] if drift_list else {}
-    sig = f"{project}|{top_drift.get('kind', '')}|{top_drift.get('file', '')}|{stmt}"
-    return hashlib.sha256(sig.encode("utf-8")).hexdigest()[:12]
-
-
 def build_postmortem_markdown(
     inv_detail: dict[str, Any],
     *,
     all_investigations: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Generate a sanitized, Git-Issue-ready Markdown incident postmortem with recurrence stats."""
-    meta = inv_detail.get("meta") if isinstance(inv_detail.get("meta"), dict) else inv_detail
-    inv_id = str(meta.get("inv_id") or "unknown")
-    project = str(meta.get("project") or "default")
-    fingerprint = compute_incident_fingerprint(meta)
-
-    related: list[str] = []
-    for other in all_investigations or []:
-        oid = str(other.get("inv_id") or "")
-        if not oid or oid == inv_id:
-            continue
-        if compute_incident_fingerprint(other) == fingerprint:
-            related.append(oid)
-
-    recurrence_count = len(related)
-    hyps = meta.get("hypotheses") or []
-    exports = meta.get("exports") or []
-    rules = meta.get("rule_refs") or []
-    bisect = meta.get("bisect_result") or {}
-    sb = meta.get("step_bisect_result") or {}
-    verdict = meta.get("verdict") or {}
-
-    lines = [
-        f"# 事故复盘单 · {project} (`{inv_id[:8]}`)",
-        "",
-        f"- **故障指纹 (Fingerprint)**：`{fingerprint}`",
-        f"- **历史同类复发次数**：`{recurrence_count}`" + (f"（关联：{', '.join(x[:8] for x in related[:5])}）" if related else ""),
-        f"- **当前状态**：`{meta.get('status', 'open')}`",
-        f"- **发布建议**：`{(verdict.get('release') if isinstance(verdict, dict) else None) or 'pending'}`",
-        f"- **生成时间**：`{_utc_now()}`",
-        "",
-        "## 1. 现象摘要",
-        "",
-        str(meta.get("question") or "未记录问题描述"),
-        "",
-        "## 2. 假设与反事实证据",
-        "",
-    ]
-    if hyps:
-        lines.append("| ID | 状态 | 假设描述 | 关联证据 | 反向核验 |")
-        lines.append("| --- | --- | --- | --- | --- |")
-        for h in hyps:
-            ev = str(h.get("evidence_ref") or "-")[:12]
-            rev = "是" if h.get("reverse_checked") else "否"
-            stmt = str(h.get("statement") or "").replace("|", "\\|")
-            lines.append(f"| `{h.get('hyp_id', '-')}` | `{h.get('status', '-')}` | {stmt} | `{ev}` | {rev} |")
-    else:
-        lines.append("暂无假设账本记录。")
-    lines.append("")
-
-    if bisect or sb:
-        lines.append("## 3. 双层 $O(\\log N)$ 二分定位")
-        lines.append("")
-        if bisect:
-            lines.append(
-                f"- **Git 提交二分**：状态 `{bisect.get('status')}` · 首个回归提交 `{bisect.get('first_bad_commit') or '-'}` · 探测步数 `{len(bisect.get('probes') or [])}`"
-            )
-        if sb:
-            lines.append(
-                f"- **轨迹步级二分**：状态 `{sb.get('status')}` · 污染起点 `第 {sb.get('culprit_step') or '-'} 步 ({sb.get('culprit_label') or ''})` · 分叉次数 `{sb.get('binary_search_forks', 0)}`"
-            )
-        lines.append("")
-
-    lines.append("## 4. 已导出回归测试与复现命令")
-    lines.append("")
-    if exports:
-        for ex in exports:
-            tf = Path(str(ex.get("test_file") or "test_repro.py")).name
-            sc = ex.get("self_check") or {}
-            lines.append(f"- `{tf}`（空目录自检：`{'通过' if sc.get('passed') else '未通过/未运行'}`）")
-        lines.append("")
-        lines.append("```powershell")
-        lines.append(f"python -m pytest -q {Path(str(exports[-1].get('test_file') or 'test_repro.py')).name}")
-        lines.append("```")
-    else:
-        lines.append("尚未导出独立回归 `pytest`。")
-    lines.append("")
-
-    lines.append("## 5. 已沉淀规则条款 (RuleRef)")
-    lines.append("")
-    if rules:
-        for r in rules:
-            lines.append(f"- `{r.get('rule_id', '-')}`：{r.get('text', '')}")
-    else:
-        lines.append("暂无新增人工裁决规则。")
-    lines.append("")
-
-    raw_md = "\n".join(lines).strip() + "\n"
-    clean_md, _counts = sanitize_text(raw_md, workspace_root=meta.get("repo_root"))
-    return {
-        "inv_id": inv_id,
-        "fingerprint": fingerprint,
-        "recurrence_count": recurrence_count,
-        "related_inv_ids": related,
-        "filename": f"postmortem-{inv_id[:8]}.md",
-        "markdown": clean_md,
-    }
+    return build_unified_postmortem(inv_detail, all_investigations=all_investigations)

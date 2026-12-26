@@ -12,6 +12,9 @@ import time
 from typing import Any, Callable
 
 
+_BUDGET_EXHAUSTED = object()
+
+
 def _normalize_outcome(res: bool | dict[str, Any]) -> tuple[bool, str]:
     if isinstance(res, dict):
         return bool(res.get("passed")), str(res.get("detail") or "")
@@ -187,6 +190,8 @@ def ddmin_factors(
     labels: dict[Any, str] | None = None,
     verify_minimality: bool = True,
     max_trials: int = 256,
+    order_sensitive: bool = False,
+    flaky_repeats: int = 1,
 ) -> dict[str, Any]:
     """Zeller's Generalized Delta Debugging (ddmin) for multi-cause attribution.
 
@@ -197,39 +202,126 @@ def ddmin_factors(
     candidates = list(items)
     if not candidates:
         raise ValueError("items must be non-empty")
+    if flaky_repeats < 1:
+        raise ValueError("flaky_repeats must be >= 1")
 
+    repeats = int(flaky_repeats)
     label_map = labels or {}
-    cache: dict[tuple[Any, ...], bool] = {}
+    cache: dict[Any, bool] = {}
     probes: list[dict[str, Any]] = []
     cache_hits = 0
     trials = 0
+    budget_exhausted = False
+    flaky_disagreements = 0
 
-    def _eval(subset: list[Any], phase: str) -> bool:
-        nonlocal cache_hits, trials
-        key = tuple(subset)
-        if key in cache:
+    def _cache_key(subset: list[Any]) -> Any:
+        if order_sensitive:
+            raw_key: Any = tuple(subset)
+        else:
+            try:
+                raw_key = frozenset(subset)
+            except TypeError:
+                raw_key = tuple(subset)
+        try:
+            hash(raw_key)
+            return raw_key
+        except TypeError:
+            return None
+
+    def _label(x: Any) -> str:
+        try:
+            return label_map.get(x, str(x))
+        except TypeError:
+            return str(x)
+
+    def _budget_result(subset: list[Any]) -> dict[str, Any]:
+        return {
+            "status": "budget_exhausted",
+            "algorithm": "ddmin",
+            "reason": "max_trials_exhausted",
+            "minimal_factors": list(subset),
+            "minimal_labels": [_label(x) for x in subset],
+            "cardinality": len(subset),
+            "is_multi_cause": len(subset) > 1,
+            "verified_1_minimal": False,
+            "budget_exhausted": True,
+            "trials": trials,
+            "cache_hits": cache_hits,
+            "flaky_repeats": repeats,
+            "flaky_disagreements": flaky_disagreements,
+            "probes": probes,
+        }
+
+    def _eval(subset: list[Any], phase: str) -> Any:
+        nonlocal cache_hits, trials, budget_exhausted, flaky_disagreements
+        key = _cache_key(subset)
+        if key is not None and key in cache:
             cache_hits += 1
             return cache[key]
-        if trials >= max_trials:
-            return False
-        trials += 1
+
+        if repeats == 1:
+            if trials >= max_trials:
+                budget_exhausted = True
+                return _BUDGET_EXHAUSTED
+            trials += 1
+            t0 = time.perf_counter()
+            raw = oracle(list(subset))
+            hit, detail = _normalize_outcome(raw)
+            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            if key is not None:
+                cache[key] = hit
+            probes.append({
+                "phase": phase,
+                "subset": list(subset),
+                "labels": [_label(x) for x in subset],
+                "matched": hit,
+                "detail": detail[:300],
+                "elapsed_ms": elapsed_ms,
+            })
+            return hit
+
+        votes: list[bool] = []
+        vote_details: list[str] = []
         t0 = time.perf_counter()
-        raw = oracle(list(subset))
-        hit, detail = _normalize_outcome(raw)
+        for _ in range(repeats):
+            if trials >= max_trials:
+                budget_exhausted = True
+                return _BUDGET_EXHAUSTED
+            trials += 1
+            raw = oracle(list(subset))
+            v_hit, v_detail = _normalize_outcome(raw)
+            votes.append(v_hit)
+            if v_detail:
+                vote_details.append(v_detail)
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-        cache[key] = hit
+        true_votes = sum(votes)
+        false_votes = len(votes) - true_votes
+        disagreement = true_votes > 0 and false_votes > 0
+        if disagreement:
+            flaky_disagreements += 1
+        hit = true_votes > false_votes
+        detail = vote_details[0] if vote_details else ""
+        if key is not None:
+            cache[key] = hit
         probes.append({
             "phase": phase,
             "subset": list(subset),
-            "labels": [label_map.get(x, str(x)) for x in subset],
+            "labels": [_label(x) for x in subset],
             "matched": hit,
             "detail": detail[:300],
             "elapsed_ms": elapsed_ms,
+            "votes": votes,
+            "true_votes": true_votes,
+            "false_votes": false_votes,
+            "disagreement": disagreement,
         })
         return hit
 
     # Boundary verification (Fail-Closed: never fabricate causes if boundaries break)
-    if _eval([], "boundary_empty"):
+    empty_res = _eval([], "boundary_empty")
+    if empty_res is _BUDGET_EXHAUSTED:
+        return _budget_result([])
+    if empty_res:
         return {
             "status": "missing_fact",
             "algorithm": "ddmin",
@@ -239,11 +331,17 @@ def ddmin_factors(
             "cardinality": 0,
             "is_multi_cause": False,
             "verified_1_minimal": False,
+            "budget_exhausted": False,
             "trials": trials,
             "cache_hits": cache_hits,
+            "flaky_repeats": repeats,
+            "flaky_disagreements": flaky_disagreements,
             "probes": probes,
         }
-    if not _eval(candidates, "boundary_full"):
+    full_res = _eval(candidates, "boundary_full")
+    if full_res is _BUDGET_EXHAUSTED:
+        return _budget_result([])
+    if not full_res:
         return {
             "status": "missing_fact",
             "algorithm": "ddmin",
@@ -253,14 +351,17 @@ def ddmin_factors(
             "cardinality": 0,
             "is_multi_cause": False,
             "verified_1_minimal": False,
+            "budget_exhausted": False,
             "trials": trials,
             "cache_hits": cache_hits,
+            "flaky_repeats": repeats,
+            "flaky_disagreements": flaky_disagreements,
             "probes": probes,
         }
 
     subset = list(candidates)
     n = 2
-    while len(subset) >= 2 and trials < max_trials:
+    while len(subset) >= 2 and not budget_exhausted:
         chunk_size = len(subset) // n
         remainder = len(subset) % n
         chunks: list[list[Any]] = []
@@ -274,11 +375,17 @@ def ddmin_factors(
         reduced = False
         # 1. Try narrowing directly to a single chunk
         for ch in chunks:
-            if _eval(ch, "ddmin_chunk"):
+            res = _eval(ch, "ddmin_chunk")
+            if res is _BUDGET_EXHAUSTED:
+                budget_exhausted = True
+                break
+            if res:
                 subset = ch
                 n = 2
                 reduced = True
                 break
+        if budget_exhausted:
+            break
         if reduced:
             continue
 
@@ -286,11 +393,19 @@ def ddmin_factors(
         if n > 2 or len(chunks) > 1:
             for idx in range(len(chunks)):
                 comp = [item for j, ch in enumerate(chunks) if j != idx for item in ch]
-                if comp and _eval(comp, "ddmin_complement"):
+                if not comp:
+                    continue
+                res = _eval(comp, "ddmin_complement")
+                if res is _BUDGET_EXHAUSTED:
+                    budget_exhausted = True
+                    break
+                if res:
                     subset = comp
                     n = max(n - 1, 2)
                     reduced = True
                     break
+        if budget_exhausted:
+            break
         if reduced:
             continue
 
@@ -300,27 +415,40 @@ def ddmin_factors(
         else:
             break
 
+    if budget_exhausted:
+        return _budget_result(subset)
+
     verified_1_minimal = False
     if verify_minimality and subset:
         all_drop_clear = True
         for i in range(len(subset)):
             dropped = subset[:i] + subset[i + 1 :]
-            if _eval(dropped, "verify_1_minimal"):
+            drop_res = _eval(dropped, "verify_1_minimal")
+            if drop_res is _BUDGET_EXHAUSTED:
+                return _budget_result(subset)
+            if drop_res:
                 all_drop_clear = False
                 break
-        verified_1_minimal = all_drop_clear and _eval(subset, "verify_minimal_repro")
+        if all_drop_clear:
+            repro_res = _eval(subset, "verify_minimal_repro")
+            if repro_res is _BUDGET_EXHAUSTED:
+                return _budget_result(subset)
+            verified_1_minimal = bool(repro_res)
 
     return {
         "status": "found",
         "algorithm": "ddmin",
         "reason": "",
         "minimal_factors": list(subset),
-        "minimal_labels": [label_map.get(x, str(x)) for x in subset],
+        "minimal_labels": [_label(x) for x in subset],
         "cardinality": len(subset),
         "is_multi_cause": len(subset) > 1,
         "verified_1_minimal": verified_1_minimal,
+        "budget_exhausted": False,
         "trials": trials,
         "cache_hits": cache_hits,
+        "flaky_repeats": repeats,
+        "flaky_disagreements": flaky_disagreements,
         "probes": probes,
     }
 
@@ -371,11 +499,17 @@ def diagnose_stateful_pipeline(
                 "culprit_labels": [labels[hi]],
                 "is_multi_cause": False,
                 "verified_1_minimal": True,
+                "budget_exhausted": False,
                 "ddmin": None,
             }
 
         if not fallback_ddmin:
-            return {**bisect_res, "mode": "single_step_bisect_unverified", "ddmin": None}
+            return {
+                **bisect_res,
+                "mode": "single_step_bisect_unverified",
+                "budget_exhausted": False,
+                "ddmin": None,
+            }
 
         # Conjunctive (AND) multi-cause: `hi` alone did NOT fail -> find 1-minimal unpatched combo that fails
         if only_hi_passed:
@@ -385,15 +519,18 @@ def diagnose_stateful_pipeline(
                 labels=labels,
                 verify_minimality=True,
             )
+            dd_exhausted = bool(dd.get("budget_exhausted"))
+            dd_status = dd["status"]
             return {
-                "status": dd["status"],
+                "status": dd_status,
                 "mode": "ddmin_conjunctive",
                 "reason": dd["reason"],
                 "culprit_step": bisect_res["culprit_step"],
                 "culprit_steps": dd["minimal_factors"],
                 "culprit_labels": dd["minimal_labels"],
                 "is_multi_cause": dd["is_multi_cause"],
-                "verified_1_minimal": dd["verified_1_minimal"],
+                "verified_1_minimal": False if dd_status == "budget_exhausted" else dd["verified_1_minimal"],
+                "budget_exhausted": dd_exhausted,
                 "total_steps": k,
                 "binary_search_forks": bisect_res["binary_search_forks"],
                 "ddmin_trials": dd["trials"],
@@ -408,15 +545,18 @@ def diagnose_stateful_pipeline(
             labels=labels,
             verify_minimality=True,
         )
+        dd_rep_exhausted = bool(dd_rep.get("budget_exhausted"))
+        dd_rep_status = dd_rep["status"]
         return {
-            "status": dd_rep["status"],
+            "status": dd_rep_status,
             "mode": "ddmin_disjunctive_repair",
             "reason": dd_rep["reason"],
             "culprit_step": bisect_res["culprit_step"],
             "culprit_steps": dd_rep["minimal_factors"],
             "culprit_labels": dd_rep["minimal_labels"],
             "is_multi_cause": dd_rep["is_multi_cause"],
-            "verified_1_minimal": dd_rep["verified_1_minimal"],
+            "verified_1_minimal": False if dd_rep_status == "budget_exhausted" else dd_rep["verified_1_minimal"],
+            "budget_exhausted": dd_rep_exhausted,
             "total_steps": k,
             "binary_search_forks": bisect_res["binary_search_forks"],
             "ddmin_trials": dd_rep["trials"],
@@ -432,15 +572,18 @@ def diagnose_stateful_pipeline(
             labels=labels,
             verify_minimality=True,
         )
+        dd_exhausted = bool(dd.get("budget_exhausted"))
+        dd_status = dd["status"]
         return {
-            "status": dd["status"],
+            "status": dd_status,
             "mode": "ddmin_non_monotonic_fallback",
             "reason": dd["reason"],
             "culprit_step": None,
             "culprit_steps": dd["minimal_factors"],
             "culprit_labels": dd["minimal_labels"],
             "is_multi_cause": dd["is_multi_cause"],
-            "verified_1_minimal": dd["verified_1_minimal"],
+            "verified_1_minimal": False if dd_status == "budget_exhausted" else dd["verified_1_minimal"],
+            "budget_exhausted": dd_exhausted,
             "total_steps": k,
             "binary_search_forks": bisect_res.get("binary_search_forks", 0),
             "ddmin_trials": dd["trials"],
@@ -448,7 +591,14 @@ def diagnose_stateful_pipeline(
             "ddmin": dd,
         }
 
-    return {**bisect_res, "mode": "bisect_unresolved", "culprit_steps": [], "culprit_labels": [], "ddmin": None}
+    return {
+        **bisect_res,
+        "mode": "bisect_unresolved",
+        "culprit_steps": [],
+        "culprit_labels": [],
+        "budget_exhausted": False,
+        "ddmin": None,
+    }
 
 
 def time_travel_intervene(
@@ -595,6 +745,20 @@ def attribute_who_and_when(
             "crs": crs,
         })
 
+    # Normalize CRS shares to sum to 1.0 (or all 0.0 when raw total is 0)
+    raw_crs_total = sum(row["crs"] for row in step_crs)
+    if raw_crs_total > 0.0:
+        norm_vals = [round(row["crs"] / raw_crs_total, 4) for row in step_crs]
+        diff = round(1.0 - sum(norm_vals), 4)
+        if diff != 0.0:
+            max_idx = max(range(len(norm_vals)), key=lambda i: step_crs[i]["crs"])
+            norm_vals[max_idx] = round(norm_vals[max_idx] + diff, 4)
+        for row, nv in zip(step_crs, norm_vals):
+            row["crs_normalized"] = nv
+    else:
+        for row in step_crs:
+            row["crs_normalized"] = 0.0
+
     # Contrastive pairs (wrong_step -> minimal_corrected_step) on clean prefix
     clean_prefix_states: list[dict[str, Any]] = [copy.deepcopy(initial_state)]
     pcur = copy.deepcopy(initial_state)
@@ -618,10 +782,20 @@ def attribute_who_and_when(
 
     # Aggregate agent-level CRS
     agent_scores: dict[str, float] = {}
+    agent_norm_scores: dict[str, float] = {}
     for row in step_crs:
-        agent_scores[row["agent"]] = round(agent_scores.get(row["agent"], 0.0) + row["crs"], 4)
+        ag = row["agent"]
+        agent_scores[ag] = round(agent_scores.get(ag, 0.0) + row["crs"], 4)
+        agent_norm_scores[ag] = round(agent_norm_scores.get(ag, 0.0) + row["crs_normalized"], 4)
     ranked_agents = sorted(
-        ({"agent": ag, "crs_total": sc} for ag, sc in agent_scores.items()),
+        (
+            {
+                "agent": ag,
+                "crs_total": sc,
+                "crs_normalized_total": agent_norm_scores[ag],
+            }
+            for ag, sc in agent_scores.items()
+        ),
         key=lambda x: (-x["crs_total"], x["agent"]),
     )
     who_agents = list(dict.fromkeys(agents[idx - 1] for idx in culprit_steps))
@@ -639,6 +813,13 @@ def attribute_who_and_when(
         "task_recovered": bool(joint_flip_ok),
         "reverse_check_reproduced": bool(joint_reverse_fail),
         "minimality_score": minimality,
+        "crs_methodology": (
+            "crs is a Marginal Causal Responsibility Score in [0, 1] combining "
+            "minimal-set cardinality share and leave-one-out marginal necessity; "
+            "under conjunctive multi-cause failures, raw crs values may sum to > 1.0. "
+            "crs_normalized rescales raw crs to sum to 1.0 (or 0.0 when all are zero). "
+            "This is NOT a full Monte Carlo Shapley value."
+        ),
         "step_crs": step_crs,
         "agent_responsibility": ranked_agents,
         "contrastive_pairs": contrastive_pairs,
@@ -791,6 +972,11 @@ def run_whowhen_attribution_benchmark() -> dict[str, Any]:
     n = len(scenarios)
     return {
         "benchmark": "whowhen-crs-v1",
+        "benchmark_scope": "synthetic_deterministic_6_scenarios",
+        "scope_note": (
+            "6-scenario offline synthetic deterministic attribution smoke benchmark "
+            "(NOT external ICML Who&When 127-case LLM benchmark)."
+        ),
         "total_scenarios": n,
         "baseline_last_step_heuristic": {
             "acc_agent": round(base_agent_ok / n, 4),

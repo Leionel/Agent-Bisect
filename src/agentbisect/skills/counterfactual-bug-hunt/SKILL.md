@@ -5,9 +5,9 @@ kind: swarm-skill
 teammate_mode: plan_mode
 fallback_mode: sequential_single_agent
 description: |
-  Counterfactual root-cause investigation and independent patch verification for Python or openJiuwen agent repositories via 12 universal MCP tools (including Who&When/ddmin CRS attribution, MCP supply-chain audit, and Dreaming memory forgetting checks).
-  Use when single-agent triage hits competing hypotheses, multi-cause interactions, or a candidate fix risks breaking normal behavior; escalates on demand while sharing one ledger and non-LLM verdicts.
-  Do not use for trivial syntax edits or unconfirmed live external writes without an isolated workspace.
+  Counterfactual root-cause investigation and independent patch verification for Python or openJiuwen agent repos via 12 universal MCP tools (Who&When/ddmin CRS attribution, MCP audit, Dreaming forgetting checks).
+  Use when triage hits competing hypotheses, multi-cause interactions, or fixes risking normal behavior; escalates on demand with non-LLM verdicts.
+  Do not use for trivial edits or unconfirmed external writes outside an isolated workspace.
 roles:
   - id: investigator
     kind: ai_agent
@@ -23,7 +23,7 @@ roles:
       - attribute_failure_causes
   - id: skeptic
     kind: ai_agent
-    purpose: Independently inspect the original task and traces before reviewing candidates, then design normal-case, multi-cause ddmin, and edge counterexamples while ruling out MCP tool poisoning.
+    purpose: Independently inspect task and traces, design normal-case, multi-cause ddmin, and edge counterexamples, and rule out MCP tool poisoning.
     skills: []
     tools:
       - scan_agent_repo
@@ -34,7 +34,7 @@ roles:
       - run_isolated_trial
   - id: verifier
     kind: ai_agent
-    purpose: Freeze assertions, run isolated original vs candidate vs reverse checks, verify memory forgetting hygiene, decide by non-LLM receipts, and export CI-safe pytest guards.
+    purpose: Freeze assertions, run original/candidate/reverse checks, verify memory forgetting, decide via non-LLM receipts, and export pytest guards.
     skills: []
     tools:
       - snapshot_workspace
@@ -70,7 +70,7 @@ roles:
 - `skill_display.md`：宿主 UI 展示用中英文名称与简介。
 - `workflow.md`：单 Agent 到三角色按需升级的 Mermaid 流程图、分步协议与验收标准。
 - `bind.md`：并行数、墙钟时间、Token 预算、只读安全边界与失败处理约定。
-- `dependencies.yaml`：9 个通用 `agentbisect-mcp` 工具依赖声明。
+- `dependencies.yaml`：12 个通用 `agentbisect-mcp` 工具依赖声明。
 - `roles/investigator.md`：调查者身份、成功标准、禁用/必做边界与输出模式。
 - `roles/skeptic.md`：质疑者独立复核身份、正常场景反例要求与输出模式。
 - `roles/verifier.md`：验证者非 LLM 裁决规范、撤回验证与回归导出要求。

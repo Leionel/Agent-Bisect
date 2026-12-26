@@ -38,7 +38,8 @@ from .investigator import InvestigationStore, run_investigation
 from .operators import execute_artifact_deep_scan
 from .parts import inspect
 from .patch_compete import GateCase, PatchCandidate, compete_patches
-from .regression_suite import RegressionSuiteRunner, build_postmortem_markdown
+from .postmortem import build_unified_postmortem
+from .regression_suite import RegressionSuiteRunner
 from .runner import GenericRunner, Manifest, load_callable
 from .runs import Interventions, diff_runs, _write_json
 from .sanitize import sanitize_path, sanitize_payload, sanitize_text, scan_for_secrets, scan_prompt_injection, strip_zero_width
@@ -1041,8 +1042,16 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             bundle_path = None
             if out_dir.is_dir():
                 bp = out_dir / "bundle.html"
-                bp.write_text(html_str, encoding="utf-8")
-                _write_json(out_dir / "redaction_receipt.json", receipt)
+                prev_bundle = bp.read_bytes() if bp.is_file() else None
+                try:
+                    bp.write_text(html_str, encoding="utf-8")
+                    _write_json(out_dir / "redaction_receipt.json", receipt)
+                except Exception:
+                    if prev_bundle is not None:
+                        bp.write_bytes(prev_bundle)
+                    else:
+                        bp.unlink(missing_ok=True)
+                    raise
                 bundle_path = str(bp)
             return JSONResponse(
                 {
@@ -2188,7 +2197,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             inv_id = request.path_params["inv_id"]
             loaded = inv_store.load(inv_id)
             all_invs = inv_store.list_all()
-            pm = build_postmortem_markdown(loaded, all_investigations=all_invs)
+            pm = build_unified_postmortem(loaded, all_investigations=all_invs)
             return JSONResponse(pm, headers={"Cache-Control": "no-store"})
         except FileNotFoundError as exc:
             return JSONResponse({"error": str(exc)}, 404)

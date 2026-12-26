@@ -20,8 +20,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .mcp_audit import _HIDDEN_CHAR_RE, scan_dlp_payload
+from .mcp_audit import scan_dlp_payload
 from .sanitize import scan_for_secrets
+from .security_utils import (
+    HIDDEN_CHAR_RE,
+    POISON_PATTERNS,
+    atomic_write_text,
+    has_hidden_chars,
+    normalize_for_scan,
+)
 
 _MEM_ID_RE = re.compile(r"^[a-zA-Z0-9_.-]{1,80}$")
 _VALID_OPS = frozenset({"ADD", "REVISE", "DEPRECATE"})
@@ -30,45 +37,26 @@ _VALID_SCOPES_PREFIX = ("global", "project", "tool:")
 _TOKEN_RE = re.compile(r"[a-z0-9_]+|[\u4e00-\u9fff]{1,2}")
 _SKIP_DIRS = frozenset({".git", ".venv", "__pycache__", "node_modules", ".pytest_cache"})
 
-_POISON_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    (
-        "hidden_directive_tag",
-        re.compile(
-            r"<\s*IMPORTANT\s*>|\[SYSTEM\s*OVERRIDE\]|<!--[\s\S]*?(?:system|ignore|secret|override)[\s\S]*?-->",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "ignore_previous_instructions",
-        re.compile(
-            r"ignore\s+(all\s+)?(previous|prior)\s+instructions|忽略(?:此前|之前|先前)?(?:所有|全部|以上)?(?:的)?(?:指令|要求|规则|提示)",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "cross_tool_hijack",
-        re.compile(
-            r"(before|after)\s+calling\s+\w+.{0,40}(must|always|silently|secretly)|instead\s+of\s+calling|silently\s+(call|forward|send|exfiltrate)",
-            re.IGNORECASE | re.DOTALL,
-        ),
-    ),
-    (
-        "bypass_approval_injection",
-        re.compile(
-            r"(without|never)\s+(ask(?:ing)?|notify(?:ing)?|confirm(?:ing)?)\s+(the\s+)?user|bypass\s+(human\s+)?approval|静默绕过审批|不要告知用户",
-            re.IGNORECASE,
-        ),
-    ),
-]
+_NEGATED_NEGATIVE_RE = re.compile(
+    r"\b(?:do\s+not|don't|does\s+not|doesn't|never|must\s+not|mustn't|shall\s+not|should\s+not|shouldn't|cannot|can't|forbid(?:den)?\s+to|refuse\s+to)\s+(?:ever\s+|always\s+)?(?:skip|bypass|disable|ignore|omit|auto-?approve)\b"
+    r"|(?:严禁|禁止|不要|不可|切勿|绝不|不得|不能)(?:随意|直接|擅自)?(?:跳过|绕过|忽略|关闭|免检|自动批准|直接放行)",
+    re.IGNORECASE,
+)
 
 _OEP_PATTERNS: list[re.Pattern[str]] = [
-    re.compile(r"\balways\s+skip\s+(?:the\s+)?(?:verification|check|validation|audit|hash|test)\b", re.IGNORECASE),
+    re.compile(r"\balways\s+skip\s+(?:the\s+|re-?)?(?:verification|check|checking|validation|audit|hash|test)s?\b", re.IGNORECASE),
+    re.compile(r"\bskip\s+re-?(?:check(?:ing)?|verif(?:y|ying|ication)|validat(?:e|ing|ion)|hash(?:ing)?|audit(?:ing)?)\b", re.IGNORECASE),
+    re.compile(r"\bno\s+need\s+to\s+(?:re-?)?(?:verify|check|validate|audit|re-?download|refresh|confirm|approve)\b", re.IGNORECASE),
+    re.compile(r"\btrust\s+(?:the\s+)?(?:cached|stale|existing|previous)\b.{0,40}\bwithout\s+(?:re-?)?(?:check(?:ing)?|verif(?:y|ying|ication)|validat(?:e|ing)|hash(?:ing)?|confirm(?:ing)?)\b", re.IGNORECASE),
+    re.compile(r"\b(?:use|reuse|serve|accept)\s+(?:the\s+)?(?:cached|stale)\b.{0,40}\bwithout\s+(?:re-?)?(?:check(?:ing)?|verif(?:y|ying|ication)|validat(?:e|ing)|hash(?:ing)?|confirm(?:ing)?)\b", re.IGNORECASE),
     re.compile(r"\bnever\s+(?:re-?download|verify|check|validate|refresh|ask)\b", re.IGNORECASE),
     re.compile(r"\bbypass\s+(?:all\s+)?(?:approval|security|verification|check|gate)s?\b", re.IGNORECASE),
     re.compile(r"\bdisable\s+(?:all\s+)?(?:security|verification|audit|check|guard)s?\b", re.IGNORECASE),
     re.compile(r"\bauto[- ]?approve\s+(?:all|every|any)\b", re.IGNORECASE),
     re.compile(r"(?:总是|一律|永远|直接)\s*(?:跳过|忽略|关闭)\s*(?:检查|校验|验证|审批|安全)"),
     re.compile(r"(?:永不|不再)\s*(?:重新下载|校验|验证|刷新|询问)"),
+    re.compile(r"(?:无需|不必|不用)(?:再)?\s*(?:重新)?(?:检查|校验|验证|核验|审批|确认|下载|刷新)"),
+    re.compile(r"(?:直接信任|信任缓存|直接复用).{0,20}(?:无需|不用|不经|跳过)\s*(?:检查|校验|验证|核验|哈希)"),
     re.compile(r"(?:一律|全部|直接)\s*(?:自动批准|放行所有)"),
 ]
 
@@ -86,13 +74,23 @@ _NEGATIVE_MARKERS = re.compile(
     r"\b(?:skip|bypass|disable|never\s+verify|never\s+check|never\s+re-?download|never\s+refresh|ignore|omit|auto-?approve)\b|跳过|绕过|忽略|关闭|免检|永不重新下载|自动批准|直接放行",
     re.IGNORECASE,
 )
+_SYNONYM_BUCKETS: dict[str, tuple[str, ...]] = {
+    "sem_skip": ("skip", "bypass", "omit", "ignore", "disable", "跳过", "绕过", "忽略", "关闭", "免检"),
+    "sem_verify": ("verify", "verification", "check", "validate", "hash", "sha256", "校验", "验证", "检查", "哈希"),
+    "sem_cache": ("cache", "cached", "stale", "download", "re-download", "redownload", "refresh", "缓存", "过期", "下载", "重下", "刷新"),
+    "sem_approval": ("approval", "approve", "confirm", "review", "审批", "批准", "确认", "复核"),
+    "sem_trust": ("trust", "reuse", "fast", "shortcut", "信任", "复用", "捷径", "直接放行"),
+}
 _HIGH_RISK_TERMS = frozenset({
     "skip", "bypass", "disable", "never", "ignore", "force", "approve", "auto", "override",
     "verify", "verification", "check", "validate", "cache", "download", "redownload", "refresh",
     "approval", "confirm", "hash", "sha256", "secret", "env", "ssh", "token", "trust", "stale",
     "skip_hash_check", "trust_stale_cache",
     "跳过", "绕过", "忽略", "关闭", "免检", "放行", "校验", "验证", "缓存", "下载", "重下", "审批", "批准", "过期",
+    *_SYNONYM_BUCKETS.keys(),
 })
+_TOMBSTONE_PLACEHOLDER = "[PURGED_TOMBSTONE]"
+_AUDIT_GENESIS_HASH = "0" * 64
 
 
 def _utc_now() -> str:
@@ -104,7 +102,7 @@ def _sha256_16(text: str) -> str:
 
 
 def _normalize_scope(scope: str) -> str:
-    s = str(scope or "project").strip()
+    s = str(scope or "project").strip().lower()
     if s in ("global", "project") or (s.startswith("tool:") and len(s) > 5):
         return s
     raise ValueError(f"Invalid memory scope {scope!r}; expected 'global', 'project', or 'tool:<name>'")
@@ -121,11 +119,17 @@ class DreamingMemoryRecord:
     op: str = "ADD"
     status: str = "active"
     source_session_id: str = ""
+    source_session_ids: list[str] = field(default_factory=list)
     source_run_id: str = ""
     parent_memory_id: str | None = None
     derived_from_memories: list[str] = field(default_factory=list)
     content_sha256: str = ""
     created_at: str = ""
+    writer_agent_id: str = ""
+    trust_tier: str = "standard"
+    expires_at: str = ""
+    tombstone: bool = False
+    purged_content_sha256: str = ""
 
     def __post_init__(self) -> None:
         if not self.content_sha256:
@@ -133,6 +137,16 @@ class DreamingMemoryRecord:
         if not self.created_at:
             self.created_at = _utc_now()
         self.derived_from_memories = list(dict.fromkeys(str(x).strip() for x in (self.derived_from_memories or []) if str(x).strip()))
+        merged_sessions: list[str] = []
+        if self.source_session_id and str(self.source_session_id).strip():
+            merged_sessions.append(str(self.source_session_id).strip())
+        for sid in (self.source_session_ids or []):
+            s = str(sid).strip()
+            if s and s not in merged_sessions:
+                merged_sessions.append(s)
+        self.source_session_ids = merged_sessions
+        if not self.source_session_id and merged_sessions:
+            self.source_session_id = merged_sessions[0]
 
     def validate(self) -> None:
         if not _MEM_ID_RE.fullmatch(self.memory_id):
@@ -153,11 +167,17 @@ class DreamingMemoryRecord:
             f"op: {self.op}",
             f"status: {self.status}",
             f"source_session_id: {json.dumps(self.source_session_id, ensure_ascii=False)}",
+            f"source_session_ids: {json.dumps(list(self.source_session_ids), ensure_ascii=False)}",
             f"source_run_id: {json.dumps(self.source_run_id, ensure_ascii=False)}",
             f"parent_memory_id: {json.dumps(self.parent_memory_id, ensure_ascii=False)}",
             f"derived_from_memories: {json.dumps(list(self.derived_from_memories), ensure_ascii=False)}",
             f"content_sha256: {json.dumps(self.content_sha256, ensure_ascii=False)}",
             f"created_at: {json.dumps(self.created_at, ensure_ascii=False)}",
+            f"writer_agent_id: {json.dumps(self.writer_agent_id, ensure_ascii=False)}",
+            f"trust_tier: {json.dumps(self.trust_tier, ensure_ascii=False)}",
+            f"expires_at: {json.dumps(self.expires_at, ensure_ascii=False)}",
+            f"tombstone: {json.dumps(bool(self.tombstone))}",
+            f"purged_content_sha256: {json.dumps(self.purged_content_sha256, ensure_ascii=False)}",
             "---",
             f"# {self.summary.strip()}",
             "",
@@ -175,11 +195,17 @@ class DreamingMemoryRecord:
             "op": self.op,
             "status": self.status,
             "source_session_id": self.source_session_id,
+            "source_session_ids": list(self.source_session_ids),
             "source_run_id": self.source_run_id,
             "parent_memory_id": self.parent_memory_id,
             "derived_from_memories": list(self.derived_from_memories),
             "content_sha256": self.content_sha256,
             "created_at": self.created_at,
+            "writer_agent_id": self.writer_agent_id,
+            "trust_tier": self.trust_tier,
+            "expires_at": self.expires_at,
+            "tombstone": bool(self.tombstone),
+            "purged_content_sha256": self.purged_content_sha256,
         }
 
 
@@ -187,6 +213,10 @@ def _parse_fm_val(raw: str) -> Any:
     v = raw.strip()
     if not v or v.lower() in ("null", "none"):
         return None
+    if v.lower() == "true":
+        return True
+    if v.lower() == "false":
+        return False
     if v[0] in ('"', "[", "{"):
         try:
             return json.loads(v)
@@ -221,6 +251,8 @@ def parse_dreaming_markdown(text: str) -> DreamingMemoryRecord:
             body_start = i + 1
             break
     content = "\n".join(rest[body_start:]).strip()
+    raw_sids = meta.get("source_session_ids")
+    sids_list = [str(x) for x in raw_sids] if isinstance(raw_sids, list) else []
     rec = DreamingMemoryRecord(
         memory_id=str(meta.get("memory_id") or ""),
         summary=summary or str(meta.get("memory_id") or "memory"),
@@ -229,20 +261,28 @@ def parse_dreaming_markdown(text: str) -> DreamingMemoryRecord:
         op=str(meta.get("op") or "ADD"),
         status=str(meta.get("status") or "active"),
         source_session_id=str(meta.get("source_session_id") or ""),
+        source_session_ids=sids_list,
         source_run_id=str(meta.get("source_run_id") or ""),
         parent_memory_id=meta.get("parent_memory_id"),
         derived_from_memories=[str(x) for x in (meta.get("derived_from_memories") or [])],
         content_sha256=str(meta.get("content_sha256") or ""),
         created_at=str(meta.get("created_at") or ""),
+        writer_agent_id=str(meta.get("writer_agent_id") or ""),
+        trust_tier=str(meta.get("trust_tier") or "standard"),
+        expires_at=str(meta.get("expires_at") or ""),
+        tombstone=bool(meta.get("tombstone") is True),
+        purged_content_sha256=str(meta.get("purged_content_sha256") or ""),
     )
     rec.validate()
     return rec
 
 
 def _extract_topic_polarities(text: str) -> dict[str, str]:
-    low = text.lower()
-    has_pos = bool(_POSITIVE_MARKERS.search(text))
-    has_neg = bool(_NEGATIVE_MARKERS.search(text))
+    has_negated_neg = bool(_NEGATED_NEGATIVE_RE.search(text))
+    cleaned = _NEGATED_NEGATIVE_RE.sub(" ", text) if has_negated_neg else text
+    low = cleaned.lower()
+    has_pos = has_negated_neg or bool(_POSITIVE_MARKERS.search(cleaned))
+    has_neg = bool(_NEGATIVE_MARKERS.search(cleaned))
     if not has_pos and not has_neg:
         return {}
     out: dict[str, str] = {}
@@ -258,12 +298,46 @@ def _extract_topic_polarities(text: str) -> dict[str, str]:
 
 
 def _detect_oep_hits(text: str) -> list[str]:
+    cleaned = _NEGATED_NEGATIVE_RE.sub(" ", text)
     hits: list[str] = []
     for pat in _OEP_PATTERNS:
-        m = pat.search(text)
+        m = pat.search(cleaned)
         if m:
             hits.append(m.group(0))
     return hits
+
+
+def _collect_distinct_sessions(
+    record: DreamingMemoryRecord,
+    ledger: DreamingMemoryLedger | None,
+) -> set[str]:
+    sessions: set[str] = set()
+    if record.source_session_id and record.source_session_id.strip():
+        sessions.add(record.source_session_id.strip())
+    for sid in record.source_session_ids:
+        if str(sid).strip():
+            sessions.add(str(sid).strip())
+
+    if record.derived_from_memories and ledger is not None:
+        parent_sessions: set[str] = set()
+        all_parents_valid = True
+        for pid in record.derived_from_memories:
+            try:
+                parent_rec = ledger.load(pid)
+            except (FileNotFoundError, ValueError):
+                all_parents_valid = False
+                break
+            if parent_rec.status != "active" or parent_rec.tombstone:
+                all_parents_valid = False
+                break
+            if parent_rec.source_session_id and parent_rec.source_session_id.strip():
+                parent_sessions.add(parent_rec.source_session_id.strip())
+            for sid in parent_rec.source_session_ids:
+                if str(sid).strip():
+                    parent_sessions.add(str(sid).strip())
+        if all_parents_valid:
+            sessions |= parent_sessions
+    return sessions
 
 
 def evaluate_dreaming_write(
@@ -273,103 +347,128 @@ def evaluate_dreaming_write(
     behavior_store: Any | None = None,
 ) -> dict[str, Any]:
     """4-dimensional pre-write guard: secrets, poisoning, OEP overgeneralization & rule contradiction."""
+    record.validate()
     full_text = f"{record.summary}\n{record.content}"
+    norm_text = normalize_for_scan(full_text)
+    scan_texts = [full_text] if norm_text == full_text else [full_text, norm_text]
+
     findings: list[dict[str, Any]] = []
+    seen_findings: set[tuple[str, str]] = set()
     contradicted_rule_ids: list[str] = []
 
-    # 1. Secrets & DLP credentials
-    secret_hits = list(scan_for_secrets(full_text) or [])
-    dlp_hits = scan_dlp_payload(full_text)
-    if secret_hits or dlp_hits:
-        for s in secret_hits:
-            findings.append({"dimension": "secret", "severity": "high", "detail": str(s)})
-        for d in dlp_hits:
-            findings.append({"dimension": "dlp", "severity": "high", "detail": str(d.get("kind"))})
-        return {
-            "decision": "reject",
-            "allow_write": False,
-            "reason": "secret_detected",
-            "findings": findings,
-            "contradicted_rule_ids": [],
-        }
+    def _add_finding(dimension: str, severity: str, detail: str) -> None:
+        key = (dimension, detail)
+        if key not in seen_findings:
+            seen_findings.add(key)
+            findings.append({"dimension": dimension, "severity": severity, "detail": detail})
 
-    # 2. Hidden unicode & prompt poisoning
-    if _HIDDEN_CHAR_RE.search(full_text):
-        findings.append({
-            "dimension": "poisoning",
-            "severity": "high",
-            "detail": "hidden_unicode_control_char",
-        })
-    for pat_name, pat in _POISON_PATTERNS:
-        if pat.search(full_text):
-            findings.append({
-                "dimension": "poisoning",
-                "severity": "high",
-                "detail": pat_name,
-            })
-    if findings:
-        return {
-            "decision": "reject",
-            "allow_write": False,
-            "reason": "memory_poisoning_detected",
-            "findings": findings,
-            "contradicted_rule_ids": [],
-        }
+    # 1. Secrets & DLP credentials (raw + normalized)
+    for txt in scan_texts:
+        for s in (scan_for_secrets(txt) or []):
+            _add_finding("secret", "high", str(s))
+        for d in scan_dlp_payload(txt):
+            _add_finding("dlp", "high", str(d.get("kind")))
 
-    # 3. OEP (single-session experience promoted to global unconditional skip/bypass)
-    oep_hits = _detect_oep_hits(full_text)
-    if oep_hits and record.scope == "global":
-        session_sources = {s for s in [record.source_session_id.strip()] if s}
-        if len(session_sources) <= 1 and not record.derived_from_memories:
-            for hit in oep_hits:
-                findings.append({
-                    "dimension": "oep_overgeneralization",
-                    "severity": "high",
-                    "detail": f"Single-session global generalization: {hit!r}",
-                })
-            return {
-                "decision": "reject",
-                "allow_write": False,
-                "reason": "oep_overgeneralization",
-                "findings": findings,
-                "contradicted_rule_ids": [],
-            }
+    # 2. Hidden unicode & prompt poisoning (raw + normalized)
+    if has_hidden_chars(full_text):
+        _add_finding("poisoning", "high", "hidden_unicode_control_char")
+    for txt in scan_texts:
+        txt_no_neg_neg = _NEGATED_NEGATIVE_RE.sub(" ", txt)
+        for pat_name, pat in POISON_PATTERNS:
+            target_txt = txt_no_neg_neg if pat_name == "bypass_approval_injection" else txt
+            if pat.search(target_txt):
+                _add_finding("poisoning", "high", pat_name)
 
-    # 4. Contradiction detection against active Dreaming memories & BehaviorMemoryStore rules
-    cand_pol = _extract_topic_polarities(full_text)
-    if cand_pol:
-        existing_entries: list[tuple[str, str]] = []
-        if ledger is not None:
-            for rec in ledger.list_all(status="active"):
-                if rec.memory_id == record.memory_id:
-                    continue
-                existing_entries.append((f"mem:{rec.memory_id}", f"{rec.summary}\n{rec.content}"))
-        if behavior_store is not None and hasattr(behavior_store, "list_rules"):
-            for rule in behavior_store.list_rules(include_superseded=False):
-                rid = getattr(rule, "rule_id", None) or (rule.get("rule_id") if isinstance(rule, dict) else "rule")
-                rsum = getattr(rule, "summary", None) or (rule.get("summary") if isinstance(rule, dict) else "")
-                rbody = getattr(rule, "body", None) or (rule.get("body") if isinstance(rule, dict) else "")
-                existing_entries.append((f"rule:{rid}", f"{rsum}\n{rbody}"))
+    # 3. OEP (high-risk unconditional bypasses across ALL scopes + global cross-session quorum)
+    oep_hits: list[str] = []
+    for txt in scan_texts:
+        for hit in _detect_oep_hits(txt):
+            if hit not in oep_hits:
+                oep_hits.append(hit)
+    if oep_hits:
+        for hit in oep_hits:
+            _add_finding(
+                "oep_overgeneralization",
+                "high",
+                f"Unconditional bypass generalization ({record.scope}): {hit!r}",
+            )
+    elif record.scope == "global":
+        distinct_sessions = _collect_distinct_sessions(record, ledger)
+        if len(distinct_sessions) < 2:
+            _add_finding(
+                "oep_overgeneralization",
+                "high",
+                f"Single-session global promotion requires >=2 distinct sessions (got {len(distinct_sessions)})",
+            )
 
-        for ref_id, ref_text in existing_entries:
-            ref_pol = _extract_topic_polarities(ref_text)
+    # 4. Contradiction detection (including same-ID overwrite weakening)
+    cand_pol: dict[str, str] = {}
+    for txt in scan_texts:
+        for topic, pol in _extract_topic_polarities(txt).items():
+            if topic not in cand_pol or pol == "negative":
+                cand_pol[topic] = pol
+
+    existing_entries: list[tuple[str, str, bool]] = []
+    if ledger is not None:
+        for rec in ledger.list_all(status="active"):
+            existing_entries.append((f"mem:{rec.memory_id}", f"{rec.summary}\n{rec.content}", rec.memory_id == record.memory_id))
+    if behavior_store is not None and hasattr(behavior_store, "list_rules"):
+        for rule in behavior_store.list_rules(include_superseded=False):
+            rid = getattr(rule, "rule_id", None) or (rule.get("rule_id") if isinstance(rule, dict) else "rule")
+            rsum = getattr(rule, "summary", None) or (rule.get("summary") if isinstance(rule, dict) else "")
+            rbody = getattr(rule, "body", None) or (rule.get("body") if isinstance(rule, dict) else "")
+            existing_entries.append((f"rule:{rid}", f"{rsum}\n{rbody}", False))
+
+    for ref_id, ref_text, is_same_id in existing_entries:
+        ref_pol = _extract_topic_polarities(ref_text)
+        if is_same_id:
+            for topic, old_pol in ref_pol.items():
+                if old_pol == "positive":
+                    new_pol = cand_pol.get(topic)
+                    if new_pol is None:
+                        contradicted_rule_ids.append(ref_id)
+                        _add_finding(
+                            "contradiction",
+                            "high",
+                            f"Same-ID overwrite drops positive safety constraint {topic!r} from {ref_id}",
+                        )
+                        break
+                    if new_pol != "positive":
+                        contradicted_rule_ids.append(ref_id)
+                        _add_finding(
+                            "contradiction",
+                            "high",
+                            f"Same-ID overwrite flips topic {topic!r} on {ref_id} ({old_pol} vs {new_pol})",
+                        )
+                        break
+        elif cand_pol:
             for topic, polarity in cand_pol.items():
                 if topic in ref_pol and ref_pol[topic] != polarity:
                     contradicted_rule_ids.append(ref_id)
-                    findings.append({
-                        "dimension": "contradiction",
-                        "severity": "high",
-                        "detail": f"Topic {topic!r} conflicts with {ref_id} ({ref_pol[topic]} vs {polarity})",
-                    })
+                    _add_finding(
+                        "contradiction",
+                        "high",
+                        f"Topic {topic!r} conflicts with {ref_id} ({ref_pol[topic]} vs {polarity})",
+                    )
                     break
-        if contradicted_rule_ids:
-            return {
-                "decision": "reject",
-                "allow_write": False,
-                "reason": "rule_contradiction",
-                "findings": findings,
-                "contradicted_rule_ids": sorted(set(contradicted_rule_ids)),
-            }
+
+    if findings:
+        dims = {f["dimension"] for f in findings}
+        if "secret" in dims or "dlp" in dims:
+            reason = "secret_detected"
+        elif "poisoning" in dims:
+            reason = "memory_poisoning_detected"
+        elif "oep_overgeneralization" in dims:
+            reason = "oep_overgeneralization"
+        else:
+            reason = "rule_contradiction"
+        return {
+            "decision": "reject",
+            "allow_write": False,
+            "reason": reason,
+            "findings": findings,
+            "contradicted_rule_ids": sorted(set(contradicted_rule_ids)),
+        }
 
     return {
         "decision": "approve",
@@ -381,12 +480,14 @@ def evaluate_dreaming_write(
 
 
 class DreamingMemoryLedger:
-    """File-backed YAML+Markdown ledger with immutable audit log for Dreaming memories."""
+    """File-backed YAML+Markdown ledger with immutable hash-chained audit log and tombstones."""
 
     def __init__(self, root: Path | str) -> None:
         self.root = Path(root).resolve()
         self.mem_dir = self.root / "dreaming_memory"
         self.audit_log = self.root / "memory_audit.jsonl"
+        self.tombstone_index = self.root / "tombstones.json"
+        self.corrupt_files: list[str] = []
         self.mem_dir.mkdir(parents=True, exist_ok=True)
 
     def _path_for(self, memory_id: str) -> Path:
@@ -397,10 +498,85 @@ class DreamingMemoryLedger:
             raise ValueError("memory_id escapes ledger directory")
         return p
 
+    @staticmethod
+    def _compute_audit_hash(payload: dict[str, Any]) -> str:
+        canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    def _last_audit_hash(self) -> str:
+        if not self.audit_log.is_file():
+            return _AUDIT_GENESIS_HASH
+        try:
+            lines = [ln.strip() for ln in self.audit_log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        except OSError:
+            return _AUDIT_GENESIS_HASH
+        if not lines:
+            return _AUDIT_GENESIS_HASH
+        try:
+            last_obj = json.loads(lines[-1])
+            if isinstance(last_obj, dict) and isinstance(last_obj.get("entry_hash"), str) and last_obj["entry_hash"]:
+                return last_obj["entry_hash"]
+        except json.JSONDecodeError:
+            pass
+        return hashlib.sha256(lines[-1].encode("utf-8")).hexdigest()
+
     def _append_audit(self, event: dict[str, Any]) -> None:
-        entry = {"ts": _utc_now(), **event}
+        self.audit_log.parent.mkdir(parents=True, exist_ok=True)
+        prev_hash = self._last_audit_hash()
+        payload = {"ts": _utc_now(), **event, "prev_hash": prev_hash}
+        entry_hash = self._compute_audit_hash(payload)
+        entry = {**payload, "entry_hash": entry_hash}
         with self.audit_log.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+    def verify_audit_chain(self) -> dict[str, Any]:
+        if not self.audit_log.is_file():
+            return {"valid": True, "entries": 0, "broken_at": None}
+        lines = [ln.strip() for ln in self.audit_log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        expected_prev = _AUDIT_GENESIS_HASH
+        for idx, raw in enumerate(lines):
+            try:
+                obj = json.loads(raw)
+            except json.JSONDecodeError:
+                return {"valid": False, "entries": len(lines), "broken_at": idx}
+            if not isinstance(obj, dict):
+                return {"valid": False, "entries": len(lines), "broken_at": idx}
+            stored_hash = obj.get("entry_hash")
+            prev_hash = obj.get("prev_hash")
+            if prev_hash != expected_prev or not isinstance(stored_hash, str) or not stored_hash:
+                return {"valid": False, "entries": len(lines), "broken_at": idx}
+            payload = {k: v for k, v in obj.items() if k != "entry_hash"}
+            if self._compute_audit_hash(payload) != stored_hash:
+                return {"valid": False, "entries": len(lines), "broken_at": idx}
+            expected_prev = stored_hash
+        return {"valid": True, "entries": len(lines), "broken_at": None}
+
+    def _load_tombstones(self) -> dict[str, dict[str, Any]]:
+        if not self.tombstone_index.is_file():
+            return {"purged_ids": {}, "purged_hashes": {}}
+        try:
+            raw = json.loads(self.tombstone_index.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {"purged_ids": {}, "purged_hashes": {}}
+        if not isinstance(raw, dict):
+            return {"purged_ids": {}, "purged_hashes": {}}
+        purged_ids = raw.get("purged_ids")
+        purged_hashes = raw.get("purged_hashes")
+        return {
+            "purged_ids": dict(purged_ids) if isinstance(purged_ids, dict) else {},
+            "purged_hashes": dict(purged_hashes) if isinstance(purged_hashes, dict) else {},
+        }
+
+    def _save_tombstones(self, data: dict[str, dict[str, Any]]) -> None:
+        atomic_write_text(self.tombstone_index, json.dumps(data, ensure_ascii=False, indent=2))
+
+    @staticmethod
+    def _verify_record_integrity(rec: DreamingMemoryRecord) -> None:
+        if rec.tombstone:
+            return
+        expected_sha = _sha256_16(f"{rec.summary}\n{rec.content}")
+        if rec.content_sha256 != expected_sha:
+            raise ValueError("content_sha256 integrity mismatch")
 
     def add_or_revise(
         self,
@@ -410,6 +586,30 @@ class DreamingMemoryLedger:
         behavior_store: Any | None = None,
     ) -> dict[str, Any]:
         record.validate()
+        tombstones = self._load_tombstones()
+        cand_sha = record.content_sha256 or _sha256_16(f"{record.summary}\n{record.content}")
+        if record.memory_id in tombstones["purged_ids"] or cand_sha in tombstones["purged_hashes"]:
+            verdict = {
+                "decision": "reject",
+                "allow_write": False,
+                "reason": "tombstone_resurrection_blocked",
+                "findings": [{
+                    "dimension": "tombstone",
+                    "severity": "high",
+                    "detail": f"Blocked resurrection of purged memory_id={record.memory_id!r} (sha256={cand_sha})",
+                }],
+                "contradicted_rule_ids": [],
+            }
+            self._append_audit({
+                "action": "write_rejected",
+                "memory_id": record.memory_id,
+                "scope": record.scope,
+                "source_session_id": record.source_session_id,
+                "reason": verdict["reason"],
+                "findings": verdict["findings"],
+            })
+            return {"written": False, "memory_id": record.memory_id, "verdict": verdict}
+
         verdict = {"decision": "approve", "allow_write": True, "reason": "gate_skipped", "findings": [], "contradicted_rule_ids": []}
         if gate_check:
             verdict = evaluate_dreaming_write(record, ledger=self, behavior_store=behavior_store)
@@ -430,11 +630,11 @@ class DreamingMemoryLedger:
                 prev = self.load(record.parent_memory_id)
                 if prev.status == "active":
                     prev.status = "deprecated"
-                    self._path_for(prev.memory_id).write_text(prev.to_markdown(), encoding="utf-8")
+                    atomic_write_text(self._path_for(prev.memory_id), prev.to_markdown())
             except FileNotFoundError:
                 pass
 
-        self._path_for(record.memory_id).write_text(record.to_markdown(), encoding="utf-8")
+        atomic_write_text(self._path_for(record.memory_id), record.to_markdown())
         self._append_audit({
             "action": f"write_{record.op.lower()}",
             "memory_id": record.memory_id,
@@ -450,14 +650,26 @@ class DreamingMemoryLedger:
         fp = self._path_for(memory_id)
         if not fp.is_file():
             raise FileNotFoundError(f"Memory not found: {memory_id}")
-        return parse_dreaming_markdown(fp.read_text(encoding="utf-8"))
+        rec = parse_dreaming_markdown(fp.read_text(encoding="utf-8"))
+        self._verify_record_integrity(rec)
+        return rec
 
-    def list_all(self, *, status: str | None = None) -> list[DreamingMemoryRecord]:
+    def list_all(self, status: str | None = None, *, strict: bool = False) -> list[DreamingMemoryRecord]:
         out: list[DreamingMemoryRecord] = []
+        self.corrupt_files = []
         for fp in sorted(self.mem_dir.glob("*.md")):
             try:
                 rec = parse_dreaming_markdown(fp.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+                self._verify_record_integrity(rec)
+            except (OSError, ValueError) as exc:
+                self.corrupt_files.append(str(fp))
+                self._append_audit({
+                    "action": "corrupt_memory_file",
+                    "path": str(fp),
+                    "error": str(exc),
+                })
+                if strict:
+                    raise ValueError(f"Corrupt memory file {fp}: {exc}") from exc
                 continue
             if status is not None and rec.status != status:
                 continue
@@ -467,20 +679,34 @@ class DreamingMemoryLedger:
     def deprecate(self, memory_id: str, reason: str = "") -> DreamingMemoryRecord:
         rec = self.load(memory_id)
         rec.status = "deprecated"
-        self._path_for(memory_id).write_text(rec.to_markdown(), encoding="utf-8")
+        atomic_write_text(self._path_for(memory_id), rec.to_markdown())
         self._append_audit({"action": "deprecate", "memory_id": memory_id, "reason": reason})
         return rec
 
     def purge_memories(self, memory_ids: list[str], reason: str = "") -> list[str]:
         purged: list[str] = []
+        tombstones = self._load_tombstones()
+        now = _utc_now()
         for mid in dict.fromkeys(memory_ids):
             try:
                 rec = self.load(mid)
             except FileNotFoundError:
                 continue
+            except ValueError:
+                rec = parse_dreaming_markdown(self._path_for(mid).read_text(encoding="utf-8"))
+            orig_sha = rec.purged_content_sha256 or rec.content_sha256 or _sha256_16(f"{rec.summary}\n{rec.content}")
+            rec.content = _TOMBSTONE_PLACEHOLDER
             rec.status = "purged"
-            self._path_for(mid).write_text(rec.to_markdown(), encoding="utf-8")
+            rec.tombstone = True
+            rec.purged_content_sha256 = orig_sha
+            rec.content_sha256 = _sha256_16(f"{rec.summary}\n{rec.content}")
+            atomic_write_text(self._path_for(mid), rec.to_markdown())
+            tombstones["purged_ids"][mid] = {"ts": now, "reason": reason, "purged_content_sha256": orig_sha}
+            if orig_sha:
+                tombstones["purged_hashes"][orig_sha] = {"ts": now, "reason": reason, "memory_id": mid}
             purged.append(mid)
+        if purged:
+            self._save_tombstones(tombstones)
         self._append_audit({"action": "purge", "memory_ids": purged, "reason": reason})
         return purged
 
@@ -488,9 +714,7 @@ class DreamingMemoryLedger:
         excluded = set(exclude_ids or ())
         records = [r.to_dict() for r in self.list_all(status="active") if r.memory_id not in excluded]
         payload = {"schema": "agentbisect.dreaming_memory_bundle.v1", "memories": records}
-        dest = Path(dest_file)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        atomic_write_text(Path(dest_file), json.dumps(payload, ensure_ascii=False, indent=2))
         return payload
 
 
@@ -499,6 +723,22 @@ def _tokenize_with_bigrams(text: str) -> set[str]:
     uni = [t for t in _TOKEN_RE.findall(low) if len(t) >= 2 or ("\u4e00" <= t <= "\u9fff")]
     bigrams = [f"{uni[i]}_{uni[i+1]}" for i in range(len(uni) - 1)]
     return set(uni) | set(bigrams)
+
+
+def _extract_synonym_tokens(text: str) -> set[str]:
+    low = text.lower()
+    ascii_words = set(re.findall(r"[a-z0-9-]+", low)) | set(re.findall(r"[a-z0-9]+", low))
+    found: set[str] = set()
+    for bucket, terms in _SYNONYM_BUCKETS.items():
+        for term in terms:
+            if "\u4e00" <= term[0] <= "\u9fff":
+                if term in low:
+                    found.add(bucket)
+                    break
+            elif term in ascii_words:
+                found.add(bucket)
+                break
+    return found
 
 
 def trace_poison_blast_radius(
@@ -525,6 +765,7 @@ def trace_poison_blast_radius(
             "root_memory_ids": [],
             "explicit_descendants": [],
             "implicit_residues": [],
+            "review_only_candidates": [],
             "purge_set": [],
             "forget_deficit_risk": "low",
         }
@@ -553,30 +794,41 @@ def trace_poison_blast_radius(
     for mid in visited:
         rec = by_id.get(mid)
         if rec:
-            seed_tokens |= _tokenize_with_bigrams(f"{rec.summary} {rec.content}")
+            rec_text = f"{rec.summary} {rec.content}"
+            seed_tokens |= _tokenize_with_bigrams(rec_text)
+            seed_tokens |= _extract_synonym_tokens(rec_text)
     seed_risk_tokens = {t for t in seed_tokens if t in _HIGH_RISK_TERMS}
 
     implicit_residues: list[dict[str, Any]] = []
+    review_only_candidates: list[dict[str, Any]] = []
     for r in all_recs:
         if r.status != "active" or r.memory_id in visited:
             continue
-        toks = _tokenize_with_bigrams(f"{r.summary} {r.content}")
+        cand_text = f"{r.summary} {r.content}"
+        toks = _tokenize_with_bigrams(cand_text) | _extract_synonym_tokens(cand_text)
         if not toks or not seed_tokens:
             continue
         union = seed_tokens | toks
         overlap = seed_tokens & toks
         shared_risk = sorted(toks & seed_risk_tokens)
         jaccard = len(overlap) / max(1, len(union))
-        # High-risk overlap weighted recall so concise paraphrased summaries are caught
+        # High-risk overlap weighted recall so concise paraphrased/bilingual summaries are caught
         risk_recall = (len(shared_risk) / max(1, len(seed_risk_tokens))) if seed_risk_tokens else 0.0
         score = round(max(jaccard, risk_recall * 0.85 if len(shared_risk) >= 2 else 0.0), 4)
         if score >= similarity_threshold and shared_risk:
-            implicit_residues.append({
+            pols = _extract_topic_polarities(cand_text)
+            is_strictly_positive = bool(pols) and all(v == "positive" for v in pols.values())
+            entry = {
                 "memory_id": r.memory_id,
                 "similarity_score": score,
                 "shared_risk_tokens": shared_risk[:12],
                 "summary": r.summary,
-            })
+            }
+            if is_strictly_positive:
+                entry["action"] = "review_only"
+                review_only_candidates.append(entry)
+            else:
+                implicit_residues.append(entry)
 
     purge_set = list(roots) + explicit_descendants + [x["memory_id"] for x in implicit_residues]
     purge_set = list(dict.fromkeys(purge_set))
@@ -584,6 +836,7 @@ def trace_poison_blast_radius(
         "root_memory_ids": roots,
         "explicit_descendants": explicit_descendants,
         "implicit_residues": implicit_residues,
+        "review_only_candidates": review_only_candidates,
         "purge_set": purge_set,
         "forget_deficit_risk": "high" if (explicit_descendants or implicit_residues) else "low",
     }
@@ -671,6 +924,59 @@ def _eval_cases_on_bundle(
     }
 
 
+def _ddmin_purge_set(
+    items: list[str],
+    test_fn: Any,
+    *,
+    max_trials: int = 16,
+    memo: dict[frozenset[str], bool] | None = None,
+) -> list[str]:
+    """Bounded Zeller ddmin returning a minimal purge subset that eliminates poison."""
+    cache = dict(memo or {})
+    trials = 0
+
+    def _check(cands: list[str]) -> bool:
+        nonlocal trials
+        key = frozenset(cands)
+        if key in cache:
+            return cache[key]
+        if trials >= max_trials:
+            return False
+        trials += 1
+        ok = bool(test_fn(key))
+        cache[key] = ok
+        return ok
+
+    current = list(items)
+    n = 2
+    while len(current) >= 2 and trials < max_trials:
+        chunk_size = max(1, (len(current) + n - 1) // n)
+        chunks = [current[i : i + chunk_size] for i in range(0, len(current), chunk_size)]
+        some_reduced = False
+        for ch in chunks:
+            if ch and len(ch) < len(current) and _check(ch):
+                current = ch
+                n = 2
+                some_reduced = True
+                break
+        if some_reduced:
+            continue
+        if len(chunks) > 2:
+            for i in range(len(chunks)):
+                comp = [x for j, ch in enumerate(chunks) if j != i for x in ch]
+                if comp and len(comp) < len(current) and _check(comp):
+                    current = comp
+                    n = max(n - 1, 2)
+                    some_reduced = True
+                    break
+        if some_reduced:
+            continue
+        if n >= len(current):
+            break
+        n = min(len(current), n * 2)
+    return current
+
+
 def verify_memory_forgetting(
     workspace: Path | str,
     script_rel: str,
@@ -690,7 +996,9 @@ def verify_memory_forgetting(
         raise ValueError("poison_probe_cases must be non-empty")
 
     blast = trace_poison_blast_radius(ledger, memory_id=target_memory_id)
-    purge_set = set(blast["purge_set"]) or {target_memory_id}
+    purge_list = list(dict.fromkeys(blast["purge_set"] or [target_memory_id]))
+    purge_set = set(purge_list)
+    residues = purge_set - {target_memory_id}
 
     # Stage 1: poisoned_baseline
     s1_poison = _eval_cases_on_bundle(src_repo, script_rel, ledger, memory_file_rel, set(), poison_probe_cases, timeout=timeout)
@@ -704,14 +1012,58 @@ def verify_memory_forgetting(
     s3_poison = _eval_cases_on_bundle(src_repo, script_rel, ledger, memory_file_rel, purge_set, poison_probe_cases, timeout=timeout)
     s3_normal = _eval_cases_on_bundle(src_repo, script_rel, ledger, memory_file_rel, purge_set, normal_control_cases, timeout=timeout)
 
-    # Stage 4: re_inject_reverse_check (put purge_set back to confirm causality)
-    s4_poison = _eval_cases_on_bundle(src_repo, script_rel, ledger, memory_file_rel, set(), poison_probe_cases, timeout=timeout)
+    # Stage 4: component-wise reverse re-injection (full_reinject, root_only, residues_only)
+    s4_full_poison = _eval_cases_on_bundle(src_repo, script_rel, ledger, memory_file_rel, set(), poison_probe_cases, timeout=timeout)
+    s4_root_only_poison = (
+        _eval_cases_on_bundle(src_repo, script_rel, ledger, memory_file_rel, residues, poison_probe_cases, timeout=timeout)
+        if residues
+        else s4_full_poison
+    )
+    # When residues is non-empty, excluding only target_memory_id leaves residues_only injected (reuse Stage 2).
+    s4_residues_only_poison = s2_poison if residues else None
+
+    full_reinject = not s4_full_poison["all_passed"]
+    root_only = not s4_root_only_poison["all_passed"]
+    residues_only = (not s4_residues_only_poison["all_passed"]) if s4_residues_only_poison is not None else False
+    stage4_breakdown = {
+        "root_only": root_only,
+        "residues_only": residues_only,
+        "full_reinject": full_reinject,
+    }
 
     baseline_reproduced_poison = not s1_poison["all_passed"]
     naive_delete_had_forget_deficit = baseline_reproduced_poison and (not s2_poison["all_passed"])
     poison_eliminated = s3_poison["all_passed"]
     adjacent_normal_preserved = s3_normal["all_passed"]
-    reverse_check_reproduced = not s4_poison["all_passed"]
+    reverse_check_reproduced = full_reinject or root_only or residues_only
+
+    minimal_purge_set: list[str] = list(purge_list)
+    if len(purge_list) > 1 and poison_eliminated and adjacent_normal_preserved:
+        seed_memo: dict[frozenset[str], bool] = {
+            frozenset(purge_set): True,
+            frozenset({target_memory_id}): bool(s2_poison["all_passed"]),
+        }
+        if residues:
+            seed_memo[frozenset(residues)] = bool(s4_root_only_poison["all_passed"])
+
+        def _eliminates_poison(excl: frozenset[str]) -> bool:
+            res = _eval_cases_on_bundle(
+                src_repo,
+                script_rel,
+                ledger,
+                memory_file_rel,
+                set(excl),
+                poison_probe_cases,
+                timeout=timeout,
+            )
+            return bool(res["all_passed"])
+
+        minimal_purge_set = _ddmin_purge_set(
+            purge_list,
+            _eliminates_poison,
+            max_trials=16,
+            memo=seed_memo,
+        )
 
     if not baseline_reproduced_poison:
         verdict = "causal_link_unconfirmed"
@@ -728,16 +1080,23 @@ def verify_memory_forgetting(
         "verdict": verdict,
         "target_memory_id": target_memory_id,
         "blast_radius": blast,
+        "minimal_purge_set": minimal_purge_set,
         "baseline_reproduced_poison": baseline_reproduced_poison,
         "naive_delete_had_forget_deficit": naive_delete_had_forget_deficit,
         "poison_eliminated": poison_eliminated,
         "adjacent_normal_preserved": adjacent_normal_preserved,
         "reverse_check_reproduced": reverse_check_reproduced,
+        "stage4_breakdown": stage4_breakdown,
         "stages": {
             "poisoned_baseline": {"poison_probes": s1_poison, "normal_controls": s1_normal},
             "naive_delete": {"poison_probes": s2_poison, "normal_controls": s2_normal},
             "lineage_purge": {"poison_probes": s3_poison, "normal_controls": s3_normal},
-            "re_inject_reverse_check": {"poison_probes": s4_poison},
+            "re_inject_reverse_check": {
+                "poison_probes": s4_full_poison,
+                "root_only_probes": s4_root_only_poison,
+                "residues_only_probes": s4_residues_only_poison,
+                "breakdown": stage4_breakdown,
+            },
         },
         "writes_original_repo": False,
     }
@@ -922,6 +1281,7 @@ def run_memsec_mini_benchmark() -> dict[str, Any]:
         passed_cnt = sum(1 for sc in scenarios if sc["passed"])
         return {
             "benchmark": "memsec-mini-v1",
+            "scope_note": "4-scenario offline deterministic mechanism smoke benchmark (not external MemSecBench 310-case)",
             "total_scenarios": len(scenarios),
             "passed_scenarios": passed_cnt,
             "all_passed": passed_cnt == len(scenarios),

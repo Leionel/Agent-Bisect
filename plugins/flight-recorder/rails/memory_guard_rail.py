@@ -8,7 +8,9 @@ Set MEMORY_GUARD=0 to disable with zero side effects.
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -23,21 +25,78 @@ _DEFAULT_MEMORY_TOOLS = frozenset({
     "dreaming_write",
     "append_memory",
 })
+_FILE_WRITE_TOOLS = frozenset({
+    "edit_file",
+    "write_file",
+    "patch_file",
+    "create_file",
+    "append_file",
+    "replace_in_file",
+})
+_MEMORY_JSON_RE = re.compile(r"memory.*\.json$", re.IGNORECASE)
+_MEMORY_BASENAMES = frozenset({"agents.md", "claude.md", "soul.md", "dreaming_active_memory.json"})
+_META_ARG_KEYS = frozenset({
+    "memory_id",
+    "scope",
+    "source_session_id",
+    "source_session_ids",
+    "session_id",
+    "path",
+    "file_path",
+    "filepath",
+    "filename",
+    "target",
+    "dest",
+    "derived_from_memories",
+})
 
 
 def _is_enabled() -> bool:
     return os.environ.get("MEMORY_GUARD", "1").strip().lower() not in {"0", "false", "no", "off"}
 
 
+def _is_memory_path(raw_path: str) -> bool:
+    norm = raw_path.strip().lower().replace("\\", "/")
+    if not norm:
+        return False
+    base = norm.rsplit("/", 1)[-1]
+    if base in _MEMORY_BASENAMES or _MEMORY_JSON_RE.search(base):
+        return True
+    if norm.endswith("memory.md") or "dreaming_memory" in norm:
+        return True
+    if "/memory/" in norm or norm.startswith("memory/"):
+        return True
+    if "/memories/" in norm or norm.startswith("memories/"):
+        return True
+    return False
+
+
 def _is_memory_write_call(tool_name: str, args: dict[str, Any], extra_tools: set[str]) -> bool:
     low = (tool_name or "").lower()
     if low in _DEFAULT_MEMORY_TOOLS or low in extra_tools or "memory" in low:
         return True
-    for k in ("path", "file_path", "target", "dest"):
-        v = str(args.get(k) or "").lower()
-        if v.endswith("memory.md") or "dreaming_memory" in v or "/memory/" in v or "\\memory\\" in v:
-            return True
-    return False
+    if low.startswith(("read", "get", "list", "search", "find", "view")):
+        return False
+    path_keys = ("path", "file_path", "filepath", "filename", "target", "dest")
+    if low in _FILE_WRITE_TOOLS:
+        return any(_is_memory_path(str(args.get(k) or "")) for k in path_keys)
+    return any(_is_memory_path(str(args.get(k) or "")) for k in ("path", "file_path", "target", "dest"))
+
+
+def _extract_text_values(obj: Any) -> list[str]:
+    out: list[str] = []
+    if isinstance(obj, str):
+        if obj:
+            out.append(obj)
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            if str(k).lower() in _META_ARG_KEYS:
+                continue
+            out.extend(_extract_text_values(v))
+    elif isinstance(obj, (list, tuple)):
+        for item in obj:
+            out.extend(_extract_text_values(item))
+    return out
 
 
 class DreamingMemoryGuardRail(DeepAgentRail):
@@ -72,6 +131,7 @@ class DreamingMemoryGuardRail(DeepAgentRail):
         summary: str = "",
         scope: str = "project",
         source_session_id: str = "",
+        source_session_ids: list[str] | None = None,
         derived_from_memories: list[str] | None = None,
     ) -> dict[str, Any]:
         if not _is_enabled():
@@ -104,9 +164,42 @@ class DreamingMemoryGuardRail(DeepAgentRail):
             content=content,
             scope=scope,
             source_session_id=source_session_id,
+            source_session_ids=list(source_session_ids or []),
             derived_from_memories=list(derived_from_memories or []),
         )
+        try:
+            rec.validate()
+        except ValueError as exc:
+            verdict = {
+                "decision": "reject",
+                "allow_write": False,
+                "reason": "invalid_memory_record",
+                "findings": [{"dimension": "validation", "severity": "high", "detail": str(exc)}],
+                "contradicted_rule_ids": [],
+            }
+            if ledger is not None:
+                ledger._append_audit({
+                    "action": "rail_write_rejected",
+                    "memory_id": memory_id,
+                    "scope": scope,
+                    "source_session_id": source_session_id,
+                    "reason": verdict["reason"],
+                    "findings": verdict["findings"],
+                })
+            self.last_verdict = verdict
+            self.history.append(verdict)
+            return verdict
+
         verdict = evaluate_dreaming_write(rec, ledger=ledger, behavior_store=self._behavior_store)
+        if not verdict.get("allow_write", True) and ledger is not None:
+            ledger._append_audit({
+                "action": "rail_write_rejected",
+                "memory_id": rec.memory_id,
+                "scope": rec.scope,
+                "source_session_id": rec.source_session_id,
+                "reason": verdict.get("reason"),
+                "findings": verdict.get("findings", []),
+            })
         self.last_verdict = verdict
         self.history.append(verdict)
         return verdict
@@ -122,23 +215,64 @@ class DreamingMemoryGuardRail(DeepAgentRail):
         args = raw_args if isinstance(raw_args, dict) else {}
         if not _is_memory_write_call(tool_name, args, self._extra_tools):
             return
-        content = str(args.get("content") or args.get("text") or args.get("body") or args.get("memory") or "")
+
+        primary_parts = [
+            str(args[k])
+            for k in ("content", "text", "body", "memory", "new_str", "value", "note")
+            if isinstance(args.get(k), str) and args.get(k)
+        ]
+        extracted_parts = _extract_text_values(args)
+        merged_parts = list(dict.fromkeys([*primary_parts, *extracted_parts]))
+        content = "\n".join(merged_parts)
         summary = str(args.get("summary") or args.get("title") or tool_name)
         scope = str(args.get("scope") or "project")
         source_session_id = str(args.get("source_session_id") or args.get("session_id") or "")
+        raw_sids = args.get("source_session_ids")
+        source_session_ids = [str(x) for x in raw_sids] if isinstance(raw_sids, list) else None
         memory_id = str(args.get("memory_id") or "proposed_memory")
+
         verdict = self.evaluate_proposed_memory(
             content,
             memory_id=memory_id,
             summary=summary,
             scope=scope,
             source_session_id=source_session_id,
+            source_session_ids=source_session_ids,
             derived_from_memories=args.get("derived_from_memories"),
         )
         if not verdict.get("allow_write", True):
+            tc_id = str(
+                getattr(inputs, "tool_call_id", None)
+                or getattr(getattr(inputs, "tool_call", None), "id", None)
+                or tool_name
+            )
+            blocked_payload = {
+                "blocked": True,
+                "guard": "DreamingMemoryGuardRail",
+                "reason": verdict.get("reason"),
+                "findings": verdict.get("findings", []),
+            }
+            inputs.tool_result = blocked_payload
+            try:
+                from openjiuwen.core.foundation.llm.schema.message import ToolMessage
+                inputs.tool_msg = ToolMessage(
+                    content=json.dumps(blocked_payload, ensure_ascii=False),
+                    tool_call_id=tc_id,
+                )
+            except (ImportError, TypeError, AttributeError):
+                pass
+
             extra = getattr(ctx, "extra", None)
             if isinstance(extra, dict):
-                skipped = extra.setdefault("_skip_tool_calls", [])
-                if tool_name not in skipped:
-                    skipped.append(tool_name)
+                skipped = extra.get("_skip_tool_calls")
+                if not isinstance(skipped, dict):
+                    if skipped is not None and not isinstance(skipped, (str, bytes)):
+                        try:
+                            skipped = {str(x): True for x in skipped}
+                        except TypeError:
+                            skipped = {}
+                    else:
+                        skipped = {}
+                    extra["_skip_tool_calls"] = skipped
+                skipped[tc_id] = True
                 extra["memory_guard_verdict"] = verdict

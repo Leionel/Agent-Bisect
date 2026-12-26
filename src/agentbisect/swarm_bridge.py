@@ -106,77 +106,35 @@ def _extract_otlp_summary(otlp: dict[str, Any] | None, *, redact: bool) -> dict[
     if not isinstance(otlp, dict):
         return {"span_name": "", "tool_name": "", "has_error": False, "attributes": {}, "truncated": False}
 
-    span_obj: dict[str, Any] | None = None
-    if "resourceSpans" in otlp and isinstance(otlp.get("resourceSpans"), list):
-        for rs in otlp["resourceSpans"]:
-            if not isinstance(rs, dict):
-                continue
-            for ss in rs.get("scopeSpans") or []:
-                if not isinstance(ss, dict):
-                    continue
-                for sp in ss.get("spans") or []:
-                    if isinstance(sp, dict):
-                        span_obj = sp
-                        break
-                if span_obj is not None:
-                    break
-            if span_obj is not None:
-                break
-    elif "name" in otlp or "attributes" in otlp:
-        span_obj = otlp
+    from .otel_adapter import is_error_status, parse_attrs, parse_otlp_spans
 
-    if not isinstance(span_obj, dict):
+    spans, _ = parse_otlp_spans(otlp, max_spans=1)
+    if not spans:
         return {"span_name": "", "tool_name": "", "has_error": False, "attributes": {}, "truncated": False}
+    span_obj = spans[0]
 
     span_name = _clean_text(str(span_obj.get("name") or ""), redact=redact, limit=160)
     attrs_out: dict[str, str] = {}
     tool_name = ""
-    has_error = False
+    has_error = is_error_status(span_obj.get("status"))
     truncated = False
 
-    status_obj = span_obj.get("status")
-    if isinstance(status_obj, dict):
-        code = status_obj.get("code")
-        if code in (2, "ERROR", "STATUS_CODE_ERROR", "error"):
-            has_error = True
-
-    raw_attrs = span_obj.get("attributes")
-    if isinstance(raw_attrs, list):
-        for item in raw_attrs[:40]:
-            if not isinstance(item, dict):
-                continue
-            k = str(item.get("key") or "")
-            v_obj = item.get("value")
+    parsed_attrs = parse_attrs(span_obj.get("attributes"))
+    for k, v in list(parsed_attrs.items())[:40]:
+        if isinstance(v, (dict, list)):
+            val = json.dumps(v, ensure_ascii=False)
+        elif v is None:
             val = ""
-            if isinstance(v_obj, dict):
-                for vk in ("stringValue", "intValue", "doubleValue", "boolValue"):
-                    if vk in v_obj:
-                        val = str(v_obj[vk])
-                        break
-                if not val and "arrayValue" in v_obj:
-                    val = json.dumps(v_obj["arrayValue"], ensure_ascii=False)
-            else:
-                val = str(v_obj or "")
-            if k:
-                attrs_out[k] = _clean_text(val, redact=redact, limit=240)
-                lk = k.lower()
-                if lk in ("tool.name", "gen_ai.tool.name", "openjiuwen.tool.name", "tool_name") and val:
-                    tool_name = _clean_text(val, redact=redact, limit=120)
-                if "error" in lk and val.lower() not in ("", "false", "0", "none"):
-                    has_error = True
-                if "truncated" in lk and val.lower() in ("true", "1"):
-                    truncated = True
-    elif isinstance(raw_attrs, dict):
-        for k, v in list(raw_attrs.items())[:40]:
-            sval = str(v)
-            attrs_out[str(k)] = _clean_text(sval, redact=redact, limit=240)
-            lk = str(k).lower()
-            if lk in ("tool.name", "gen_ai.tool.name", "openjiuwen.tool.name", "tool_name") and sval:
-                tool_name = _clean_text(sval, redact=redact, limit=120)
-            if "error" in lk and sval.lower() not in ("", "false", "0", "none"):
-                has_error = True
-            if "truncated" in lk and sval.lower() in ("true", "1"):
-                truncated = True
+        else:
+            val = str(v)
+        attrs_out[str(k)] = _clean_text(val, redact=redact, limit=240)
+        lk = str(k).lower()
+        if lk in ("tool.name", "gen_ai.tool.name", "openjiuwen.tool.name", "tool_name") and val:
+            tool_name = _clean_text(val, redact=redact, limit=120)
+        if "error" in lk and val.lower() not in ("", "false", "0", "none"):
+            has_error = True
+        if "truncated" in lk and val.lower() in ("true", "1"):
+            truncated = True
 
     return {
         "span_name": span_name,

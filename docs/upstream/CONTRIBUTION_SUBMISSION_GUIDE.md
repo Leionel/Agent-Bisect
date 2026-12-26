@@ -25,8 +25,8 @@
 
 ### 2. 本地校验已留档证据
 - 官方校验器仓库：`https://github.com/openJiuwen-ai/agent-plugin.git` @ `ce2694630ab4306f92b986638796e82ec3cc6ded`
-- 汇总回执：`D:\Competition\AgentBisect\evidence\phase2\plugin_validation\flight_recorder_validate_summary.json`
-- 原始日志：`D:\Competition\AgentBisect\evidence\phase2\plugin_validation\flight_recorder_validate_l0_l2.txt`
+- 汇总回执：`..\evidence\phase2\plugin_validation\flight_recorder_validate_summary.json`
+- 原始日志：`..\evidence\phase2\plugin_validation\flight_recorder_validate_l0_l2.txt`
 - 结论：`validate_exit_code = 0`、`l0_l1_l2_all_passed = true`、`catalog_generate_exit_code = 0`、`catalog_check_exit_code = 0`。
 
 ### 3. 一键准备与提交流程
@@ -38,7 +38,7 @@ cd agent-plugin
 git checkout -b feat/add-flight-recorder-plugin
 
 # 2) 复制插件目录（不带 __pycache__）
-robocopy D:\Competition\AgentBisect\agentbisect\plugins\flight-recorder plugins\flight-recorder /E /XD __pycache__
+robocopy .\plugins\flight-recorder plugins\flight-recorder /E /XD __pycache__
 
 # 3) 跑官方三层校验与目录锁文件生成
 python scripts/validate.py --only flight-recorder --require-hot-load

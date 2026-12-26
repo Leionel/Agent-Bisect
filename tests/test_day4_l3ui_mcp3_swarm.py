@@ -29,6 +29,9 @@ EXPECTED_UNIVERSAL_TOOLS = {
     "export_repro_test",
     "verify_patch_candidate",
     "run_ci_gate_check",
+    "audit_mcp_server_manifest",
+    "verify_memory_forgetting",
+    "attribute_failure_causes",
 }
 
 

@@ -516,10 +516,10 @@ def main():
             print(str(exc), file=sys.stderr)
             return 1
     if args.command == "postmortem":
-        from .regression_suite import build_postmortem_markdown
+        from .postmortem import build_unified_postmortem
         try:
             payload = json.loads(args.source.read_text(encoding="utf-8"))
-            pm = build_postmortem_markdown(payload)
+            pm = build_unified_postmortem(payload)
             if args.output:
                 args.output.parent.mkdir(parents=True, exist_ok=True)
                 args.output.write_text(pm["markdown"], encoding="utf-8")

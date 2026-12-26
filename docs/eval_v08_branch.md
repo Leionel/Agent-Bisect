@@ -44,7 +44,7 @@
 
 > **模型与预算**：OpenAI 兼容 DeepSeek 端点（`deepseek-flash`），预算 `max_llm_calls=12 / max_steps=18 / max_trials=18`；零针对测试仓名特化代码，两个目标外部仓库全程保持只读干净。  
 > **离线接线回归**：`tests/test_exp_v08_prototypes.py` + `tests/test_investigation.py` → **`19 passed in 57.29s`**。  
-> **证据目录**（本地未入库）：`D:\Competition\AgentBisect\evidence\exp_v08_live\`。
+> **证据目录**（本地未入库）：`..\evidence\exp_v08_live\`。
 
 | 外部仓库（冻结提交） | Arm A 静态 | Arm B 被动 LLM（1 次调用） | Arm C AgentBisect（`exp/v08-eval`） | 导出 pytest 独立实跑 | 裁决 |
 | --- | --- | --- | --- | --- | --- |
