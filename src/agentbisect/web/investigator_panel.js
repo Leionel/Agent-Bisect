@@ -1,3 +1,4 @@
+import {saveForensics} from './forensics.js'
 import {ic} from './icons.js'
 import {esc,mark,request} from './shared.js'
 
@@ -392,7 +393,9 @@ export async function mountInvestigatorPanel(container,c){
       <div class="ab-export-pop">
         ${hasConfirmed?`<div class="ab-export-row"><label>回归模式<select aria-label="导出模式" data-export-mode><option value="continuous_regression">持续回归</option><option value="historical_repro">历史复现包</option></select></label><button type="button" class="primary" data-inv-op="export-repro">${ic('check',14)}导出独立 pytest</button></div>`:''}
         <button type="button" data-inv-op="export-rsi">${ic('file',14)}导出 JiuwenSwarm RSI 评测题 (.json)</button>
-        <button type="button" data-inv-op="export-postmortem">${ic('clip',14)}导出标准复盘单 (.md)</button>
+        <button type="button" data-inv-op="export-postmortem">${ic('clip',14)}复盘单 · Markdown</button>
+        <button type="button" data-inv-op="export-postmortem-html">${ic('clip',14)}复盘单 · HTML</button>
+        <button type="button" data-inv-op="export-forensics">${ic('file',14)}调查取证包 · ZIP</button>
         <button type="button" data-inv-op="export-bundle">${ic('file',14)}导出脱敏离线证据页 (.html)</button>
       </div>
     </details>`:''
@@ -408,6 +411,7 @@ export async function mountInvestigatorPanel(container,c){
         <div class="wb-flex">
           <h2>${ic('agent',18)}调查单（L3）</h2>
           ${statusPill(meta.status)}
+          ${detail.asi09_guard?.flagged?mark('wait','ASI09 · 结论证据不足，请复核'):''}
           <code title="${esc(meta.inv_id)}">${esc(meta.inv_id.slice(0,8))}</code>
         </div>
         <div class="wb-flex">
@@ -480,19 +484,30 @@ export async function mountInvestigatorPanel(container,c){
             c.say?.(mode==='historical_repro'?'已导出历史复现包':'已导出持续回归测试，请指定 AGENTBISECT_TARGET_REPO')
           }catch(ex){btn.disabled=false;setNotice(ex.message)}
         }
-        if(op==='export-postmortem'&&detail?.meta?.inv_id){
+        if(op==='export-forensics'&&detail?.meta?.inv_id){
           btn.disabled=true
-          setNotice('正在生成带复发指纹的标准事故复盘单 (.md)…')
+          setNotice('正在整理本次调查的已有证据…')
+          try{
+            const report=await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/forensics`,{})
+            setNotice(saveForensics(report)+' 仅汇总已有证据，未重新执行项目。')
+          }catch(ex){setNotice(ex.message)}
+          finally{btn.disabled=false}
+        }
+        if(['export-postmortem','export-postmortem-html'].includes(op)&&detail?.meta?.inv_id){
+          const html=op.endsWith('-html')
+          btn.disabled=true
+          setNotice('正在生成带复发指纹的复盘单…')
           try{
             const res=await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/postmortem`,{})
-            const blob=new Blob([res.markdown||''],{type:'text/markdown;charset=utf-8'})
+            const name=(res.filename||'postmortem.md').replace(/\.md$/,html?'.html':'.md')
+            const blob=new Blob([html?res.html:res.markdown],{type:html?'text/html;charset=utf-8':'text/markdown;charset=utf-8'})
             const href=URL.createObjectURL(blob)
             const a=document.createElement('a')
-            a.href=href;a.download=res.filename||'postmortem.md'
+            a.href=href;a.download=name
             document.body.append(a);a.click();a.remove()
             setTimeout(()=>URL.revokeObjectURL(href),1500)
-            setNotice(`已导出 ${res.filename}（指纹 ${res.fingerprint}，历史复发 ${res.recurrence_count} 次）`)
-            c.say?.('已下载标准事故复盘单 (.md)')
+            setNotice(`已导出 ${name}（指纹 ${res.fingerprint}，历史复发 ${res.recurrence_count} 次）${res.asi09_guard?.flagged?' · ASI09 证据不足，需复核':''}`)
+            c.say?.('已下载复盘单')
           }catch(ex){setNotice(ex.message)}
           finally{btn.disabled=false}
         }

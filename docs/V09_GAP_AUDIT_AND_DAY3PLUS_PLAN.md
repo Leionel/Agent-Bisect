@@ -127,12 +127,15 @@
 
 ## 六、Day 4–7 最容易遗漏的隐藏风险与执行清单
 
-### Day 4（工作台双模式 UI + `gh-pages` + 4 项轻量新拼图）
-- [ ] **接线清零**：核查证实 `workbench.py` 当前对 `ddmin`、`audit_mcp`、`mcp_proxy`、`auto_harness`、`otel_adapter`、`migration_radar`、`incident_dna`、`memory_guard`、`attribute_who_and_when`、`time_travel_intervene`、`postmortem.py` **全部 0 引用**，必须补齐隔离/只读 API 与主卡片。
-- [ ] **零宽/Tag 隐形字符显形徽章**：防火墙卡片必须把 `\u200b` / `\u00ad` / `\U000e0041` 渲染为可见徽章，否则评委在截图中根本看不出隐藏载荷。
-- [ ] **切到新版复盘卡**：`workbench.py` 与 `__main__.py` 统一停用旧 `regression_suite.build_postmortem_markdown`，切到修好的 `postmortem.py`。
-- [ ] **顺手合入 §4 #2/#3/#4**：SARIF 规则合流+版本修正+JUnit XML、`in-toto` 轻量回执、OWASP ASI 映射徽章。
-- [ ] **`gh-pages` 离线自检**：核查离线字体/资源子路径与禁止连接 `127.0.0.1`。
+### Day 4（工作台双模式 UI + 取证与风险标识 + 离线体验站）
+
+2026-12-26 已完成本地验收。基线 `cf3a958` 已包含 Wave 2 与新版复盘接口。工作台与 `gh-pages` 的本地改动见 [Day 4 验收记录与复跑方法](./V09_DAY4_WORKBENCH.md)。未推送或验证线上站点，四张外部实证表留在 Day 5。
+
+- [x] **工作台入口**　安心模式接入 MCP/A2A 体检和 Dreaming 记忆检查。专业模式接入二分、`ddmin`、Who & When、单步分叉、代理录盘与 OTel 导入、事故 DNA、探针脚手架和换代雷达。`workbench.py` 负责路由与来源校验，`workbench_forensics.py` 负责临时目录和引擎调用。
+- [x] **隐形字符显形**　实测工具描述突变后呈现 `<IMPORTANT>`、`U+200B`、`U+00AD`、`U+E0041` 与变更前后指纹。
+- [x] **统一复盘**　核对 CLI 与网页均走 `postmortem.py`，调查单可分别下载 Markdown、HTML、完整取证 ZIP。
+- [x] **导出与风险标识**　输出 SARIF 2.1.0（驱动版本 0.9.0）、JUnit XML、摘要及未签名 in-toto 回执。展示 OWASP ASI 映射，缺证结论标注 ASI09。下载前重新检查容器与回执。
+- [x] **`gh-pages` 离线自检**　在 `/Agent-Bisect/` 子路径验收本地字体、相对资源、25 组预计算结果与下载。新版体验页禁用网络连接，旧首页保留历史数据标识。
 
 ### Day 5（4 张硬核实证数据表 + 上游生态真提交）
 - [ ] **先落 `guard_fix` 语义反转 + Anti-Gaming 门禁（§4 #1）**，再开跑表 1。

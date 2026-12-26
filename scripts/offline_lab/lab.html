@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>AgentBisect · 离线工作台</title>
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./forensics.css">
+<style>
+@font-face{font-family:Space;src:url(./fonts/space.woff2);font-weight:300 700;font-display:swap}
+@font-face{font-family:BisectSans;src:url(./fonts/NotoSansSC.woff2);font-weight:100 900;font-display:swap}
+@font-face{font-family:Plex;src:url(./fonts/plex.woff2);font-display:swap}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7fc;color:#0f1d39;font:16px/1.6 Space,"Microsoft YaHei UI",BisectSans,sans-serif}
+.wrap{max-width:1180px;margin:auto;padding:0 28px}
+body>header{background:#0f1d39;color:white;padding:25px 0 30px}
+.top,nav{display:flex;align-items:center;justify-content:space-between;gap:12px}
+a{text-decoration:none;color:inherit}
+.top b{font-size:23px}
+.top b span{color:#84afff}
+.top a{font-size:15px;color:#e4ecff}
+header h1{font-size:clamp(27px,3.5vw,39px);margin:30px 0 6px;line-height:1.4}
+header p{color:#c8d7f1;margin:0;max-width:900px}
+nav{justify-content:flex-start;padding:22px 0;flex-wrap:wrap}
+nav a{padding:10px 18px;border-radius:10px;font-weight:600;color:#284266}
+nav a[aria-current=page]{background:#1255ef;color:#fff}
+nav a:hover{box-shadow:inset 0 0 0 1px #6388df}
+footer{border-top:1px solid #d5e1f1;margin:32px 0;padding-top:20px;color:#566e8d;font-size:14px}
+@media(max-width:620px){.wrap{padding:0 16px}nav{display:grid;grid-template-columns:1fr 1fr;gap:6px;text-align:center}nav a{padding:9px 8px}.top b{font-size:20px}}
+</style></head>
+<body><header><div class="wrap"><div class="top"><b>Agent<span>Bisect</span></b><a href="./index.html">回到体验站 ↗</a></div>
+<h1>先找到原因，再验证修复。</h1>
+<p>离线工作台 · 这里回放构建时生成的合成样例与自检结果。可切换条件、查看差异、下载样例复盘包。要分析自己的文件，请启动本机工作台。</p>
+</div></header>
+<div class="wrap"><nav aria-label="体验入口"><a href="#safe">安心模式</a><a href="#causal">因果调试</a><a href="#radar">换代雷达</a><a href="#workshop">装配与复盘</a></nav>
+<main></main><footer>证据范围 · 外部盲测、单人与小队对比、进化前后对比、公开归因与工具安全评测将在单独验证后更新。</footer></div>
+<script src="./lab.js"></script></body></html>

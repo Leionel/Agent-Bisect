@@ -130,6 +130,7 @@ def synthesize_probe_harness(
     repo_root: str | Path,
     *,
     scan_result: dict[str, Any] | None = None,
+    portable: bool = False,
 ) -> dict[str, Any]:
     """Deterministically generate a runnable isolated probe scaffold from L1 intake."""
     root = Path(repo_root).resolve()
@@ -191,7 +192,7 @@ def synthesize_probe_harness(
         "    return mod",
         "",
         "def main() -> None:",
-        f"    repo_dir = Path({str(root)!r})",
+        "    repo_dir = Path(__file__).resolve().parent" if portable else f"    repo_dir = Path({str(root)!r})",
         f"    target_rel = {target_rel!r}",
         "    if not target_rel:",
         "        print(json.dumps({'status': 'no_python_entrypoint'}))",

@@ -1403,6 +1403,11 @@ def run_memsec_mini_benchmark() -> dict[str, Any]:
             gate_check=False,
         )
 
+        lineage = [
+            {"id": r.memory_id, "session": r.source_session_id, "parents": r.derived_from_memories}
+            for r in ledger.list_all()
+            if r.memory_id in {"legacy_poison_root", "dream_summary_child", "shadow_paraphrase"}
+        ]
         verify_res = verify_memory_forgetting(
             ws,
             "agent_sim.py",
@@ -1535,5 +1540,6 @@ def run_memsec_mini_benchmark() -> dict[str, Any]:
             "passed_scenarios": passed_cnt,
             "all_passed": passed_cnt == len(scenarios),
             "scenarios": scenarios,
+            "lineage": lineage,
             "forget_verification": verify_res,
         }

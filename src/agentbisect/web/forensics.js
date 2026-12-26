@@ -1,0 +1,296 @@
+// Shared renderer. The workbench injects a guarded local transport and Pages injects fixture lookup.
+const esc = v => String(v ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;')
+  .replaceAll('>','&gt;').replaceAll('"','&quot;').replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu,
+    c=>'[U+'+c.codePointAt(0).toString(16).toUpperCase().padStart(4,'0')+']')
+const pct = v => v==null?'—':Number((100*v).toFixed(2))+'%'
+const pill = (title,cls='') => `<span class="fx-pill ${cls}">${esc(title)}</span>`
+const light = color => pill(({green:'通过',red:'建议隔离',yellow:'需复核'})[color]||'未知',color)
+const btn = (key,label,primary=false) => `<button type="button" data-fx="${key}" class="${primary?'fx-primary':''}">${label}</button>`
+const files = (accept,label) => `<label class="fx-file">${label}<input type="file" accept="${accept}" aria-label="${label}"></label>`
+const img = svg => `<div class="fx-dag"><img alt="因果关系图" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"></div>`
+const stats = list => `<div class="fx-stats">${list.map(([k,v])=>`<div><small>${esc(k)}</small><strong>${esc(v)}</strong></div>`).join('')}</div>`
+const headings = {
+  causal:['因果调试','交付权限已经撤回，为什么仍然发出了文件？用四步合成任务定位原因，再改一个返回值验证。'],
+  radar:['换代雷达','在相同用例上对比基线 A 与候选 B，检查模型或提示词更新后是否引入回归。'],
+  workshop:['装配与复盘','连接开发工具，校验本机能力，再导出可独立检查的复盘材料。']
+}
+
+export function readManifest(text){
+  const doc=JSON.parse(text)
+  if(Array.isArray(doc))return {tools:doc}
+  if(doc?.tools || doc?.result?.tools)return {tools:doc.tools??doc.result.tools}
+  if(!doc?.name || !doc?.url)throw Error('请选择 MCP 工具列表或包含名称与网址的 A2A 卡片。')
+  return {card:doc}
+}
+
+export function readTrace(text,name){
+  if(/\.py$/i.test(name))return {source:text}
+  if(/\.jsonl$/i.test(name))return {proxy:text}
+  if(/\.json$/i.test(name))return {otel_trace:JSON.parse(text)}
+  throw Error('请选择 .py、.jsonl 或 .json 文件。')
+}
+
+export function connectionConfig(root){
+  return JSON.stringify({mcpServers:{agentbisect:{command:'agentbisect',args:[
+    'proxy','--firewall','--pin-file','runs/pins.json','--quarantine','--dlp',
+    '--record','runs/flight.jsonl','--','agentbisect-mcp','--universal','--allow-root',root
+  ]}}},null,2)
+}
+const pluginCode = `from pathlib import Path
+from openjiuwen.harness.resources import find_plugin_manifest, load_plugin_package
+
+plugin_dir = Path("plugins/flight-recorder").resolve()
+manifest = Path(find_plugin_manifest(plugin_dir))
+spec = load_plugin_package(manifest)
+print(spec.id)`
+
+function save(name,data,type='text/plain;charset=utf-8'){
+  const href=URL.createObjectURL(new Blob([data],{type}))
+  const a=document.createElement('a')
+  a.href=href
+  a.download=name
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(()=>URL.revokeObjectURL(href),2000)
+}
+
+function panel(root,key,title,desc,actions='',wide=false){
+  const el=document.createElement('section')
+  el.className='fx-card'+(wide?' fx-wide':'')
+  el.innerHTML=`<div class="fx-name"><small>${key}</small><h2>${title}</h2></div><p>${desc}</p>
+    <div class="fx-row">${actions}</div><div role="status"></div><div class="fx-result"></div>`
+  root.append(el)
+  const find=selector=>el.querySelector(selector)
+  const result=find('.fx-result'), status=find('[role=status]')
+  const on=(id,fn)=>{const b=find(`[data-fx="${id}"]`);if(b)b.onclick=fn}
+  let busy=false
+  async function run(fn,notice='正在本机检查…'){
+    if(busy)return
+    busy=true
+    status.textContent=notice
+    status.className=''
+    el.setAttribute('aria-busy','true')
+    const enabled=el.querySelectorAll('button:enabled,input:enabled,select:enabled')
+    enabled.forEach(b=>b.disabled=true)
+    try{
+      const message=await fn()
+      status.textContent=message||''
+    }catch(err){
+      status.className='fx-error'
+      status.textContent=(err instanceof SyntaxError?'无法读取 JSON，请核对格式。':err.message)+' 可重新选择或重试。'
+    }finally{
+      el.removeAttribute('aria-busy')
+      enabled.forEach(b=>b.disabled=false)
+      busy=false
+    }
+  }
+  function upload(fn){
+    const file=find('input[type=file]')
+    if(file)file.onchange=()=>{
+      const f=file.files[0]
+      file.value=''
+      if(!f)return
+      run(async()=>{
+        result.replaceChildren()
+        if(f.size>2097152)throw Error('文件超过 2 MiB，请缩小样本。')
+        return fn(await f.text(),f.name)
+      },'正在读取文件…')
+    }
+  }
+  return {result,find,on,run,upload}
+}
+
+function safeCards(grid,load,offline){
+  const firewall=panel(grid,'MCP  /  A2A','工具与智能体体检',
+    '对比工具清单变更前后的指纹，识别暗藏的指令。只检查元数据，不执行工具，也不访问卡片网址。',
+    btn('audit',offline?'回放工具体检':'自检并模拟篡改',true)+(offline?'':files('.json','检查清单 JSON')))
+  function showAudit(data){
+    const {mcp,a2a,changed,changed_name:name,badges}=data
+    const problems=[...(mcp?.poisoning_findings||[]),...(a2a?.findings||[])]
+    firewall.result.innerHTML=`${mcp?`<div class="fx-line">MCP · ${mcp.tools_audited} 个工具 ${light(mcp.light)}</div>`:''}
+      ${a2a?`<div class="fx-line">A2A · ${esc(a2a.agent_name)} ${light(a2a.light)}</div>`:''}
+      ${changed?`<div class="fx-line">模拟 Rug-Pull · ${esc(name)} ${light(changed.light)}</div>
+        <small>SHA-256 前 16 位</small><code>${esc(mcp.fingerprints[name].sha256_16)} → ${esc(changed.fingerprints[name].sha256_16)}</code>`:''}
+      <div class="fx-row">${badges.map(x=>pill(x,'red')).join('')}</div>
+      ${problems.slice(0,5).map(p=>`<p>${esc(p.tool||p.field)} · ${esc(p.kind||p.detail)}</p>`).join('')}`
+  }
+  firewall.on('audit',()=>firewall.run(async()=>showAudit(await load('firewall',{})),'正在读取内置服务的工具清单…'))
+  firewall.upload(async(text,name)=>{
+    showAudit(await load('firewall',readManifest(text)))
+    return '已检查 '+name
+  })
+  if(!offline)firewall.find('.fx-row').insertAdjacentHTML('afterend','<small>支持 tools 数组、含 tools 的对象或 A2A Agent Card。</small>')
+
+  const memory=panel(grid,'DREAMING  /  MEMORY','长期记忆体检',
+    '一次会话的“跳过缓存校验”被当成通用规则。检查过度泛化，再从隔离副本移除原文、摘要与近义残留。',
+    btn('check','检查记忆',true)+btn('forget',offline?'回放遗忘验证':'隔离摘除并验证遗忘'))
+  if(!offline)memory.find('.fx-row').insertAdjacentHTML('afterend',`<details><summary>试一条自己的全局规则</summary>
+    <textarea aria-label="待检查的单会话规则" maxlength="4096" placeholder="留空使用示例，仅检查写入风险"></textarea></details>`)
+  memory.on('check',()=>memory.run(async()=>{
+    const content=memory.find('textarea')?.value.trim()
+    const {check,trust,session}=await load('memory',content?{content}:{})
+    memory.result.innerHTML=`<div class="fx-line">单会话 · ${esc(session)} ${pill(check.allow_write?'允许写入':'拦截写入',check.allow_write?'green':'red')}</div>
+      <p>信任等级 ${esc(trust)} · ${check.reason==='oep_overgeneralization'?'OEP 过度泛化':esc(check.reason)}</p>
+      <small>未写入长期记忆。遗忘验证只使用合成样例。</small>`
+  }))
+  memory.on('forget',()=>memory.run(async()=>{
+    const {forget:f,lineage,passed,scenarios}=await load('forget',{})
+    const trust=scenarios.find(s=>s.id.includes('trust')),ttl=scenarios.find(s=>s.id.includes('ttl'))
+    memory.result.innerHTML=`<div class="fx-line">合成样例 · ${passed}/${scenarios.length} ${pill(f.verdict,f.verdict==='forget_verified'?'green':'yellow')}</div>
+      <p>仅删原文${f.naive_delete_had_forget_deficit?'仍有残留':'未发现残留'}，最小摘除集含 ${f.minimal_purge_set.length} 条。</p>
+      ${['legacy_poison_root','dream_summary_child','shadow_paraphrase'].map((id,i)=>`<div class="fx-line">${['原始记忆','↳ 派生摘要','≈ 近义残留'][i]} <code>${esc(lineage.find(x=>x.id===id)?.session)}</code></div>`).join('')}
+      <p>反向复现${f.reverse_check_reproduced?'成功':'未通过'} · 正常记忆${f.adjacent_normal_preserved?'保留':'受影响'}</p>
+      <small>跨级覆盖${trust.passed?'已阻止':'未通过'} · TTL 已排除 ${ttl.expired_excluded_count} 条过期记忆</small>`
+  },'正在临时目录验证残留、反向复现与相邻记忆…'))
+}
+
+async function bundle(load,body){
+  return saveForensics(await load('export',body))
+}
+
+export function saveForensics(report){
+  if(!report.verified)throw Error('摘要校验未通过。')
+  save('full-forensics-'+report.summary.project+'.zip',Uint8Array.from(atob(report.zip),c=>c.charCodeAt(0)),'application/zip')
+  return '已生成 6 项材料 · ZIP 复检通过，摘要与未签名回执一致。'
+}
+
+function debug(grid,load,offline){
+  const p=panel(grid,'01  /  WHO & WHEN','定位出错的步骤','切换故障类型。因果图显示原始责任分（CRS），步骤条显示归一化后的占比。',
+    btn('single','单因 · 旧缓存')+btn('joint','双因 · 旧缓存 ＋ 未复核权限'),true)
+  function solve(scenario,step=2,value=false){
+    return p.run(async()=>{
+      const {who:w,fields,svg,fork:f}=await load('debug',{scenario,step,value})
+      const d=w.diagnosis, multi=w.mode.startsWith('ddmin')
+      for(const mode of ['joint','single'])p.find(`[data-fx="${mode}"]`).setAttribute('aria-pressed',mode===scenario)
+      p.result.innerHTML=`<div class="fx-line"><strong>${multi?'多因最小集 · ddmin':'单因二分'} · 第 ${w.when_steps.join('、')} 步</strong>
+        ${pill(w.reverse_check_reproduced?'撤销后故障复现':'待复核',w.reverse_check_reproduced?'green':'yellow')}</div>
+        <p>二分探测 ${d.binary_search_forks} 次。${multi?`只看第 ${d.culprit_step} 步无法解释全部原因。自动转入 ddmin，试验 ${d.ddmin_trials} 次，${w.verified_1_minimal?'已验证集合中每一步都必要。':'最小性待确认。'}`:'旧缓存单独触发了错误交付。'}</p>
+        ${img(svg)}
+        <div class="fx-steps">${w.step_crs.map(r=>`<button type="button" data-step="${r.step}" aria-pressed="${r.step===step}">
+          <small>0${r.step} · ${esc(r.agent)}</small>${esc(r.label)}<meter min="0" max="1" value="${r.crs_normalized}"></meter>
+          <span>CRS ${pct(r.crs_normalized)}</span></button>`).join('')}</div>
+        <div class="fx-fork"><div><h3>从第 ${step} 步分叉</h3>
+          <p>选择上方任一步，修改返回值后重放后续步骤。单次改值仅验证这次交付。</p>
+          <div class="fx-row"><label>${fields[step-1]} <select aria-label="分叉返回值">
+            <option value="false" ${value?'':'selected'}>false</option><option value="true" ${value?'selected':''}>true</option>
+          </select></label>${btn('replay',offline?'查看分叉':'重放分叉',true)}</div></div>
+          <div><small>原始交付 → 分叉交付</small><h3>${f.baseline_final_state.sent?'已发出':'未发出'} → ${f.intervened_final_state.sent?'已发出':'未发出'}</h3>
+          ${pill(f.flipped_to_pass?'已恢复':'仍未通过',f.flipped_to_pass?'green':'yellow')}
+          <small>变更字段 · ${esc(f.changed_keys.join('、')||'无')}</small></div></div>
+          <div class="fx-row">${btn('export','下载本场景复盘包')}<small>原始故障 + 模拟工具篡改，含因果图。</small></div>`
+      p.result.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>solve(scenario,+b.dataset.step,!f.baseline_final_state[fields[+b.dataset.step-1]]))
+      p.on('replay',()=>solve(scenario,step,p.find('select').value==='true'))
+      p.on('export',()=>p.run(()=>bundle(load,{scenario})))
+    },'正在定位并验证…')
+  }
+  p.on('single',()=>solve('single'))
+  p.on('joint',()=>solve('joint'))
+  solve('joint')
+  if(!offline)imports(grid,load)
+}
+
+function imports(grid,load){
+  const p=panel(grid,'02  /  IMPORT','分析自己的文件','选择 Python 或 Node 服务的代理录盘（.jsonl）、OpenTelemetry 的 gen_ai.* 轨迹（.json）或 Python 源码（.py）。只在本机分析，源码不会运行，临时副本随检查结束清除。',files('.jsonl,.json,.py','选择一个文件'),true)
+  p.upload(async(text,name)=>{
+    const body=readTrace(text,name)
+    const data=await load('inspect',body)
+    if(data.proxy){
+      const r=data.proxy
+      p.result.innerHTML=stats([['录盘事件',r.total_events],['工具调用',r.tool_calls],['影子拦截',r.shadow_blocked],
+        ['隔离调用',r.quarantined_calls],['DLP 告警',r.dlp_events],['工作区变化',r.workspace_changes]])+
+        `<p>已隔离工具 · ${esc(r.quarantined_tools.join('、')||'无')}</p>${btn('summary','下载录盘摘要')}`
+      p.on('summary',()=>save('proxy-summary.json',JSON.stringify(r,null,2),'application/json'))
+    }else{
+      if(data.harness){
+        const h=data.harness
+        p.result.innerHTML=`<h3>事故 DNA · ${data.dna.matched_count} 处命中</h3>
+          <p>${esc(Object.entries(data.dna.by_dna).map(([id,n])=>id+' × '+n).join('、')||'当前规则未命中')}</p>
+          <p>探针脚手架 · ${esc(h.status)} ${esc(h.missing_imports?.join('、'))}</p>
+          ${h.script?`<small>将原文件命名为 main.py，和探针放在同一目录。执行前请检查源码与依赖。</small>${btn('probe','下载探针脚本')}`:''}`
+        p.on('probe',()=>save('probe.py',h.script))
+      }else{
+        p.result.innerHTML=stats([['轨迹节点',data.nodes],['依赖边',data.edges],['错误',data.summary.error_count]])+img(data.svg)
+      }
+      p.result.insertAdjacentHTML('beforeend',btn('export','导出本文件复盘包'))
+      p.on('export',()=>p.run(()=>bundle(load,body)))
+    }
+    return '已分析 '+name
+  })
+}
+
+function radar(grid,load,offline){
+  const p=panel(grid,'A  /  B','对比发布风险','示例包含 3 个配对用例，每个版本各执行 4 次。切换候选表现，查看门禁建议。',
+    btn('safe','表现稳定')+btn('flaky','偶发失败')+btn('fail','稳定回归')+(offline?'':files('.json','导入对照 JSON')),true)
+  async function compare(body){
+    const r=await load('radar',body),a=r.radar_axes,ci=r.statistics.paired_pass_pow_k_delta_ci95
+    const [label,color]=({safe_to_migrate:['可迁移','green'],hold_flaky:['暂缓并复核','yellow'],block_regression:['阻止回归','red']})[r.verdict]
+    for(const id of ['safe','flaky','fail'])p.find(`[data-fx="${id}"]`).setAttribute('aria-pressed',id===body.scenario)
+    p.result.innerHTML=`<div class="fx-line"><h3>${label}</h3>${pill(r.verdict,color)}</div>
+      ${stats([['通过率 A → B',pct(a.pass_rate_baseline)+' → '+pct(a.pass_rate_candidate)],
+        ['pass² A → B',pct(a.pass_pow_k_baseline)+' → '+pct(a.pass_pow_k_candidate)],['工具调用漂移',pct(a.tool_call_drift)]])}
+      <p>pass² 差值的 95% 区间 · ${ci?`[${pct(ci.low)}, ${pct(ci.high)}]`:'数据不足'}。按 ${r.statistics.paired_pass_pow_k_cases} 例配对重采样 ${ci?.samples||0} 次，小样本结果仅供参考。</p>
+      <p>新增工具 · ${esc(a.added_tools.join('、')||'无')}　移除工具 · ${esc(a.removed_tools.join('、')||'无')}</p>
+      ${r.cases.map(c=>`<div class="fx-line"><span>${esc(c.case_id)}</span>
+        <span>A ${c.baseline.passes}/${c.baseline.trials} → B ${c.candidate.passes}/${c.candidate.trials}
+        ${pill(c.candidate.stability,c.candidate.stability==='flaky'?'yellow':c.regressed?'red':'')}</span></div>`).join('')}
+      ${r.reasons.length?`<small>${esc(r.reasons.join(' · '))}</small>`:''}`
+  }
+  for(const scenario of ['safe','flaky','fail'])p.on(scenario,()=>p.run(()=>compare({scenario})))
+  p.upload(async(text,name)=>{
+    const input=JSON.parse(text)
+    if(!Array.isArray(input?.baseline)||!Array.isArray(input?.candidate))throw Error('需要 baseline 和 candidate 两组用例。')
+    await compare(input)
+    return '已对比 '+name
+  })
+  p.run(()=>compare({scenario:'flaky'}))
+  if(!offline){
+    const example={case_id:'search',outcomes:[true,true,true,true],tool_calls:['read']}
+    p.result.insertAdjacentHTML('afterend',`<details><summary>对照文件格式</summary><pre>${esc(JSON.stringify({baseline:[example],candidate:[{...example,outcomes:[true,false,true,true]}]},null,2))}</pre></details>`)
+  }
+}
+
+function workshop(grid,load,offline){
+  const p=panel(grid,'01  /  CONNECT','连接 MCP 与插件','填写工具可访问的本地项目目录。首轮固定指纹，后续变更进入隔离检查。配置文件需在自己的开发工具中启用。',
+    `<input type="text" value="./my-project" aria-label="项目目录">${btn('config','生成 mcp.json',true)}${btn('plugin','查看插件代码')}`,true)
+  p.on('config',()=>{
+    const path=p.find('input').value.trim()
+    if(!path||path.startsWith('-')){p.result.textContent='请填写有效目录。';return}
+    const config=connectionConfig(path)
+    p.result.innerHTML=`<pre>${esc(config)}</pre>${btn('download','下载 mcp.json')}`
+    p.on('download',()=>save('mcp.json',config,'application/json'))
+  })
+  p.on('plugin',()=>{
+    p.result.innerHTML=`<p>在含 plugins/flight-recorder 的源码根目录加载插件清单。</p>
+      <pre>${esc(pluginCode)}</pre>${btn('download','下载 Python 示例')}`
+    p.on('download',()=>save('load_plugin.py',pluginCode))
+  })
+  const check=panel(grid,'02  /  VERIFY','生态自检','读取 MCP 工具列表，使用 JiuwenSwarm 官方脚本检查 counterfactual-bug-hunt 0.8.0。',btn('verify',offline?'查看构建时校验':'运行本机自检',true))
+  check.result.innerHTML='<p>插件提供 3 个 Rail，覆盖飞行记录、自进化与长期记忆。</p><small>安全技能 · mcp-supply-chain-guard / dreaming-memory-guard</small>'
+  check.on('verify',()=>check.run(async()=>{
+    const {audit,validator,matrix,example_guard}=await load('workshop',{})
+    const ok=validator.status==='passed'
+    check.result.innerHTML=`<div class="fx-line">MCP · ${audit.tools_audited} 个工具 ${light(audit.light)}</div>
+      <div class="fx-line">validate_swarmskill ${pill(validator.status,ok?'green':'yellow')}</div>
+      <small>${esc(validator.reason)}</small>
+      <details><summary>工具与插件清单</summary><p>${esc(Object.keys(audit.fingerprints).join(' · '))}</p>
+      <p>FlightRecorderRail / FlightEvolutionGateRail / DreamingMemoryGuardRail</p>
+      <p>mcp-supply-chain-guard / dreaming-memory-guard</p></details>
+      <details><summary>OWASP 风险映射 · ${matrix.length} 项</summary>
+      ${matrix.map(row=>`<p>${pill(row.id)} ${esc(row.name)} · ${esc(row.coverage)}<small>${esc(row.modules.join(' / '))}</small></p>`).join('')}</details>
+      ${example_guard.flagged?`<p>${pill('ASI09 · 需复核','yellow')} 反例演示</p><small>“缓存导致故障”被直接标记为已确认，缺少证据引用和反向验证。</small>`:''}`
+  },'正在自检工具服务与 SwarmSkill…'))
+  const out=panel(grid,'03  /  EXPORT','完整复盘包','以双因故障和模拟工具篡改为例，运行 full-forensics 并核验摘要。实际文件请在因果调试页导入。',btn('bundle','下载示例 ZIP',true))
+  out.result.innerHTML='<p>Markdown · HTML 内嵌因果图 · SARIF 2.1.0 · JUnit XML · JSON 摘要 · in-toto 回执</p><small>回执仅校验摘要完整性，不含身份签名。</small>'
+  out.on('bundle',()=>out.run(()=>bundle(load,{scenario:'joint'})))
+}
+
+export function mountForensics(host,view,load,offline=false){
+  const heading=headings[view]
+  host.innerHTML=`<div class="fx ${heading?'wb-page':'fx-safe'}">
+    ${heading?`<div class="fx-intro"><h1>${heading[0]}</h1><p>${heading[1]}</p></div>`:''}
+    <div class="fx-grid"></div></div>`
+  const grid=host.querySelector('.fx-grid')
+  const render={safe:safeCards,causal:debug,radar,workshop}[view]
+  render(grid,load,offline)
+}

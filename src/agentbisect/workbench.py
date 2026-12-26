@@ -39,6 +39,7 @@ from .operators import execute_artifact_deep_scan
 from .parts import inspect
 from .patch_compete import GateCase, PatchCandidate, compete_patches
 from .postmortem import build_unified_postmortem
+from .pipeline import evaluate_asi09_rubber_stamp_guard
 from .regression_suite import RegressionSuiteRunner
 from .runner import GenericRunner, Manifest, load_callable
 from .runs import Interventions, diff_runs, _write_json
@@ -793,7 +794,9 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
 
     async def inv_detail(request):
         try:
-            return JSONResponse(inv_store.load(request.path_params["inv_id"]), headers={"Cache-Control": "no-store"})
+            loaded = inv_store.load(request.path_params["inv_id"])
+            return JSONResponse({**loaded, "asi09_guard": evaluate_asi09_rubber_stamp_guard(loaded)},
+                                headers={"Cache-Control": "no-store"})
         except (FileNotFoundError, ValueError):
             return JSONResponse({"error": "找不到调查记录"}, 404)
 
@@ -2190,6 +2193,41 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             logging.exception("Regression suite run failed")
             return JSONResponse({"error": "批量回归套件执行未完成"}, 500)
 
+    async def forensics(request):
+        if blocked := _guard_post(request):
+            return blocked
+        from .workbench_forensics import InspectionInputError, run_inspection
+        buf = bytearray()
+        async for chunk in request.stream():
+            if len(buf) + len(chunk) > 2 * 1024 * 1024:
+                return JSONResponse({"error": "输入超过 2 MiB，请缩小样本。"}, 413)
+            buf.extend(chunk)
+        try:
+            body = json.loads(buf)
+            result = await run_in_threadpool(run_inspection, request.path_params["action"], body)
+            return JSONResponse(result, headers={"Cache-Control": "no-store"})
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError) as exc:
+            reason = str(exc) if isinstance(exc, InspectionInputError) else "请核对文件格式和字段。"
+            return JSONResponse({"error": reason}, 400)
+        except Exception:
+            logging.exception("Local forensics failed")
+            return JSONResponse({"error": "隔离检查未完成，请检查本地依赖后重试。"}, 500)
+
+    async def inv_forensics(request):
+        if blocked := _guard_post(request):
+            return blocked
+        from .workbench_forensics import export_investigation
+        try:
+            loaded = inv_store.load(request.path_params["inv_id"])
+        except (FileNotFoundError, ValueError):
+            return JSONResponse({"error": "找不到调查记录"}, 404)
+        try:
+            result = await run_in_threadpool(export_investigation, loaded["meta"])
+            return JSONResponse(result, headers={"Cache-Control": "no-store"})
+        except Exception:
+            logging.exception("Investigation forensics export failed")
+            return JSONResponse({"error": "调查单取证包未通过生成或复检。"}, 500)
+
     async def inv_postmortem(request):
         if blocked := _guard_post(request):
             return blocked
@@ -2198,6 +2236,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             loaded = inv_store.load(inv_id)
             all_invs = inv_store.list_all()
             pm = build_unified_postmortem(loaded, all_investigations=all_invs)
+            pm["asi09_guard"] = evaluate_asi09_rubber_stamp_guard(loaded)
             return JSONResponse(pm, headers={"Cache-Control": "no-store"})
         except FileNotFoundError as exc:
             return JSONResponse({"error": str(exc)}, 404)
@@ -2373,6 +2412,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             return JSONResponse({"error": "RSI 评测集导出未完成"}, 500)
 
     app = Starlette(lifespan=None if _source else lifespan, routes=[Route("/api/workspace", workspace),
+                            Route("/api/forensics/{action}", forensics, methods=["POST"]),
                             Route("/api/labs/{kind}", start_lab, methods=["POST"]),
                             Route("/api/labs/{kind}/{uid}", read_lab),
                             Route("/api/labs/{kind}/{uid}/tests.zip", read_lab),
@@ -2408,6 +2448,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                             Route("/api/investigator/{inv_id}/export-repro", inv_export_repro, methods=["POST"]),
                             Route("/api/investigator/{inv_id}/bundle", inv_bundle, methods=["POST"]),
                             Route("/api/investigator/{inv_id}/postmortem", inv_postmortem, methods=["POST"]),
+                            Route("/api/investigator/{inv_id}/forensics", inv_forensics, methods=["POST"]),
                             Route("/api/investigator/{inv_id}/escalate", inv_escalate, methods=["POST"]),
                             Route("/api/investigator/{inv_id}/export-rsi", inv_export_rsi, methods=["POST"]),
                             Route("/api/swarm/import", api_swarm_import, methods=["POST"]),

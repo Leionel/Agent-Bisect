@@ -1,3 +1,4 @@
+import {mountForensics} from './forensics.js'
 import {ic} from './icons.js'
 import {esc,mark,request} from './shared.js'
 
@@ -118,6 +119,7 @@ export async function mountSafeMode(c,onSwitchPro){
       </div>
     </div>
 
+    <div data-safe-checks></div>
     <div class="safe-grid">
       <section class="safe-card" id="safe-step-1" aria-label="发前文件体检">
         <div class="safe-card-head">
@@ -217,6 +219,7 @@ export async function mountSafeMode(c,onSwitchPro){
     </section>
   </div>`
 
+  mountForensics(main.querySelector('[data-safe-checks]'),'safe',(op,body)=>request('/api/forensics/'+op,body))
   main.querySelectorAll('[data-safe-pro]').forEach(btn=>{
     btn.onclick=()=>onSwitchPro?.(btn.dataset.safePro||'')
   })

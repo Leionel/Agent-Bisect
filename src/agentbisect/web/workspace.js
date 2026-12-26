@@ -9,12 +9,14 @@ import {mountSdkView} from './sdk_view.js'
 import {mountInvestigatorPanel} from './investigator_panel.js'
 import {mountPatchCompetePanel} from './patch_compete_panel.js'
 import {mountEvolutionGatePanel} from './evolution_gate_panel.js'
+import {mountForensics} from './forensics.js'
 import {mountSafeMode} from './safe_mode.js'
 import {installCommandPalette,openCommandPalette,openConfirmModal} from './command_palette.js'
 import {drawDiagnosis,verify,illustration} from './investigation.js'
 import {esc,url,link,button,when,roles,labels,checks,operations,mark,route,recordPath,request} from './shared.js'
 
 const PROMISE='当你的 Agent 做错了一件事，AgentBisect 能找到它为什么做错，验证怎样修好，并让它以后不再犯同样的错。'
+const isLabView=view=>['causal','radar','workshop'].includes(view)
 const UI_MODE_KEY='ab_ui_mode'
 const getUiMode=()=>{try{return localStorage.getItem(UI_MODE_KEY)==='safe'?'safe':'pro'}catch{return 'pro'}}
 const setUiMode=m=>{try{localStorage.setItem(UI_MODE_KEY,m)}catch{}}
@@ -106,21 +108,27 @@ function nav(c){
     links.debug=route(r)
     links.verify=route(r,'verify')
   }
-  const item=(params,icon,title,active)=>link(params,title,icon,active?'selected':'')
+  const item=(params,icon,title,active)=>link(params,title,icon,active&&getUiMode()!=='safe'?'selected':'')
   const titleGroup=t==='verify'?'已保存的用例':'最近调查'
   const group=(t==='verify'?investigations.filter(x=>x.saved):investigations).slice(0,7)
   const tracking=c.index.tracking&&c.index.projects[p]
+  const ordinary=(params,icon,title,active)=>item(params,icon,title,active&&!isLabView(q.view))
   const navItems=project.standalone?
-    (t==='project'?item(home,'file','文件与仓库',q.view!=='about')+item({...home,view:'about'},'settings','项目与数据源',q.view==='about'):
-      t==='debug'?item({p,t:'debug'},'branch','调查单 (L3)',true)+item(home,'file','返回文件与仓库',false):
-      item({p,t:'verify'},'shield','补丁对撞 (L4)',true)+item(home,'file','返回文件与仓库',false)):
+    (t==='project'?ordinary(home,'file','文件与仓库',q.view!=='about')+ordinary({...home,view:'about'},'settings','项目与数据源',q.view==='about'):
+      t==='debug'?ordinary({p,t:'debug'},'branch','调查单 (L3)',true)+ordinary(home,'file','返回文件与仓库',false):
+      ordinary({p,t:'verify'},'shield','补丁对撞 (L4)',true)+ordinary(home,'file','返回文件与仓库',false)):
     t==='project'?
-    [['','layers','项目概览'],['runs','log','运行记录'],['list','branch','调查记录'],['watches','shield','关注的要求'],...(tracking?[['tracking','file','文件与仓库']]:[])].map(([v,i,l])=>item({...home,view:v},i,l,(q.view||'')===v)).join(''):
-    t==='debug'&&r?.kind==='legacy'?Object.entries(views).map(([v,[i,l]])=>item({...q,view:v},i,l,(q.view||'graph')===v)).join(''):
-    t==='debug'?item({...home,view:'list'},'branch','全部调查',false)+item({...home,view:'runs'},'log','运行记录',false):
-    item({p,t},'shield','验证记录',!r)+item({...home,view:'watches'},'log','关注的要求',false)
+    [['','layers','项目概览'],['runs','log','运行记录'],['list','branch','调查记录'],['watches','shield','关注的要求'],...(tracking?[['tracking','file','文件与仓库']]:[])].map(([v,i,l])=>ordinary({...home,view:v},i,l,(q.view||'')===v)).join(''):
+    t==='debug'&&r?.kind==='legacy'?Object.entries(views).map(([v,[i,l]])=>ordinary({...q,view:v},i,l,(q.view||'graph')===v)).join(''):
+    t==='debug'?ordinary({...home,view:'list'},'branch','全部调查',false)+ordinary({...home,view:'runs'},'log','运行记录',false):
+    ordinary({p,t},'shield','验证记录',!r)+ordinary({...home,view:'watches'},'log','关注的要求',false)
   return `<aside class="wb-side"><div class="brand">${logo}<span>Agent<span>Bisect</span></span></div>
     <nav>${navItems}</nav>
+    <h4>诊断工具</h4><nav data-lab-nav>
+      ${item({p,t:'debug',view:'causal'},'branch','因果调试',q.view==='causal')}
+      ${item({p,t:'verify',view:'radar'},'shield','换代雷达',q.view==='radar')}
+      ${item({...home,view:'workshop'},'flask','装配与复盘',q.view==='workshop')}
+    </nav>
     ${t==='project'&&project.watches?.length?`<h4>关注的要求</h4><nav>${project.watches.map((w,i)=>item({...home,view:'watches',watch:w.id},'shield',checks[w.target_checks[0]]||w.id,q.watch===w.id)).join('')}</nav>`:
       group.length?`<h4>${titleGroup}</h4><nav>${group.map(x=>`<a class="wb-entry ${r===x?'selected':''}" href="${esc(url(route(x,t==='verify'?t:'debug')))}"><span>${esc(title(x))}<small>${esc(x.src.label)} · ${x.id.slice(0,6)}</small></span></a>`).join('')}</nav>`:''}
     <div class="spacer"></div><nav>${project.capabilities.map(k=>item(create(k),'plus','新建'+actionName(k),q.new===k)).join('')}</nav>
@@ -480,6 +488,9 @@ async function render(c,driver){
     else if(target==='debug')location.hash=url({p,t:'debug'})
     else c.reload()
   })
+  if(isLabView(q.view)){
+    return mountForensics(main,q.view,(op,body)=>request('/api/forensics/'+op,body))
+  }
   if(c.index.tracking&&c.index.projects[p]&&(project.standalone&&t==='project'&&q.view!=='about'||t==='project'&&q.view==='tracking'))return mountTracking(c)
   if(t==='project'||(!r&&!q.new))return browse(c)
   if(!r&&!project.capabilities.includes(q.new))throw Error('当前项目不支持这项操作')
@@ -553,6 +564,13 @@ export function startWorkspace(driver){
       installCommandPalette(()=>previous,{setMode})
       const palBtn=root.querySelector('[data-cmd-palette]')
       if(palBtn)palBtn.onclick=()=>openCommandPalette(c,{setMode})
+      // Safe mode has one screen. Following a workbench link should open its real destination.
+      root.querySelectorAll('.wb-side,.wb-spaces').forEach(nav=>nav.addEventListener('click',e=>{
+        const a=e.target.closest('a[href^="#"]')
+        if(!a||getUiMode()!=='safe'||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return
+        setUiMode('pro')
+        if(a.hash===location.hash)launch()
+      }))
       root.querySelector('.hamburger').onclick=()=>root.classList.toggle('menu')
       root.querySelector('#wb-shade').onclick=()=>root.classList.remove('menu')
       scope(c);c.update({})

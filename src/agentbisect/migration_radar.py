@@ -361,6 +361,18 @@ def compare_migration_radar(
         observed_delta=obs_macro_delta,
     )
 
+    # The existing interval is for macro pass rate. Only pair cases where both
+    # sides have enough trials for pass^k, keeping the denominator explicit.
+    pk_deltas = [
+        row["candidate"]["pass_pow_k"] - row["baseline"]["pass_pow_k"]
+        for row in case_rows
+        if row["baseline"]["pass_pow_k"] is not None and row["candidate"]["pass_pow_k"] is not None
+    ]
+    pk_ci = _paired_bootstrap_ci95(
+        pk_deltas, samples=bootstrap_samples, seed=bootstrap_seed,
+        observed_delta=sum(pk_deltas) / len(pk_deltas),
+    ) if pk_deltas else None
+
     reasons: list[str] = []
     dow_hold = False
     dow_block = False
@@ -460,6 +472,8 @@ def compare_migration_radar(
                 "p_value": mcnemar_p,
             },
             "paired_bootstrap_delta_ci95": boot_ci,
+            "paired_pass_pow_k_delta_ci95": pk_ci,
+            "paired_pass_pow_k_cases": len(pk_deltas),
             "macro_pass_rate_baseline": macro_pr_base,
             "macro_pass_rate_candidate": macro_pr_cand,
         },
