@@ -29,6 +29,11 @@ test = ["pytest>=8,<10"]
 agentbisect = "agentbisect.__main__:main"
 agentbisect-mcp = "agentbisect.connector:main"
 
+[tool.setuptools.packages.find]
+where = ["src", "examples"]
+include = ["agentbisect", "agentbisect.*", "swarm_incident_demo"]
+namespaces = false
+
 [tool.setuptools.package-data]
 agentbisect = [
     "skills/*/*.md", "skills/*/*.yaml", "skills/*/roles/*.md", "report.html", "review.html",

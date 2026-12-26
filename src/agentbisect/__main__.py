@@ -290,7 +290,13 @@ def main():
     dis_cmd.add_argument("--out", type=Path)
     dis_cmd.add_argument("--step-index-base", type=int, default=0, choices=(0, 1))
 
+    from .swarm_incident import arguments as swarm_arguments
+    swarm_arguments(commands.add_parser("causal-roles", help="Review or run the five-agent incident offline"))
+
     args = parser.parse_args()
+    if args.command == "causal-roles":
+        from .swarm_incident import run_command
+        return run_command(args)
     if args.command == "proxy":
         from .mcp_proxy import MCPStdioProxy
         try:

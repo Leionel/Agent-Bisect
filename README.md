@@ -6,6 +6,8 @@ AgentBisect 帮助开发者排查 openJiuwen 项目的运行差异。从报告�
 
 [复查一次真实的 SQLite MCP 写入故障](docs/V09_DAY5C_CASE.md) · 在工作台「因果调试」中对照写入回执与实际数据，查看两项修改和撤销后的结果，也可导入自己的失败轨迹追查 Agent 交接。
 
+[追查五个 Agent 为什么把 1,200 元报成了 900 元](docs/V09_DAY57_SWARM_INCIDENT.md) · 在「因果调试 → Swarm 四角色事故」切换采集修复、审核拦截和撤销，比较交付回执，并下载可独立运行的回归测试。
+
 ## openJiuwen Agentic Hub 公开资产（审核中）
 
 以下 6 项资产已公开提交至 [openJiuwen Agentic Hub](https://agentichub.openjiuwen.com/)（记录于 2026-12-22，当前审核中，无重复）：

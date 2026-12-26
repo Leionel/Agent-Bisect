@@ -11,8 +11,21 @@ import html
 import re
 from typing import Any
 
-_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 _ERROR_STATUS_STRINGS = frozenset({"STATUS_CODE_ERROR", "ERROR", "2"})
+_ROLE_STYLES = {
+    # Chinese label, accent, badge text, badge background
+    "origin": ("错误引入", "#ef4444", "#991b1b", "#fee2e2"),
+    "propagator": ("被动传播", "#f59e0b", "#92400e", "#fef3c7"),
+    "missed_guard": ("防线漏检", "#a855f7", "#6b21a8", "#f3e8ff"),
+    "clean": ("正常节点", "#10b981", "#065f46", "#d1fae5"),
+    "unresolved": ("证据不足", "#64748b", "#334155", "#e2e8f0"),
+}
+
+
+def _causal_role(node: dict[str, Any]) -> str:
+    role = node.get("causal_role", node.get("role"))
+    return role if isinstance(role, str) and role in _ROLE_STYLES else ""
 
 
 def _clean_text(value: Any) -> str:
@@ -303,6 +316,8 @@ def build_causal_dag_from_spans(
             "is_culprit": bool(sp.get("is_culprit")),
             "layer": 0,
         }
+        if role := _causal_role(sp):
+            node["causal_role"] = role
         nodes.append(node)
         node_map[node_id] = node
         sort_keys[node_id] = _parse_timestamp_key(sp, idx)
@@ -346,6 +361,8 @@ def build_causal_dag_from_spans(
                     matched = by_step[idx]
 
             if matched is not None:
+                if role := _causal_role(matched):
+                    node["causal_role"] = role
                 node["crs"] = float(matched.get("crs") or 0.0)
                 node["is_culprit"] = bool(matched.get("is_culprit")) or node["is_culprit"]
                 ms = _parse_step_int(matched.get("step"))
@@ -449,6 +466,8 @@ def build_causal_dag_from_who_when(who_when: dict[str, Any]) -> dict[str, Any]:
             "is_culprit": is_culprit,
             "layer": idx - 1,
         }
+        if role := _causal_role(row):
+            node["causal_role"] = role
         nodes.append(node)
         node_map[node_id] = node
 
@@ -546,7 +565,9 @@ def render_causal_dag_svg(
     pad_y = 26
     footer_h = 26 if (truncated_count > 0 or bool((dag or {}).get("cycle_broken"))) else 12
     node_w = 152
-    node_h = 62
+    role_graph = any(_causal_role(node_by_id[nid]) for nid in keep_set)
+    node_h = 84 if role_graph else 62
+    background, border = ("#f4f8ff", "#dbe6f5") if role_graph else ("#0f172a", "#1e293b")
     gap_y = 20
 
     if num_layers <= 1:
@@ -585,7 +606,7 @@ def render_causal_dag_svg(
         'markerWidth="6" markerHeight="6" orient="auto-start-reverse">'
         '<path d="M 0 0 L 10 5 L 0 10 z" fill="#ef4444"/></marker>',
         "</defs>",
-        f'<rect x="0" y="0" width="{view_w}" height="{view_h}" rx="10" fill="#0f172a" stroke="#1e293b"/>',
+        f'<rect x="0" y="0" width="{view_w}" height="{view_h}" rx="10" fill="{background}" stroke="{border}"/>',
     ]
 
     # Render edges first (under nodes)
@@ -628,6 +649,24 @@ def render_causal_dag_svg(
             agent = node.get("agent") or "agent"
             label = node.get("label") or nid
             tool = node.get("tool") or ""
+
+            if role := _causal_role(node):
+                caption, accent, ink, tint = _ROLE_STYLES[role]
+                center = nx + node_w // 2
+                title = _truncate_escape(f"#{step} {agent} | {label} | {caption} ({role})", 240)
+                heading = _truncate_escape(f"{step}. {label}", 16)
+                parts.extend([
+                    f'<g data-causal-role="{role}" text-anchor="middle" font-family="system-ui, sans-serif">',
+                    f"<title>{title}</title>",
+                    f'<rect x="{nx}" y="{ny}" width="{node_w}" height="{node_h}" rx="10" '
+                    f'fill="#fff" stroke="{accent}" stroke-width="2"/>',
+                    f'<text x="{center}" y="{ny + 22}" font-size="15" font-weight="650" fill="#122744">{heading}</text>',
+                    f'<rect x="{center - 42}" y="{ny + 30}" width="84" height="23" rx="7" fill="{tint}"/>',
+                    f'<text x="{center}" y="{ny + 46}" font-size="13" font-weight="600" fill="{ink}">{caption}</text>',
+                    f'<text x="{center}" y="{ny + 71}" font-size="13" fill="#475569">{role}</text>',
+                    "</g>",
+                ])
+                continue
 
             if is_culprit:
                 fill = "#fee2e2"

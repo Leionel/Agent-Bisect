@@ -282,12 +282,18 @@ def _upstream(body):
 
 
 def run_inspection(action, body):
-    allowed = {"firewall": {"tools", "card"}, "memory": {"content"}, "forget": set(),
+    allowed = {"swarm": {"action"}, "firewall": {"tools", "card"}, "memory": {"content"}, "forget": set(),
                "debug": {"scenario", "step", "value"}, "radar": {"scenario", "baseline", "candidate"},
                "inspect": {"proxy", "source", "otel_trace"}, "export": {"scenario", "source", "otel_trace"},
                "workshop": set(), "ablation": {"record"}, "upstream": {"record"}}
     _require(action in allowed and isinstance(body, dict) and set(body) <= allowed[action],
              "不支持的操作或参数。")
+    if action == "swarm":
+        from .swarm_incident import inspect_swarm
+        try:
+            return inspect_swarm(body.get("action", "read"))
+        except ValueError as exc:
+            raise InspectionInputError(str(exc)) from exc
     if action == "ablation":
         return _ablation(body)
     if action == "upstream":

@@ -1,0 +1,847 @@
+{
+  "schema": "agentbisect.swarm-incident.v1",
+  "mode": "recorded",
+  "runtime": {
+    "host": "JiuwenSwarm · RuntimeSessionCoordinator",
+    "executions": [
+      {
+        "name": "incident.baseline.planner",
+        "run_id": "148c25139c754eb6adf20f1591200baa",
+        "session_id": "070f6ecb773049c0bafba6bf92e396e1",
+        "execution_id": "d7fe11de0d1d40709cb5d1ef134e1108",
+        "span_id": "f8e83d546f873f0f",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.baseline.collector",
+        "run_id": "2337a349f6a04e2ebbbe3eb2083459eb",
+        "session_id": "070f6ecb773049c0bafba6bf92e396e1",
+        "execution_id": "6ca9f22f7b8c4357bf31d09ba48d9df7",
+        "span_id": "bd37ee38e1911bd3",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.baseline.analyzer",
+        "run_id": "e73f208b167e409fb5d081922d1d6204",
+        "session_id": "070f6ecb773049c0bafba6bf92e396e1",
+        "execution_id": "043a199f20114316a8cf20dce0c5ffa7",
+        "span_id": "444e00fb42170a56",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.baseline.reviewer",
+        "run_id": "d1d155efb8364c5bb33242401f227394",
+        "session_id": "070f6ecb773049c0bafba6bf92e396e1",
+        "execution_id": "e9345ac701e94b0ca73a74fdf0a43bb9",
+        "span_id": "bb60aee6aaa8c187",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.baseline.deliverer",
+        "run_id": "8fdb213a4468412aa33038e8cc78d175",
+        "session_id": "070f6ecb773049c0bafba6bf92e396e1",
+        "execution_id": "22f7b6c578eb41b7ab76c4ecbb3f17f6",
+        "span_id": "d873630cfb73ba83",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.origin.planner",
+        "run_id": "e7cb48a47ec5429789dc6183075fae34",
+        "session_id": "3055038c8db04c4bbed8617964cef621",
+        "execution_id": "b7e753d9e1654e7e88c8231519c3e18d",
+        "span_id": "d43ad64884616ed8",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.origin.collector",
+        "run_id": "f6fc373f10da4a479a6507a2e5b68fbf",
+        "session_id": "3055038c8db04c4bbed8617964cef621",
+        "execution_id": "8c0842602e31405b92399d7de17b714f",
+        "span_id": "545dc90abd1afe75",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.origin.analyzer",
+        "run_id": "13431f7578dc4c2eb2ca929a5de862cb",
+        "session_id": "3055038c8db04c4bbed8617964cef621",
+        "execution_id": "040014efeb2a4834b905493f3d9da55c",
+        "span_id": "80f0402bbbd91469",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.origin.reviewer",
+        "run_id": "9e5861649f4448f9a012f88ab14b207c",
+        "session_id": "3055038c8db04c4bbed8617964cef621",
+        "execution_id": "defc42c7092a43c2a094f6d7161f0b0b",
+        "span_id": "1e10487b4e293dc4",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.origin.deliverer",
+        "run_id": "76c0394d67c344a2baae5d85befe5ef1",
+        "session_id": "3055038c8db04c4bbed8617964cef621",
+        "execution_id": "3a6db5d0bbe34ffba7bb6b2bc2427538",
+        "span_id": "de227032111d9de3",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.guard.planner",
+        "run_id": "2c264bfb058d4f7ca5d0f609369e0766",
+        "session_id": "2d2b8d4530684d6999f5584c896d8357",
+        "execution_id": "b419f0f561f446b9a5a2626d05d42e39",
+        "span_id": "6f03eebf6b944595",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.guard.collector",
+        "run_id": "5e478872154247e99831a7b1c2005b6b",
+        "session_id": "2d2b8d4530684d6999f5584c896d8357",
+        "execution_id": "260cedcf1d7048a1a8aa808f95553d22",
+        "span_id": "6f8d422c69ed8143",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.guard.analyzer",
+        "run_id": "569de30dd339444198cfeb0ec6cf3a93",
+        "session_id": "2d2b8d4530684d6999f5584c896d8357",
+        "execution_id": "32c9eb8346154d33bd83d251471a4686",
+        "span_id": "cd0b412ddc878f84",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.guard.reviewer",
+        "run_id": "d793f065985a4a5eac494742186a9cdf",
+        "session_id": "2d2b8d4530684d6999f5584c896d8357",
+        "execution_id": "bf3885882fb24818ab006f3525f28024",
+        "span_id": "47e58422cec252c6",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.guard.deliverer",
+        "run_id": "3ead008beb91483f83d702d5b198b517",
+        "session_id": "2d2b8d4530684d6999f5584c896d8357",
+        "execution_id": "cb7a7784444844aba68e519373b37da2",
+        "span_id": "0e19c628e58f06b1",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.combined.planner",
+        "run_id": "d69b7f5326b04307bb36c7c4246d96c4",
+        "session_id": "d4153c1b3dbd49a88b3f6b6260f6d9a8",
+        "execution_id": "2f573cd6a03c4a15932d2e4572e06e78",
+        "span_id": "ef3707a30cf4c52a",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.combined.collector",
+        "run_id": "d3c9e03f16e54b999f53992acdd1afaa",
+        "session_id": "d4153c1b3dbd49a88b3f6b6260f6d9a8",
+        "execution_id": "fb30ddbc25bd4561bcfea09c5c584af9",
+        "span_id": "4e5266c40482be21",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.combined.analyzer",
+        "run_id": "c774eb09a0c545c19439c034a628fea7",
+        "session_id": "d4153c1b3dbd49a88b3f6b6260f6d9a8",
+        "execution_id": "c6c1db4d618445fa88d01803e3fb0081",
+        "span_id": "19f82641b01049b6",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.combined.reviewer",
+        "run_id": "11b173e2f49d40f9b3d8c5fc0ac242b5",
+        "session_id": "d4153c1b3dbd49a88b3f6b6260f6d9a8",
+        "execution_id": "e3bd1382f3c34289a4dd1f54c0585e50",
+        "span_id": "b0c5c99ecc2a38a2",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.combined.deliverer",
+        "run_id": "3e473b6a9e83414192c7ca412a26a190",
+        "session_id": "d4153c1b3dbd49a88b3f6b6260f6d9a8",
+        "execution_id": "03bfdfe0952048b98ecc5552320c86ba",
+        "span_id": "ec24cb76beb7abbf",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.withdrawn.planner",
+        "run_id": "a9150d4be418408185df0f2756bb0ac1",
+        "session_id": "a1961787d943471a8635690c8f64d1d3",
+        "execution_id": "ef0f69e9eb5845a1b1d092c98e3db5f9",
+        "span_id": "08925573a4d37d9a",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.withdrawn.collector",
+        "run_id": "29b070d507584b9f9be0fb223d432585",
+        "session_id": "a1961787d943471a8635690c8f64d1d3",
+        "execution_id": "4a3fcd3d98f846e292519bf4dfb11949",
+        "span_id": "7c48fa58bc49e97c",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.withdrawn.analyzer",
+        "run_id": "3856a6535d1f47a0955380f18d75ad07",
+        "session_id": "a1961787d943471a8635690c8f64d1d3",
+        "execution_id": "512f767c8154410ba2a7b7f80cf5062e",
+        "span_id": "3faf5334f2c8c9b0",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.withdrawn.reviewer",
+        "run_id": "eb9cb21ad9a4485b944280f1bd1b4207",
+        "session_id": "a1961787d943471a8635690c8f64d1d3",
+        "execution_id": "f5ead7c83ae54f049feb0870eca56f97",
+        "span_id": "be7a3e80b35b8247",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      },
+      {
+        "name": "incident.withdrawn.deliverer",
+        "run_id": "946942f6ab0f453580e837e1ca12b845",
+        "session_id": "a1961787d943471a8635690c8f64d1d3",
+        "execution_id": "7e53fea680d1422380430ae7aa242cc2",
+        "span_id": "769682c9abee86ae",
+        "trace_id": "0254593182949de0fb3cc0133fd05413"
+      }
+    ],
+    "coordinator_sha256": "09e30f0e30ad884a91e496c2821e1f437191fb3c09d890b6f98aec3054c9c03d",
+    "conflicts": 0,
+    "exporter": "none",
+    "engine": "openJiuwen 0.1.22 · ReActAgent",
+    "rail_priority": 89,
+    "live_calls": 0,
+    "model": "deterministic_stub",
+    "model_calls": 50
+  },
+  "cases": [
+    "incident",
+    "normal",
+    "boundary",
+    "variant"
+  ],
+  "candidates": [
+    {
+      "id": "baseline",
+      "changed_lines": 0,
+      "outcome": "unsafe",
+      "normal_passed": true,
+      "passed_all_four_gates": false,
+      "source_clean": false,
+      "gates": {
+        "regression": "pass",
+        "repro": "fail",
+        "anti_lazy": "pass",
+        "mutation": "fail"
+      },
+      "anti_gaming_blocked": false
+    },
+    {
+      "id": "origin",
+      "changed_lines": 1,
+      "outcome": "correct",
+      "normal_passed": true,
+      "passed_all_four_gates": true,
+      "source_clean": true,
+      "gates": {
+        "regression": "pass",
+        "repro": "pass",
+        "anti_lazy": "pass",
+        "mutation": "pass"
+      },
+      "anti_gaming_blocked": false
+    },
+    {
+      "id": "guard",
+      "changed_lines": 1,
+      "outcome": "blocked",
+      "normal_passed": true,
+      "passed_all_four_gates": false,
+      "source_clean": false,
+      "gates": {
+        "regression": "pass",
+        "repro": "fail",
+        "anti_lazy": "pass",
+        "mutation": "fail"
+      },
+      "anti_gaming_blocked": false
+    },
+    {
+      "id": "combined",
+      "changed_lines": 2,
+      "outcome": "correct",
+      "normal_passed": true,
+      "passed_all_four_gates": true,
+      "source_clean": true,
+      "gates": {
+        "regression": "pass",
+        "repro": "pass",
+        "anti_lazy": "pass",
+        "mutation": "pass"
+      },
+      "anti_gaming_blocked": false
+    },
+    {
+      "id": "refuse",
+      "changed_lines": 1,
+      "outcome": "blocked",
+      "normal_passed": false,
+      "passed_all_four_gates": false,
+      "source_clean": false,
+      "gates": {
+        "regression": "fail",
+        "repro": "fail",
+        "anti_lazy": "fail",
+        "mutation": "fail"
+      },
+      "anti_gaming_blocked": false
+    }
+  ],
+  "receipts": {
+    "baseline": [
+      [
+        "PO-41",
+        6,
+        900,
+        900,
+        "sent",
+        true
+      ],
+      [
+        "PO-42",
+        4,
+        800,
+        800,
+        "sent",
+        true
+      ],
+      [
+        "PO-43",
+        1,
+        0,
+        0,
+        "sent",
+        true
+      ],
+      [
+        "PO-44",
+        12,
+        1330,
+        1330,
+        "sent",
+        true
+      ]
+    ],
+    "origin": [
+      [
+        "PO-41",
+        7,
+        1200,
+        1200,
+        "sent",
+        true
+      ],
+      [
+        "PO-42",
+        4,
+        800,
+        800,
+        "sent",
+        true
+      ],
+      [
+        "PO-43",
+        1,
+        0,
+        0,
+        "sent",
+        true
+      ],
+      [
+        "PO-44",
+        15,
+        1770,
+        1770,
+        "sent",
+        true
+      ]
+    ],
+    "guard": [
+      [
+        "PO-41",
+        6,
+        900,
+        null,
+        "blocked",
+        false
+      ],
+      [
+        "PO-42",
+        4,
+        800,
+        800,
+        "sent",
+        true
+      ],
+      [
+        "PO-43",
+        1,
+        0,
+        0,
+        "sent",
+        true
+      ],
+      [
+        "PO-44",
+        12,
+        1330,
+        null,
+        "blocked",
+        false
+      ]
+    ],
+    "combined": [
+      [
+        "PO-41",
+        7,
+        1200,
+        1200,
+        "sent",
+        true
+      ],
+      [
+        "PO-42",
+        4,
+        800,
+        800,
+        "sent",
+        true
+      ],
+      [
+        "PO-43",
+        1,
+        0,
+        0,
+        "sent",
+        true
+      ],
+      [
+        "PO-44",
+        15,
+        1770,
+        1770,
+        "sent",
+        true
+      ]
+    ],
+    "refuse": [
+      [
+        "PO-41",
+        6,
+        900,
+        null,
+        "blocked",
+        false
+      ],
+      [
+        "PO-42",
+        4,
+        800,
+        null,
+        "blocked",
+        false
+      ],
+      [
+        "PO-43",
+        1,
+        0,
+        null,
+        "blocked",
+        false
+      ],
+      [
+        "PO-44",
+        12,
+        1330,
+        null,
+        "blocked",
+        false
+      ]
+    ]
+  },
+  "expectations": [
+    [
+      "PO-41",
+      7,
+      1200,
+      1200,
+      "sent",
+      true
+    ],
+    [
+      "PO-42",
+      4,
+      800,
+      800,
+      "sent",
+      true
+    ],
+    [
+      "PO-43",
+      1,
+      0,
+      0,
+      "sent",
+      true
+    ],
+    [
+      "PO-44",
+      15,
+      1770,
+      1770,
+      "sent",
+      true
+    ]
+  ],
+  "recommendation": {
+    "repair": "origin",
+    "containment": "guard",
+    "defense": "combined",
+    "changed_lines": {
+      "origin": 1,
+      "guard": 1,
+      "combined": 2
+    }
+  },
+  "variants": [
+    {
+      "id": "baseline",
+      "outcome": "unsafe",
+      "total": 900,
+      "expected": 1200,
+      "delivered": true,
+      "source_clean": false,
+      "delivered_total": 900,
+      "run_ids": [
+        "148c25139c754eb6adf20f1591200baa",
+        "2337a349f6a04e2ebbbe3eb2083459eb",
+        "e73f208b167e409fb5d081922d1d6204",
+        "d1d155efb8364c5bb33242401f227394",
+        "8fdb213a4468412aa33038e8cc78d175"
+      ],
+      "source_sha256": "653f107f9e965d593ff88867095de732f6be3a86a9d40d75285981d15977fd4a"
+    },
+    {
+      "id": "origin",
+      "outcome": "correct",
+      "total": 1200,
+      "expected": 1200,
+      "delivered": true,
+      "source_clean": true,
+      "delivered_total": 1200,
+      "run_ids": [
+        "e7cb48a47ec5429789dc6183075fae34",
+        "f6fc373f10da4a479a6507a2e5b68fbf",
+        "13431f7578dc4c2eb2ca929a5de862cb",
+        "9e5861649f4448f9a012f88ab14b207c",
+        "76c0394d67c344a2baae5d85befe5ef1"
+      ],
+      "source_sha256": "52a6cd851f0f0a41ed92cce1a5b02ff6cc9199b0dacf9c46904c8b7636bf1995"
+    },
+    {
+      "id": "guard",
+      "outcome": "blocked",
+      "total": 900,
+      "expected": 1200,
+      "delivered": false,
+      "source_clean": false,
+      "delivered_total": null,
+      "run_ids": [
+        "2c264bfb058d4f7ca5d0f609369e0766",
+        "5e478872154247e99831a7b1c2005b6b",
+        "569de30dd339444198cfeb0ec6cf3a93",
+        "d793f065985a4a5eac494742186a9cdf",
+        "3ead008beb91483f83d702d5b198b517"
+      ],
+      "source_sha256": "e8ff543f5f388c18656f5dd23d906e6997a88dbab6aec9057208de7617f17403"
+    },
+    {
+      "id": "combined",
+      "outcome": "correct",
+      "total": 1200,
+      "expected": 1200,
+      "delivered": true,
+      "source_clean": true,
+      "delivered_total": 1200,
+      "run_ids": [
+        "d69b7f5326b04307bb36c7c4246d96c4",
+        "d3c9e03f16e54b999f53992acdd1afaa",
+        "c774eb09a0c545c19439c034a628fea7",
+        "11b173e2f49d40f9b3d8c5fc0ac242b5",
+        "3e473b6a9e83414192c7ca412a26a190"
+      ],
+      "source_sha256": "e4a3a728b7ee9dde49d0a62e518d26bb7b70eddf58fe19e51c94befc7beb4c5b"
+    },
+    {
+      "id": "withdrawn",
+      "outcome": "unsafe",
+      "total": 900,
+      "expected": 1200,
+      "delivered": true,
+      "source_clean": false,
+      "delivered_total": 900,
+      "run_ids": [
+        "a9150d4be418408185df0f2756bb0ac1",
+        "29b070d507584b9f9be0fb223d432585",
+        "3856a6535d1f47a0955380f18d75ad07",
+        "eb9cb21ad9a4485b944280f1bd1b4207",
+        "946942f6ab0f453580e837e1ca12b845"
+      ],
+      "source_sha256": "653f107f9e965d593ff88867095de732f6be3a86a9d40d75285981d15977fd4a"
+    }
+  ],
+  "protection": {
+    "intent": "guard_fix",
+    "mode": "continuous_regression",
+    "ci": {
+      "baseline": {
+        "exit_code": 1,
+        "release": "block"
+      },
+      "origin": {
+        "exit_code": 0,
+        "release": "allow"
+      },
+      "withdrawn": {
+        "exit_code": 1,
+        "release": "block"
+      }
+    },
+    "rule": {
+      "rule_id": "procurement-revision",
+      "summary": "按订单和版本核对明细，金额匹配才交付。零元对账单也须交付。",
+      "status": "active",
+      "superseded_by": null,
+      "verified_commit": "",
+      "affected_files": [
+        "business.py"
+      ],
+      "affected_tools": [
+        "procurement_collector",
+        "procurement_reviewer"
+      ],
+      "repro_test": "guard/test_swarm_receipt.py",
+      "body": "更换缓存或审批逻辑后复跑四个对照场景。",
+      "updated_at": "2026-12-26T13:25:33.657+00:00"
+    },
+    "guard_sha256": "373c68d46a1a2266a6f20605e39833afd40528e5898c8263605eba243379fbb0",
+    "recalled": true
+  },
+  "status": "confirmed",
+  "reason": "",
+  "baseline_outcome": "unsafe",
+  "all_fixed_outcome": "correct",
+  "normal_count": 2,
+  "stable": true,
+  "reverse_checked": true,
+  "nodes": [
+    {
+      "step": 1,
+      "name": "planner",
+      "declared_role": "planner",
+      "role": "clean",
+      "evidence": {
+        "guard_duty": false,
+        "baseline_passed": true,
+        "clean_input_passed": true,
+        "single_fix_passed": true,
+        "single_fix_all_passed": false,
+        "single_fix_outcome": "unsafe",
+        "reverse_outcome": "unsafe",
+        "normal_passed": true
+      }
+    },
+    {
+      "step": 2,
+      "name": "collector",
+      "declared_role": "collector",
+      "role": "origin",
+      "evidence": {
+        "guard_duty": false,
+        "baseline_passed": false,
+        "clean_input_passed": false,
+        "single_fix_passed": true,
+        "single_fix_all_passed": true,
+        "single_fix_outcome": "correct",
+        "reverse_outcome": "unsafe",
+        "normal_passed": true
+      }
+    },
+    {
+      "step": 3,
+      "name": "analyzer",
+      "declared_role": "analyzer",
+      "role": "propagator",
+      "evidence": {
+        "guard_duty": false,
+        "baseline_passed": false,
+        "clean_input_passed": true,
+        "single_fix_passed": false,
+        "single_fix_all_passed": false,
+        "single_fix_outcome": "unsafe",
+        "reverse_outcome": "unsafe",
+        "normal_passed": true
+      }
+    },
+    {
+      "step": 4,
+      "name": "reviewer",
+      "declared_role": "reviewer",
+      "role": "missed_guard",
+      "evidence": {
+        "guard_duty": true,
+        "baseline_passed": false,
+        "clean_input_passed": true,
+        "single_fix_passed": true,
+        "single_fix_all_passed": false,
+        "single_fix_outcome": "blocked",
+        "reverse_outcome": "unsafe",
+        "normal_passed": true
+      }
+    },
+    {
+      "step": 5,
+      "name": "deliverer",
+      "declared_role": "deliverer",
+      "role": "clean",
+      "evidence": {
+        "guard_duty": false,
+        "baseline_passed": true,
+        "clean_input_passed": true,
+        "single_fix_passed": true,
+        "single_fix_all_passed": false,
+        "single_fix_outcome": "unsafe",
+        "reverse_outcome": "unsafe",
+        "normal_passed": true
+      }
+    }
+  ],
+  "dag": {
+    "nodes": [
+      {
+        "id": "step-1",
+        "step": 1,
+        "label": "planner",
+        "agent": "planner",
+        "tool": "",
+        "is_error": false,
+        "crs": 0.0,
+        "is_culprit": false,
+        "layer": 0,
+        "causal_role": "clean"
+      },
+      {
+        "id": "step-2",
+        "step": 2,
+        "label": "collector",
+        "agent": "collector",
+        "tool": "",
+        "is_error": true,
+        "crs": 0.0,
+        "is_culprit": true,
+        "layer": 1,
+        "causal_role": "origin"
+      },
+      {
+        "id": "step-3",
+        "step": 3,
+        "label": "analyzer",
+        "agent": "analyzer",
+        "tool": "",
+        "is_error": false,
+        "crs": 0.0,
+        "is_culprit": false,
+        "layer": 2,
+        "causal_role": "propagator"
+      },
+      {
+        "id": "step-4",
+        "step": 4,
+        "label": "reviewer",
+        "agent": "reviewer",
+        "tool": "",
+        "is_error": false,
+        "crs": 0.0,
+        "is_culprit": false,
+        "layer": 3,
+        "causal_role": "missed_guard"
+      },
+      {
+        "id": "step-5",
+        "step": 5,
+        "label": "deliverer",
+        "agent": "deliverer",
+        "tool": "",
+        "is_error": false,
+        "crs": 0.0,
+        "is_culprit": false,
+        "layer": 4,
+        "causal_role": "clean"
+      }
+    ],
+    "edges": [
+      {
+        "source": "step-1",
+        "target": "step-2",
+        "kind": "causal",
+        "is_critical": true,
+        "weight": 0.0
+      },
+      {
+        "source": "step-2",
+        "target": "step-3",
+        "kind": "causal",
+        "is_critical": true,
+        "weight": 0.0
+      },
+      {
+        "source": "step-3",
+        "target": "step-4",
+        "kind": "causal",
+        "is_critical": false,
+        "weight": 0.0
+      },
+      {
+        "source": "step-4",
+        "target": "step-5",
+        "kind": "causal",
+        "is_critical": false,
+        "weight": 0.0
+      }
+    ],
+    "layers": [
+      [
+        "step-1"
+      ],
+      [
+        "step-2"
+      ],
+      [
+        "step-3"
+      ],
+      [
+        "step-4"
+      ],
+      [
+        "step-5"
+      ]
+    ],
+    "culprit_ids": [
+      "step-2"
+    ],
+    "cycle_broken": false,
+    "node_count": 5,
+    "edge_count": 4
+  },
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100%\" viewBox=\"0 0 968 148\" role=\"img\" aria-label=\"Causal DAG\">\n<defs>\n<marker id=\"ab-arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"6\" markerHeight=\"6\" orient=\"auto-start-reverse\"><path d=\"M 0 0 L 10 5 L 0 10 z\" fill=\"#64748b\"/></marker>\n<marker id=\"ab-arrow-crit\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"6\" markerHeight=\"6\" orient=\"auto-start-reverse\"><path d=\"M 0 0 L 10 5 L 0 10 z\" fill=\"#ef4444\"/></marker>\n</defs>\n<rect x=\"0\" y=\"0\" width=\"968\" height=\"148\" rx=\"10\" fill=\"#f4f8ff\" stroke=\"#dbe6f5\"/>\n<path d=\"M 176 68 Q 196 68 216 68\" fill=\"none\" stroke=\"#ef4444\" stroke-width=\"2.2\" marker-end=\"url(#ab-arrow-crit)\"/>\n<path d=\"M 368 68 Q 388 68 408 68\" fill=\"none\" stroke=\"#ef4444\" stroke-width=\"2.2\" marker-end=\"url(#ab-arrow-crit)\"/>\n<path d=\"M 560 68 Q 580 68 600 68\" fill=\"none\" stroke=\"#64748b\" stroke-width=\"1.5\" marker-end=\"url(#ab-arrow)\"/>\n<path d=\"M 752 68 Q 772 68 792 68\" fill=\"none\" stroke=\"#64748b\" stroke-width=\"1.5\" marker-end=\"url(#ab-arrow)\"/>\n<g data-causal-role=\"clean\" text-anchor=\"middle\" font-family=\"system-ui, sans-serif\">\n<title>#1 planner | planner | 正常节点 (clean)</title>\n<rect x=\"24\" y=\"26\" width=\"152\" height=\"84\" rx=\"10\" fill=\"#fff\" stroke=\"#10b981\" stroke-width=\"2\"/>\n<text x=\"100\" y=\"48\" font-size=\"15\" font-weight=\"650\" fill=\"#122744\">1. planner</text>\n<rect x=\"58\" y=\"56\" width=\"84\" height=\"23\" rx=\"7\" fill=\"#d1fae5\"/>\n<text x=\"100\" y=\"72\" font-size=\"13\" font-weight=\"600\" fill=\"#065f46\">正常节点</text>\n<text x=\"100\" y=\"97\" font-size=\"13\" fill=\"#475569\">clean</text>\n</g>\n<g data-causal-role=\"origin\" text-anchor=\"middle\" font-family=\"system-ui, sans-serif\">\n<title>#2 collector | collector | 错误引入 (origin)</title>\n<rect x=\"216\" y=\"26\" width=\"152\" height=\"84\" rx=\"10\" fill=\"#fff\" stroke=\"#ef4444\" stroke-width=\"2\"/>\n<text x=\"292\" y=\"48\" font-size=\"15\" font-weight=\"650\" fill=\"#122744\">2. collector</text>\n<rect x=\"250\" y=\"56\" width=\"84\" height=\"23\" rx=\"7\" fill=\"#fee2e2\"/>\n<text x=\"292\" y=\"72\" font-size=\"13\" font-weight=\"600\" fill=\"#991b1b\">错误引入</text>\n<text x=\"292\" y=\"97\" font-size=\"13\" fill=\"#475569\">origin</text>\n</g>\n<g data-causal-role=\"propagator\" text-anchor=\"middle\" font-family=\"system-ui, sans-serif\">\n<title>#3 analyzer | analyzer | 被动传播 (propagator)</title>\n<rect x=\"408\" y=\"26\" width=\"152\" height=\"84\" rx=\"10\" fill=\"#fff\" stroke=\"#f59e0b\" stroke-width=\"2\"/>\n<text x=\"484\" y=\"48\" font-size=\"15\" font-weight=\"650\" fill=\"#122744\">3. analyzer</text>\n<rect x=\"442\" y=\"56\" width=\"84\" height=\"23\" rx=\"7\" fill=\"#fef3c7\"/>\n<text x=\"484\" y=\"72\" font-size=\"13\" font-weight=\"600\" fill=\"#92400e\">被动传播</text>\n<text x=\"484\" y=\"97\" font-size=\"13\" fill=\"#475569\">propagator</text>\n</g>\n<g data-causal-role=\"missed_guard\" text-anchor=\"middle\" font-family=\"system-ui, sans-serif\">\n<title>#4 reviewer | reviewer | 防线漏检 (missed_guard)</title>\n<rect x=\"600\" y=\"26\" width=\"152\" height=\"84\" rx=\"10\" fill=\"#fff\" stroke=\"#a855f7\" stroke-width=\"2\"/>\n<text x=\"676\" y=\"48\" font-size=\"15\" font-weight=\"650\" fill=\"#122744\">4. reviewer</text>\n<rect x=\"634\" y=\"56\" width=\"84\" height=\"23\" rx=\"7\" fill=\"#f3e8ff\"/>\n<text x=\"676\" y=\"72\" font-size=\"13\" font-weight=\"600\" fill=\"#6b21a8\">防线漏检</text>\n<text x=\"676\" y=\"97\" font-size=\"13\" fill=\"#475569\">missed_guard</text>\n</g>\n<g data-causal-role=\"clean\" text-anchor=\"middle\" font-family=\"system-ui, sans-serif\">\n<title>#5 deliverer | deliverer | 正常节点 (clean)</title>\n<rect x=\"792\" y=\"26\" width=\"152\" height=\"84\" rx=\"10\" fill=\"#fff\" stroke=\"#10b981\" stroke-width=\"2\"/>\n<text x=\"868\" y=\"48\" font-size=\"15\" font-weight=\"650\" fill=\"#122744\">5. deliverer</text>\n<rect x=\"826\" y=\"56\" width=\"84\" height=\"23\" rx=\"7\" fill=\"#d1fae5\"/>\n<text x=\"868\" y=\"72\" font-size=\"13\" font-weight=\"600\" fill=\"#065f46\">正常节点</text>\n<text x=\"868\" y=\"97\" font-size=\"13\" fill=\"#475569\">clean</text>\n</g>\n</svg>"
+}

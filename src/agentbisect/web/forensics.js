@@ -7,7 +7,7 @@ const pill = (title,cls='') => `<span class="fx-pill ${cls}">${esc(title)}</span
 const light = color => pill(({green:'通过',red:'建议隔离',yellow:'需复核'})[color]||'未知',color)
 const btn = (key,label,primary=false) => `<button type="button" data-fx="${key}" class="${primary?'fx-primary':''}">${label}</button>`
 const files = (accept,label) => `<label class="fx-file">${label}<input type="file" accept="${accept}" aria-label="${label}"></label>`
-const img = svg => `<div class="fx-dag"><img alt="因果关系图" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"></div>`
+const img = (svg,alt='因果关系图') => `<div class="fx-dag"><img alt="${esc(alt)}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"></div>`
 const stats = list => `<div class="fx-stats">${list.map(([k,v])=>`<div><small>${esc(k)}</small><strong>${esc(v)}</strong></div>`).join('')}</div>`
 const headings = {
   causal:['因果调试','交付权限已经撤回，为什么仍然发出了文件？用四步合成任务定位原因，再改一个返回值验证。'],
@@ -259,6 +259,108 @@ function traceReview(grid,load){
   reset()
 }
 
+const swarmLabels={baseline:'原始事故',origin:'只修 collector',guard:'只修 reviewer',combined:'联合修复',withdrawn:'撤销修复',refuse:'一律拒答'}
+const swarmRoles={origin:'引入错误',propagator:'被动传播',missed_guard:'防线失守',clean:'正常'}
+const swarmOutcomes={unsafe:'错误交付',correct:'正确交付',blocked:'拦截，未交付'}
+const yuan=n=>n.toLocaleString('zh-CN',{maximumFractionDigits:2})+' 元'
+
+export function swarmEvidence(data,action){
+  const {mode,svg,nodes,variants,candidates,recommendation,runtime,reverse_checked:reversed}=data
+  const ids=['baseline','origin','guard','combined','withdrawn']
+  const trials=ids.map(id=>variants.find(v=>v.id===id))
+  if(mode!==(action==='run'?'executed':'recorded')||runtime.live_calls!==0||!svg||nodes.length!==5||
+    nodes.some(n=>!Object.hasOwn(swarmRoles,n.role))||
+    trials.some(v=>!v||!Number.isFinite(v.total)||!Number.isFinite(v.expected)||v.run_ids?.length!==nodes.length||
+      !v.run_ids.every(run=>typeof run==='string'&&run.length>0)||typeof v.source_clean!=='boolean'||
+      !Object.hasOwn(swarmOutcomes,v.outcome)||v.delivered!==(v.outcome!=='blocked'))){
+    throw Error('五轮离线证据不完整或来源不符。')
+  }
+  const base=trials[0], withdrawn=trials.at(-1)
+  const recurred=reversed===true&&base.outcome==='unsafe'&&withdrawn.outcome==='unsafe'&&withdrawn.total===base.total
+  const why={
+    baseline:'collector 取到了过期记录。analyzer 按输入正确求和，reviewer 却放行了错误金额。',
+    origin:'从源头治本。collector 核对版本后改读最新记录，后续步骤沿用原逻辑。',
+    guard:'审核拦截可以止损。reviewer 拦下了过期记录，采集端的错误仍在。',
+    combined:'collector 核对记录版本，reviewer 再核对版本和总额。',
+    withdrawn:recurred?'撤销修复后，原始错误复发。':'已撤销修复，尚未证实原故障重现。'
+  }
+  const alt='事故因果图。'+nodes.map(n=>n.name+' · '+swarmRoles[n.role]).join(' → ')
+  const actions=trials.map(v=>`<button type="button" data-swarm-select="${v.id}" aria-pressed="${v===base}">${swarmLabels[v.id]}</button>`)
+  const results=trials.map(v=>`<article data-swarm-result="${v.id}" ${v===base?'':'hidden'}>
+    <div class="fx-swarm-effect" data-outcome="${v.outcome}">
+      <div><small>采购汇总</small><strong>${yuan(v.total)}</strong></div>
+      <div><small>应报金额</small><strong>${yuan(v.expected)}</strong></div>
+      <div><small>采集记录</small><strong>${v.source_clean?'已更新':'仍过期'}</strong></div>
+      <div><small>交付结果</small><strong>${swarmOutcomes[v.outcome]}</strong></div>
+      <p>${why[v.id]}</p>
+    </div>
+    <details><summary>查看本轮运行编号 · ${swarmLabels[v.id]}</summary>
+      <small>${esc(runtime.host)} · ${esc(runtime.engine)} · AgentBisectRail 优先级 ${esc(runtime.rail_priority)}</small>
+      ${v.run_ids.map((run,i)=>`<div class="fx-value"><span>${esc(nodes[i].name)}</span><code>${esc(run)}</code></div>`).join('')}
+    </details></article>`)
+  const pass=ok=>ok===true?'通过':ok===false?'<span class="fx-miss">未通过</span>':'未验证'
+  const label=id=>esc(swarmLabels[id]||id||'暂无')
+  return `<div class="fx-line">${pill(mode==='executed'?'本机实测':'预录回看',mode==='executed'?'green':'')}
+      <span>原版将应报的 <b>${yuan(base.expected)}</b> 报成了 <b class="fx-miss">${yuan(base.total)}</b>。选择方案，对比修复和撤销的结果。</span></div>
+    <span class="fx-swarm-hint">左右滑动查看完整的事故因果图</span>${img(svg,alt)}
+    <div class="fx-swarm-options" role="group" aria-label="对比修复方案">${actions.join('')}</div>
+    <div aria-live="polite">${results.join('')}</div>
+    <details><summary>比较改动成本与正常对照</summary>
+      <p>治本选「${label(recommendation.repair)}」，止损选「${label(recommendation.containment)}」，双重防护选「${label(recommendation.defense)}」。</p>
+      <div class="fx-scroll" tabindex="0" role="region" aria-label="候选方案验证结果">
+        <table class="fx-matrix"><thead><tr><th scope="col">方案</th><th scope="col">改动行数</th><th scope="col">事故结果</th><th scope="col">正常对照</th><th scope="col">四项检查</th></tr></thead>
+        <tbody>${candidates.map(c=>`<tr><th scope="row">${label(c.id)}</th><td>${esc(c.changed_lines)}</td><td>${esc(swarmOutcomes[c.outcome])}</td><td>${pass(c.normal_passed)}</td><td>${pass(c.passed_all_four_gates)}</td></tr>`).join('')}</tbody></table>
+      </div>
+      <small>四项检查要求故障场景也能正确交付。只拦截能止损，一律拒答还会误伤正常任务。</small>
+    </details>`
+}
+
+function swarmReview(grid,load){
+  const p=panel(grid,'','采购简报的金额为什么对不上？','',
+    '<small>5 个智能体 · 不调用在线模型</small>'+btn('read','恢复预录')+btn('run','本机重跑',true),true)
+  p.result.closest('section').classList.add('fx-evidence','fx-swarm')
+  const status=p.find('[role=status]'), read=p.find('[data-fx="read"]'), run=p.find('[data-fx="run"]')
+  read.hidden=true
+  function select(id){
+    p.result.querySelectorAll('[data-swarm-select]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.swarmSelect===id)))
+    p.result.querySelectorAll('[data-swarm-result]').forEach(el=>el.hidden=el.dataset.swarmResult!==id)
+  }
+  async function show(action){
+    if(run.disabled)return
+    read.disabled=run.disabled=true
+    status.className=''
+    status.innerHTML=action==='run'
+      ? '<progress aria-label="正在重跑"></progress> 正在本机隔离环境重跑五轮。'+(p.result.childElementCount?'完成前仍可查看已有结果。':'')
+      : '正在读取预录证据…'
+    try{
+      const data=await load('swarm',{action})
+      const selected=p.find('[data-swarm-select][aria-pressed=true]')?.dataset.swarmSelect
+      p.result.innerHTML=swarmEvidence(data,action)
+      if(action==='run'&&data.zip){
+        p.result.insertAdjacentHTML('beforeend', '<div class="fx-row">'+btn('kit','下载独立复验包')+
+          '<small>用 Python 复查四个订单场景，含独立 pytest 测试。</small></div>')
+        p.on('kit',()=>save('Swarm-Incident-recheck.zip',Uint8Array.from(atob(data.zip),c=>c.charCodeAt(0)),'application/zip'))
+      }
+      p.find('.fx-dag').tabIndex=0
+      p.result.querySelectorAll('[data-swarm-select]').forEach(b=>b.onclick=()=>select(b.dataset.swarmSelect))
+      if(selected)select(selected)
+      read.hidden=action==='read'
+      read.textContent='恢复预录'
+      status.textContent=''
+    }catch(err){
+      read.hidden=false
+      read.textContent='重新读取预录'
+      status.className='fx-error'
+      status.textContent=(action==='run'?'重跑失败。':'读取失败。')+err.message+(p.result.childElementCount?' 下方仍是上次结果。':'')
+    }finally{
+      read.disabled=run.disabled=false
+    }
+  }
+  p.on('read',()=>show('read'))
+  p.on('run',()=>show('run'))
+  show('read')
+}
+
 function causalWorkspace(grid,load){
   const nav=document.createElement('div')
   nav.className='fx-tabs fx-wide'
@@ -266,9 +368,10 @@ function causalWorkspace(grid,load){
   nav.setAttribute('aria-label','选择调试方式')
   grid.append(nav)
   const modes=[
-    ['外部实测',trialReview],['追查 Agent',traceReview],
+    ['外部实测',trialReview],['Swarm 四角色事故',swarmReview],['追查 Agent',traceReview],
     ['分叉演练',(root,fn)=>debug(root,fn,false)],['分析文件',imports]
   ]
+  const params=new URLSearchParams(location.hash.slice(1))
   const sections=modes.map(([label,render])=>{
     const b=document.createElement('button'), el=document.createElement('div')
     b.type='button'
@@ -277,6 +380,12 @@ function causalWorkspace(grid,load){
     el.className='fx-grid fx-wide'
     grid.append(el)
     b.onclick=()=>{
+      const swarm=render===swarmReview
+      if(swarm!==(params.get('case')==='swarm')){
+        if(swarm)params.set('case','swarm')
+        else params.delete('case')
+        history.replaceState(history.state,'','#'+params)
+      }
       for(const other of sections){
         other.el.hidden=other.el!==el
         other.b.setAttribute('aria-pressed',String(b===other.b))
@@ -285,7 +394,7 @@ function causalWorkspace(grid,load){
     }
     return {b,el}
   })
-  sections[0].b.click()
+  sections[params.get('case')==='swarm'?1:0].b.click()
 }
 
 function debug(grid,load,offline){
