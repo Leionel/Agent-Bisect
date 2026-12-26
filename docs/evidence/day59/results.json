@@ -1,0 +1,800 @@
+{
+  "schema_version": "agentbisect.day59_eval.v1",
+  "protocol": "Day 5.9 offline empirical benchmarks (zero paid LLM calls, zero network)",
+  "environment": {
+    "os": "Windows",
+    "python_version": "3.12.9",
+    "repo_revision": "c17bcaab30f98ad01b840ed70a1877f97e141fab",
+    "paid_llm_calls": 0,
+    "network_calls": 0,
+    "third_party_dependencies_added": 0
+  },
+  "total_elapsed_s": 92.9754,
+  "experiment_a_minimizer": {
+    "scenarios": [
+      {
+        "scenario_id": "A1_workspace_20_files",
+        "kind": "workspace_files",
+        "status": "found",
+        "original_count": 20,
+        "minimized_count": 2,
+        "reduction_ratio": 0.9,
+        "minimal_files": [
+          "configs/tax_rules.json",
+          "modules/invoice_calc.py"
+        ],
+        "expected_minimal_files": [
+          "configs/tax_rules.json",
+          "modules/invoice_calc.py"
+        ],
+        "exact_match": true,
+        "trials": 28,
+        "cache_hits": 33,
+        "verified_1_minimal": true,
+        "reverse_drop_verified": true,
+        "budget_exhausted": false,
+        "writes_original_repo": false,
+        "original_repo_unchanged": true,
+        "elapsed_s": 1.7431,
+        "bundle_verification": {
+          "zip_created": true,
+          "zip_size_bytes": 4687,
+          "zip_entry_count": 6,
+          "zip_entries": [
+            "README.md",
+            "artifacts/configs/tax_rules.json",
+            "artifacts/modules/invoice_calc.py",
+            "provenance_receipt.json",
+            "repro_verify.py",
+            "summary.json"
+          ],
+          "provenance_valid": true,
+          "repro_verify_exit": 0,
+          "repro_verify_stdout": "{\"status\": \"ok\", \"kind\": \"workspace_files\", \"artifact_count\": 2, \"statement_digest\": \"87e83950376c66f15a22114b9862c2c1b3dcec4bb970e486958b2380020161d6\"}"
+        }
+      },
+      {
+        "scenario_id": "A2_large_context_32k_chars",
+        "kind": "text_context",
+        "granularity": "paragraph",
+        "status": "found",
+        "original_units": 52,
+        "minimized_units": 2,
+        "unit_reduction_ratio": 0.9615,
+        "original_chars": 32511,
+        "minimized_chars": 361,
+        "char_reduction_ratio": 0.9889,
+        "original_approx_tokens": 8127,
+        "minimized_approx_tokens": 90,
+        "token_reduction_ratio": 0.9889,
+        "token_estimate_method": "chars_div_4_approx",
+        "kept_indices": [
+          10,
+          38
+        ],
+        "expected_kept_indices": [
+          10,
+          38
+        ],
+        "exact_match": true,
+        "trials": 35,
+        "cache_hits": 41,
+        "verified_1_minimal": true,
+        "reverse_drop_verified": true,
+        "budget_exhausted": false,
+        "elapsed_s": 0.0016,
+        "bundle_verification": {
+          "zip_created": true,
+          "zip_size_bytes": 4434,
+          "zip_entry_count": 5,
+          "zip_entries": [
+            "README.md",
+            "artifacts/minimized_context.txt",
+            "provenance_receipt.json",
+            "repro_verify.py",
+            "summary.json"
+          ],
+          "provenance_valid": true,
+          "repro_verify_exit": 0,
+          "repro_verify_stdout": "{\"status\": \"ok\", \"kind\": \"text_context\", \"artifact_count\": 1, \"statement_digest\": \"3a4ad7a75147c4497ff4991ec7818bdf97a9c473bc22430946c8beabeb494a17\"}"
+        }
+      },
+      {
+        "scenario_id": "A3_step_sequence_72_steps",
+        "kind": "step_sequence",
+        "status": "found",
+        "original_count": 72,
+        "minimized_count": 3,
+        "reduction_ratio": 0.9583,
+        "kept_step_indices": [
+          9,
+          37,
+          65
+        ],
+        "expected_step_indices": [
+          9,
+          37,
+          65
+        ],
+        "exact_match": true,
+        "trials": 59,
+        "cache_hits": 51,
+        "verified_1_minimal": true,
+        "reverse_drop_verified": true,
+        "budget_exhausted": false,
+        "elapsed_s": 0.0013,
+        "bundle_verification": {
+          "zip_created": true,
+          "zip_size_bytes": 4546,
+          "zip_entry_count": 5,
+          "zip_entries": [
+            "README.md",
+            "artifacts/minimized_steps.json",
+            "provenance_receipt.json",
+            "repro_verify.py",
+            "summary.json"
+          ],
+          "provenance_valid": true,
+          "repro_verify_exit": 0,
+          "repro_verify_stdout": "{\"status\": \"ok\", \"kind\": \"step_sequence\", \"artifact_count\": 1, \"statement_digest\": \"d17db51eb2f6940eafc0b5f748b9bd5b8bdea115fc6afcc772a376521bb48a5e\"}"
+        }
+      }
+    ],
+    "summary": {
+      "total_scenarios": 3,
+      "all_exact_match": true,
+      "all_verified_1_minimal": true,
+      "all_reverse_drop_verified": true,
+      "all_repro_verify_exit_zero": true,
+      "all_provenance_valid": true,
+      "mean_reduction_ratio": 0.9491
+    }
+  },
+  "experiment_b1_external_auto_stub": {
+    "expo_root_available": true,
+    "targets": [
+      {
+        "target": "openjiuwen-agent-store/community/tomato-reviewer",
+        "cohort": "day5_baseline_target",
+        "status": "evaluated",
+        "revision": "b01d95783d6d1cc4776f7ac0957c04379a861bce",
+        "python_file_count": 19,
+        "scan_missing_imports_raw": [
+          "get_pep_index",
+          "helper_funcs",
+          "pep_models",
+          "pep_processor"
+        ],
+        "selection_status": "no_missing_external_dep_in_current_env",
+        "has_missing_external_dep": false,
+        "target_script": "tomato_review/agent/fixer.py",
+        "expected_missing_modules": [],
+        "candidate_missing_dep_modules": 0,
+        "before": {
+          "auto_stub_missing": false,
+          "returncode": 0,
+          "execution_env": "isolated_clean",
+          "error_type": "none",
+          "error_line": "",
+          "stubbed_imports": []
+        },
+        "after": {
+          "auto_stub_missing": true,
+          "returncode": 0,
+          "execution_env": "isolated_clean",
+          "error_type": "none",
+          "error_line": "",
+          "stubbed_imports": []
+        },
+        "import_barrier_crossed": false,
+        "zero_false_stub_on_satisfied_env": true,
+        "repo_clean_before": true,
+        "repo_clean_after": true
+      },
+      {
+        "target": "openjiuwen-agent-store/community/finsight-agent",
+        "cohort": "day5_baseline_target",
+        "status": "evaluated",
+        "revision": "b01d95783d6d1cc4776f7ac0957c04379a861bce",
+        "python_file_count": 54,
+        "scan_missing_imports_raw": [
+          "akshare",
+          "base",
+          "base_search",
+          "chardet",
+          "crawl4ai",
+          "dill",
+          "docx2pdf",
+          "efinance",
+          "financial",
+          "industry",
+          "macro",
+          "pdf2image",
+          "playwright",
+          "seaborn",
+          "sogou_search",
+          "web"
+        ],
+        "selection_status": "missing_external_dep_module_found",
+        "has_missing_external_dep": true,
+        "target_script": "src/utils/code_executor_async.py",
+        "expected_missing_modules": [
+          "dill"
+        ],
+        "candidate_missing_dep_modules": 11,
+        "before": {
+          "auto_stub_missing": false,
+          "returncode": 1,
+          "execution_env": "isolated_clean",
+          "error_type": "ModuleNotFoundError",
+          "error_line": "ModuleNotFoundError: No module named 'dill'",
+          "stubbed_imports": []
+        },
+        "after": {
+          "auto_stub_missing": true,
+          "returncode": 0,
+          "execution_env": "isolated_with_missing_dep_stubs",
+          "error_type": "none",
+          "error_line": "",
+          "stubbed_imports": [
+            {
+              "module": "dill",
+              "attributes": [],
+              "call_count": 0
+            }
+          ]
+        },
+        "import_barrier_crossed": true,
+        "zero_false_stub_on_satisfied_env": false,
+        "repo_clean_before": true,
+        "repo_clean_after": true
+      },
+      {
+        "target": "openjiuwen-agent-store/community/deepcode",
+        "cohort": "post_day5_unseen_target",
+        "status": "evaluated",
+        "revision": "b01d95783d6d1cc4776f7ac0957c04379a861bce",
+        "python_file_count": 35,
+        "scan_missing_imports_raw": [
+          "PyPDF2",
+          "agent_aggregation",
+          "dialogue_logger",
+          "docling",
+          "file_processor",
+          "mcp_agent",
+          "multi_agent_research",
+          "react_agent"
+        ],
+        "selection_status": "missing_external_dep_module_found",
+        "has_missing_external_dep": true,
+        "target_script": "utils/llm_utils.py",
+        "expected_missing_modules": [
+          "mcp_agent"
+        ],
+        "candidate_missing_dep_modules": 1,
+        "before": {
+          "auto_stub_missing": false,
+          "returncode": 1,
+          "execution_env": "isolated_clean",
+          "error_type": "ModuleNotFoundError",
+          "error_line": "ModuleNotFoundError: No module named 'mcp_agent'",
+          "stubbed_imports": []
+        },
+        "after": {
+          "auto_stub_missing": true,
+          "returncode": 0,
+          "execution_env": "isolated_with_missing_dep_stubs",
+          "error_type": "none",
+          "error_line": "",
+          "stubbed_imports": [
+            {
+              "module": "mcp_agent",
+              "attributes": [],
+              "call_count": 0
+            },
+            {
+              "module": "mcp_agent.workflows",
+              "attributes": [],
+              "call_count": 0
+            },
+            {
+              "module": "mcp_agent.workflows.llm",
+              "attributes": [],
+              "call_count": 0
+            },
+            {
+              "module": "mcp_agent.workflows.llm.augmented_llm_anthropic",
+              "attributes": [
+                "AnthropicAugmentedLLM"
+              ],
+              "call_count": 0
+            },
+            {
+              "module": "mcp_agent.workflows.llm.augmented_llm_openai",
+              "attributes": [
+                "OpenAIAugmentedLLM"
+              ],
+              "call_count": 0
+            },
+            {
+              "module": "mcp_agent.workflows.llm.augmented_llm_google",
+              "attributes": [
+                "GoogleAugmentedLLM"
+              ],
+              "call_count": 0
+            }
+          ]
+        },
+        "import_barrier_crossed": true,
+        "zero_false_stub_on_satisfied_env": false,
+        "repo_clean_before": true,
+        "repo_clean_after": true
+      },
+      {
+        "target": "openjiuwen-agent-store/community/deepagent",
+        "cohort": "post_day5_unseen_target",
+        "status": "evaluated",
+        "revision": "b01d95783d6d1cc4776f7ac0957c04379a861bce",
+        "python_file_count": 64,
+        "scan_missing_imports_raw": [
+          "IPython",
+          "accelerate",
+          "agent_types",
+          "base",
+          "base_search",
+          "boto3",
+          "browser_use",
+          "cdp",
+          "controller",
+          "crawl4ai",
+          "ddgs",
+          "e2b_code_interpreter",
+          "firecrawl",
+          "function_utils",
+          "gradio",
+          "gradio_client",
+          "image_utils",
+          "json5",
+          "langchain_core",
+          "langchain_google_genai",
+          "langchain_openai",
+          "litellm",
+          "logger",
+          "markitdown",
+          "mcpadapt",
+          "message_manager",
+          "mlx_lm",
+          "models",
+          "mutagen",
+          "patchright",
+          "path_utils",
+          "playwright",
+          "singleton",
+          "soundfile",
+          "token_utils",
+          "torch",
+          "url_utils",
+          "utils",
+          "vllm"
+        ],
+        "selection_status": "missing_external_dep_module_found",
+        "has_missing_external_dep": true,
+        "target_script": "tool/browser/action_memory.py",
+        "expected_missing_modules": [
+          "langchain_core"
+        ],
+        "candidate_missing_dep_modules": 12,
+        "before": {
+          "auto_stub_missing": false,
+          "returncode": 1,
+          "execution_env": "isolated_clean",
+          "error_type": "ModuleNotFoundError",
+          "error_line": "ModuleNotFoundError: No module named 'langchain_core'",
+          "stubbed_imports": []
+        },
+        "after": {
+          "auto_stub_missing": true,
+          "returncode": 0,
+          "execution_env": "isolated_with_missing_dep_stubs",
+          "error_type": "none",
+          "error_line": "",
+          "stubbed_imports": [
+            {
+              "module": "langchain_core",
+              "attributes": [],
+              "call_count": 0
+            },
+            {
+              "module": "langchain_core.language_models",
+              "attributes": [],
+              "call_count": 0
+            },
+            {
+              "module": "langchain_core.language_models.chat_models",
+              "attributes": [
+                "BaseChatModel"
+              ],
+              "call_count": 0
+            },
+            {
+              "module": "langchain_core.messages",
+              "attributes": [
+                "HumanMessage",
+                "SystemMessage"
+              ],
+              "call_count": 0
+            },
+            {
+              "module": "browser_use",
+              "attributes": [],
+              "call_count": 0
+            },
+            {
+              "module": "browser_use.agent",
+              "attributes": [],
+              "call_count": 0
+            },
+            {
+              "module": "browser_use.agent.message_manager",
+              "attributes": [],
+              "call_count": 0
+            },
+            {
+              "module": "browser_use.agent.message_manager.service",
+              "attributes": [
+                "MessageManager"
+              ],
+              "call_count": 0
+            }
+          ]
+        },
+        "import_barrier_crossed": true,
+        "zero_false_stub_on_satisfied_env": false,
+        "repo_clean_before": true,
+        "repo_clean_after": true
+      }
+    ],
+    "summary": {
+      "configured_targets": 4,
+      "evaluated_targets": 4,
+      "skipped_targets": 0,
+      "targets_with_missing_external_dep": 3,
+      "targets_with_satisfied_env": 1,
+      "missing_dep_before_pass": {
+        "hits": 0,
+        "n": 3,
+        "rate": 0.0,
+        "wilson95": [
+          0.0,
+          0.5615
+        ]
+      },
+      "missing_dep_after_pass": {
+        "hits": 3,
+        "n": 3,
+        "rate": 1.0,
+        "wilson95": [
+          0.4385,
+          1.0
+        ]
+      },
+      "missing_dep_barrier_crossed": {
+        "hits": 3,
+        "n": 3,
+        "rate": 1.0,
+        "wilson95": [
+          0.4385,
+          1.0
+        ]
+      },
+      "satisfied_env_zero_false_stub": {
+        "hits": 1,
+        "n": 1,
+        "rate": 1.0,
+        "wilson95": [
+          0.2065,
+          1.0
+        ]
+      },
+      "all_repos_clean_after": true,
+      "honest_scope_note": "Measures offline module-import barrier crossing in isolated copies via auto_stub_missing=True without touching external repositories. Does not claim paid-LLM full autonomous exploration or end-to-end defect discovery."
+    }
+  },
+  "experiment_b2_disagreement_ablation": {
+    "scenarios": [
+      {
+        "scenario_id": "B2_01_single_upstream_ledger_poison",
+        "category": "single_upstream_vs_downstream",
+        "step_count": 6,
+        "true_steps": [
+          2
+        ],
+        "disagreement_status": "disagreement_requires_intervention",
+        "signal_top_step": 5,
+        "upstream_top_step": 2,
+        "union_candidate_steps": [
+          2,
+          5
+        ],
+        "resolution_status": "resolved_by_intervention",
+        "expected_status": "resolved_by_intervention",
+        "winner_steps": [
+          2
+        ],
+        "winner_agents": [
+          "fetcher"
+        ],
+        "exact_adjudication": true,
+        "reverse_checked": true,
+        "fallback_used": null,
+        "fallback_reason": null,
+        "interventions_used": 3,
+        "direct_interventions_used": 3,
+        "fallback_evaluations": 0,
+        "baselines": {
+          "signal_only_exact": false,
+          "upstream_only_exact": true,
+          "unguided_ddmin_exact": true,
+          "unguided_ddmin_evaluations": 18
+        }
+      },
+      {
+        "scenario_id": "B2_02_single_upstream_schema_drift",
+        "category": "single_upstream_vs_downstream",
+        "step_count": 7,
+        "true_steps": [
+          2
+        ],
+        "disagreement_status": "disagreement_requires_intervention",
+        "signal_top_step": 6,
+        "upstream_top_step": 2,
+        "union_candidate_steps": [
+          2,
+          6
+        ],
+        "resolution_status": "resolved_by_intervention",
+        "expected_status": "resolved_by_intervention",
+        "winner_steps": [
+          2
+        ],
+        "winner_agents": [
+          "schema_loader"
+        ],
+        "exact_adjudication": true,
+        "reverse_checked": true,
+        "fallback_used": null,
+        "fallback_reason": null,
+        "interventions_used": 3,
+        "direct_interventions_used": 3,
+        "fallback_evaluations": 0,
+        "baselines": {
+          "signal_only_exact": false,
+          "upstream_only_exact": true,
+          "unguided_ddmin_exact": true,
+          "unguided_ddmin_evaluations": 19
+        }
+      },
+      {
+        "scenario_id": "B2_03_single_upstream_auth_scope_drop",
+        "category": "single_upstream_vs_downstream",
+        "step_count": 8,
+        "true_steps": [
+          3
+        ],
+        "disagreement_status": "disagreement_requires_intervention",
+        "signal_top_step": 7,
+        "upstream_top_step": 3,
+        "union_candidate_steps": [
+          3,
+          7
+        ],
+        "resolution_status": "resolved_by_intervention",
+        "expected_status": "resolved_by_intervention",
+        "winner_steps": [
+          3
+        ],
+        "winner_agents": [
+          "policy_compiler"
+        ],
+        "exact_adjudication": true,
+        "reverse_checked": true,
+        "fallback_used": null,
+        "fallback_reason": null,
+        "interventions_used": 3,
+        "direct_interventions_used": 3,
+        "fallback_evaluations": 0,
+        "baselines": {
+          "signal_only_exact": false,
+          "upstream_only_exact": true,
+          "unguided_ddmin_exact": true,
+          "unguided_ddmin_evaluations": 20
+        }
+      },
+      {
+        "scenario_id": "B2_04_conjunctive_and_cache_and_ttl",
+        "category": "conjunctive_and_multi_cause",
+        "step_count": 6,
+        "true_steps": [
+          2,
+          5
+        ],
+        "disagreement_status": "disagreement_requires_intervention",
+        "signal_top_step": 5,
+        "upstream_top_step": 2,
+        "union_candidate_steps": [
+          2,
+          5
+        ],
+        "resolution_status": "resolved_by_ddmin_fallback",
+        "expected_status": "resolved_by_ddmin_fallback",
+        "winner_steps": [
+          2,
+          5
+        ],
+        "winner_agents": [
+          "cache_reader",
+          "ttl_guard"
+        ],
+        "exact_adjudication": true,
+        "reverse_checked": true,
+        "fallback_used": "who_when_ddmin",
+        "fallback_reason": "reverse_undo_failed_conjunctive_or_masking",
+        "interventions_used": 38,
+        "direct_interventions_used": 3,
+        "fallback_evaluations": 35,
+        "baselines": {
+          "signal_only_exact": false,
+          "upstream_only_exact": false,
+          "unguided_ddmin_exact": true,
+          "unguided_ddmin_evaluations": 35
+        }
+      },
+      {
+        "scenario_id": "B2_05_conjunctive_and_retry_and_dedup",
+        "category": "conjunctive_and_multi_cause",
+        "step_count": 7,
+        "true_steps": [
+          2,
+          6
+        ],
+        "disagreement_status": "disagreement_requires_intervention",
+        "signal_top_step": 6,
+        "upstream_top_step": 2,
+        "union_candidate_steps": [
+          2,
+          6
+        ],
+        "resolution_status": "resolved_by_ddmin_fallback",
+        "expected_status": "resolved_by_ddmin_fallback",
+        "winner_steps": [
+          2,
+          6
+        ],
+        "winner_agents": [
+          "retry_emitter",
+          "dedup_store"
+        ],
+        "exact_adjudication": true,
+        "reverse_checked": true,
+        "fallback_used": "who_when_ddmin",
+        "fallback_reason": "reverse_undo_failed_conjunctive_or_masking",
+        "interventions_used": 41,
+        "direct_interventions_used": 3,
+        "fallback_evaluations": 38,
+        "baselines": {
+          "signal_only_exact": false,
+          "upstream_only_exact": false,
+          "unguided_ddmin_exact": true,
+          "unguided_ddmin_evaluations": 38
+        }
+      },
+      {
+        "scenario_id": "B2_06_all_locators_wrong_hidden_root",
+        "category": "all_locators_wrong",
+        "step_count": 7,
+        "true_steps": [
+          4
+        ],
+        "disagreement_status": "disagreement_requires_intervention",
+        "signal_top_step": 7,
+        "upstream_top_step": 2,
+        "union_candidate_steps": [
+          2,
+          7
+        ],
+        "resolution_status": "resolved_by_ddmin_fallback",
+        "expected_status": "resolved_by_ddmin_fallback",
+        "winner_steps": [
+          4
+        ],
+        "winner_agents": [
+          "normalizer"
+        ],
+        "exact_adjudication": true,
+        "reverse_checked": true,
+        "fallback_used": "who_when_ddmin",
+        "fallback_reason": "no_candidate_single_step_recovery",
+        "interventions_used": 22,
+        "direct_interventions_used": 3,
+        "fallback_evaluations": 19,
+        "baselines": {
+          "signal_only_exact": false,
+          "upstream_only_exact": false,
+          "unguided_ddmin_exact": true,
+          "unguided_ddmin_evaluations": 19
+        }
+      }
+    ],
+    "summary": {
+      "total_scenarios": 6,
+      "single_cause_scenarios": 3,
+      "fallback_scenarios": 3,
+      "exact_adjudication_rate": {
+        "hits": 6,
+        "n": 6,
+        "rate": 1.0,
+        "wilson95": [
+          0.6097,
+          1.0
+        ]
+      },
+      "reverse_undo_pass_rate": {
+        "hits": 6,
+        "n": 6,
+        "rate": 1.0,
+        "wilson95": [
+          0.6097,
+          1.0
+        ]
+      },
+      "ddmin_fallback_recovery_rate": {
+        "hits": 3,
+        "n": 3,
+        "rate": 1.0,
+        "wilson95": [
+          0.4385,
+          1.0
+        ]
+      },
+      "signal_only_exact_rate": {
+        "hits": 0,
+        "n": 6,
+        "rate": 0.0,
+        "wilson95": [
+          0.0,
+          0.3903
+        ]
+      },
+      "upstream_only_exact_rate": {
+        "hits": 3,
+        "n": 6,
+        "rate": 0.5,
+        "wilson95": [
+          0.1876,
+          0.8124
+        ]
+      },
+      "unguided_ddmin_exact_rate": {
+        "hits": 6,
+        "n": 6,
+        "rate": 1.0,
+        "wilson95": [
+          0.6097,
+          1.0
+        ]
+      },
+      "mean_interventions_all": 18.33,
+      "mean_interventions_single_cause": 3.0,
+      "mean_unguided_evaluations_all": 24.83,
+      "mean_unguided_evaluations_single_cause": 19.0,
+      "single_cause_eval_reduction_ratio": 0.8421
+    }
+  },
+  "sanitization": {
+    "sanitize_payload_verified": true,
+    "total_redactions": 0,
+    "by_rule": {},
+    "abs_path_leak_count": 0,
+    "secret_leak_count": 0
+  }
+}

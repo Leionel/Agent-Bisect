@@ -290,6 +290,23 @@ def main():
     dis_cmd.add_argument("--out", type=Path)
     dis_cmd.add_argument("--step-index-base", type=int, default=0, choices=(0, 1))
 
+    min_cmd = commands.add_parser(
+        "minimize",
+        help="Minimize a text context or JSON step sequence to a 1-minimal failing repro",
+    )
+    min_cmd.add_argument("--kind", choices=("text", "steps"), default="text")
+    min_cmd.add_argument("--input", type=Path, required=True, help="Text file or JSON step list file")
+    min_cmd.add_argument(
+        "--needle",
+        action="append",
+        required=True,
+        help="Failure-trigger substring (repeat for conjunctive AND matching)",
+    )
+    min_cmd.add_argument("--granularity", choices=("paragraph", "line", "turn"), default="paragraph")
+    min_cmd.add_argument("--max-trials", type=int, default=64)
+    min_cmd.add_argument("--out-dir", type=Path, default=None)
+    min_cmd.add_argument("--title", default="Minimal Repro")
+
     from .swarm_incident import arguments as swarm_arguments
     swarm_arguments(commands.add_parser("causal-roles", help="Review or run the five-agent incident offline"))
 
@@ -297,6 +314,114 @@ def main():
     if args.command == "causal-roles":
         from .swarm_incident import run_command
         return run_command(args)
+    if args.command == "minimize":
+        from .minimizer import (
+            export_minimal_repro_bundle,
+            minimize_step_sequence,
+            minimize_text_context,
+        )
+        from .sanitize import sanitize_payload, sanitize_text
+
+        def _flatten_step_strings(obj: object) -> list[str]:
+            if isinstance(obj, str):
+                return [obj]
+            if isinstance(obj, dict):
+                parts: list[str] = []
+                for k, v in obj.items():
+                    parts.append(str(k))
+                    parts.extend(_flatten_step_strings(v))
+                return parts
+            if isinstance(obj, (list, tuple)):
+                parts: list[str] = []
+                for item in obj:
+                    parts.extend(_flatten_step_strings(item))
+                return parts
+            if obj is None:
+                return []
+            return [str(obj)]
+
+        try:
+            needles = list(args.needle or [])
+            if not needles or any(not isinstance(n, str) or not n for n in needles):
+                raise ValueError("Each --needle must be a non-empty string")
+            if args.max_trials < 1:
+                raise ValueError("--max-trials must be >= 1")
+            if not args.input.is_file():
+                raise ValueError(f"Input file does not exist: {args.input}")
+            if args.input.stat().st_size > 10_000_000:
+                raise ValueError("Input file exceeds 10 MB safety limit")
+
+            if args.kind == "text":
+                raw_text = args.input.read_text(encoding="utf-8")
+
+                def _text_oracle(candidate: str) -> dict:
+                    hit = all(n in candidate for n in needles)
+                    return {"reproduced": hit, "detail": "matched" if hit else "not_matched"}
+
+                res = minimize_text_context(
+                    raw_text,
+                    _text_oracle,
+                    granularity=args.granularity,
+                    max_trials=args.max_trials,
+                    verify_minimality=True,
+                )
+            else:
+                parsed = json.loads(args.input.read_text(encoding="utf-8"))
+                if isinstance(parsed, dict) and isinstance(parsed.get("steps"), list):
+                    raw_steps = parsed["steps"]
+                elif isinstance(parsed, list):
+                    raw_steps = parsed
+                else:
+                    raise ValueError("Steps JSON input must be a list of objects or an object with a 'steps' list")
+
+                def _steps_oracle(candidate_steps: list[dict]) -> dict:
+                    if not candidate_steps:
+                        return {"reproduced": False, "detail": "empty"}
+                    blob = "\n".join(
+                        "\n".join(_flatten_step_strings(step)) for step in candidate_steps
+                    )
+                    hit = all(n in blob for n in needles)
+                    return {"reproduced": hit, "detail": "matched" if hit else "not_matched"}
+
+                res = minimize_step_sequence(
+                    raw_steps,
+                    _steps_oracle,
+                    max_trials=args.max_trials,
+                    verify_minimality=True,
+                )
+
+            clean_result, sanitize_receipt = sanitize_payload(res)
+            output: dict = {
+                **clean_result,
+                "sanitize_receipt": sanitize_receipt,
+            }
+            if args.out_dir is not None and res.get("status") == "found":
+                bundle = export_minimal_repro_bundle(
+                    args.out_dir,
+                    title=args.title,
+                    minimized_result=res,
+                    include_zip=True,
+                )
+                bundle_info, _ = sanitize_payload(
+                    {
+                        "bundle_dir": bundle["bundle_dir"],
+                        "summary_path": bundle["summary_path"],
+                        "readme_path": bundle["readme_path"],
+                        "verify_script_path": bundle["verify_script_path"],
+                        "provenance_receipt_path": bundle["provenance_receipt_path"],
+                        "zip_path": bundle["zip_path"],
+                        "zip_sha256": bundle["zip_sha256"],
+                        "artifact_files": bundle["artifact_files"],
+                    }
+                )
+                output["bundle"] = bundle_info
+
+            print(json.dumps(output, ensure_ascii=False, indent=2))
+            return 0 if res.get("status") == "found" else 1
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            msg, _ = sanitize_text(str(exc))
+            print(msg, file=sys.stderr)
+            return 1
     if args.command == "proxy":
         from .mcp_proxy import MCPStdioProxy
         try:

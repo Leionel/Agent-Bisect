@@ -17,6 +17,7 @@ from .anti_gaming import (
 )
 from .artifacts import compare_containers, inspect_container, scrub_container_artifact
 from .auto_stub import (
+    flush_stub_log,
     get_stub_report,
     install_missing_dep_stubs,
     uninstall_missing_dep_stubs,
@@ -83,6 +84,12 @@ from .memory_guard import (
     verify_memory_forgetting,
 )
 from .migration_radar import compare_migration_radar, compare_runstore_migration
+from .minimizer import (
+    export_minimal_repro_bundle,
+    minimize_step_sequence,
+    minimize_text_context,
+    minimize_workspace_files,
+)
 from .operators import (
     CounterfactualOperator,
     execute_artifact_deep_scan,
@@ -235,8 +242,10 @@ __all__ = [
     "execute_non_interference_snapshot",
     "export_compete_pytest",
     "export_html_bundle",
+    "export_minimal_repro_bundle",
     "export_repro_test_package",
     "export_run_to_otel_genai",
+    "flush_stub_log",
     "gate_case_from_repro_export",
     "generate_metamorphic_variants",
     "get_owasp_asi_matrix",
@@ -250,6 +259,9 @@ __all__ = [
     "make_pytest_predicate",
     "make_script_predicate",
     "min_cost_fix_recommendation",
+    "minimize_step_sequence",
+    "minimize_text_context",
+    "minimize_workspace_files",
     "normalize_whowhen_record",
     "op_artifact_deep_scan",
     "op_bool_param_flip",
