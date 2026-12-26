@@ -684,6 +684,7 @@ class InvestigationStore:
             "mode": mode,
             "intent": intent,
             "test_file": exported["test_file"],
+            "test_digest": hashlib.sha256(Path(exported["test_file"]).read_bytes()).hexdigest(),
             "fixture_dir": exported["fixture_dir"],
             "zero_agentbisect_import": exported["zero_agentbisect_import"],
             "assertions": exported["assertions"],

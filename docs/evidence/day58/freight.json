@@ -1,0 +1,112 @@
+{
+  "status": "confirmed",
+  "confirmed": true,
+  "reason": "",
+  "baseline": {
+    "passed": false,
+    "detail": "Freight quotes: [0, 5, 5, 10]",
+    "deliverable_sha256": "c2d090f359cbd14c19913be4337a82e4f33b22729854f9a63db002e038e5cd92"
+  },
+  "intervened": {
+    "passed": true,
+    "detail": "Freight quotes: [0, 5, 10, 15]",
+    "deliverable_sha256": "f4ef3ea0353f1ea126c72afd7795aca2a55a557758570e4e64642dcaa20d1772"
+  },
+  "withdrawn": {
+    "passed": false,
+    "detail": "Freight quotes: [0, 5, 5, 10]",
+    "deliverable_sha256": "c2d090f359cbd14c19913be4337a82e4f33b22729854f9a63db002e038e5cd92"
+  },
+  "minimal_factors": [
+    "round_up"
+  ],
+  "ddmin": {
+    "status": "found",
+    "algorithm": "ddmin",
+    "reason": "",
+    "minimal_factors": [
+      "round_up"
+    ],
+    "minimal_labels": [
+      "round_up"
+    ],
+    "cardinality": 1,
+    "is_multi_cause": false,
+    "verified_1_minimal": true,
+    "budget_exhausted": false,
+    "trials": 3,
+    "cache_hits": 2,
+    "flaky_repeats": 1,
+    "flaky_disagreements": 0,
+    "probes": [
+      {
+        "phase": "boundary_empty",
+        "subset": [],
+        "labels": [],
+        "matched": false,
+        "detail": "",
+        "elapsed_ms": 214.3
+      },
+      {
+        "phase": "boundary_full",
+        "subset": [
+          "round_up",
+          "language"
+        ],
+        "labels": [
+          "round_up",
+          "language"
+        ],
+        "matched": true,
+        "detail": "",
+        "elapsed_ms": 204.2
+      },
+      {
+        "phase": "ddmin_chunk",
+        "subset": [
+          "round_up"
+        ],
+        "labels": [
+          "round_up"
+        ],
+        "matched": true,
+        "detail": "",
+        "elapsed_ms": 220.4
+      }
+    ]
+  },
+  "source_sha256": "a50b067b38486374e752ed8247467a3def7ccef85cc03e3cae0f3698abbc258b",
+  "intervention_sha256": "67ed765c68e07a0d1d5a38cfd7ad19789173dcf38fea2c9e2aa7231d819af3af",
+  "receipt": {
+    "_type": "https://in-toto.io/Statement/v1",
+    "subject": [
+      {
+        "name": "counterfactual.json",
+        "digest": {
+          "sha256": "89afc014020a3b7e992c78f81fdd68bca84425b74e7789f623c86482cefdd490"
+        }
+      }
+    ],
+    "predicateType": "https://agentbisect.dev/provenance/evaluation-receipt/v1",
+    "predicate": {
+      "builder": {
+        "id": "agentbisect/0.9.0",
+        "pure_stdlib": true
+      },
+      "buildMetadata": {
+        "generated_at": "2026-12-26T13:57:41.399307Z",
+        "tested_commit": null,
+        "dirty": null,
+        "tool_pin_sha256": null,
+        "model_id": ""
+      },
+      "repro_tests_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "report_sha256": "89afc014020a3b7e992c78f81fdd68bca84425b74e7789f623c86482cefdd490",
+      "attestation_scope": "hash_chain_only_no_sigstore_private_key",
+      "integrity": {
+        "algorithm": "sha256",
+        "statement_digest": "6871b3e409c2e2194493bcd40bd00ae709a2da97ef0c6f9a25559c0a8ff1fcfa"
+      }
+    }
+  }
+}

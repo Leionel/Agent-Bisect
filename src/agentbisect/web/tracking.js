@@ -75,6 +75,51 @@ export function impact(row,capabilities){
     '先核对变更文件涉及的功能，再用相同输入对比前后结果。'
   return {summary,tip,plan}
 }
+const collapsedAdvice = new Set()
+const elapsed = seconds=>seconds==null?'暂无耗时记录':'约 '+Math.max(1,Math.ceil(seconds))+' 秒'
+
+export function advisorPanel(r){
+  const data=r.advisor_summary
+  if(!data)return ''
+  const {recommended_checks:checks=[],related_incidents:issues=[],stale_rules:rules=[]}=data
+  const hidden=collapsedAdvice.has(r.revision)
+  const title=data.risk==='incomplete'?'有检查未完成':data.risk==='checked'?'本次改动已通过建议检查':data.risk==='high'?
+    (data.reemerged?.length?'曾通过的检查再次失败':'本次检查未通过'):checks.length?'建议复验这次改动':issues.length?'找到相关调查':rules.length?'保护规则需要复核':'还没有覆盖本次改动的测试'
+  const reason={path:'文件',module:'模块',symbol:'符号'}
+  const selected=checks.slice(0,12)
+  const seconds=selected.every(t=>t.estimated_seconds!=null)?selected.reduce((s,t)=>s+t.estimated_seconds,0):null
+  const details=checks.length||issues.length||rules.length
+  return `<section class="tr-advisor" aria-label="持续调查助手" data-risk="${esc(data.risk)}">
+    <div class="tr-a-line">${ic('agent',18)}<strong>持续调查助手</strong>
+      <button type="button" data-action="toggle-advice" aria-expanded="${!hidden}">${hidden?'展开建议':'暂时收起'}</button></div>
+    <div class="tr-a-body" ${hidden?'hidden':''}>
+      <div class="tr-a-line"><div><h3>${title}</h3><span>${esc(data.summary)}</span></div>
+        ${checks.length?`<button class="primary" data-action="run-recommended">${ic('play',15)}运行 ${selected.length} 项检查</button>`:''}</div>
+      ${checks.length?`<small><span data-duration>${elapsed(seconds)}</span> · 0 次模型调用 · 将在临时副本运行本地代码，仅检查可信项目</small>`:''}
+      ${details?`<details><summary>查看影响 · ${issues.length} 份调查 · ${checks.length} 项检查 · ${rules.length} 条待复核规则</summary>
+        ${checks.length>12?'<small>每次最多选择 12 项，已按复发记录和文件重合度排序。</small>':''}
+        ${checks.map((t,i)=>`<label><input type="checkbox" data-check-id="${esc(t.id)}" ${i<12?'checked':''}><span><b>${esc(t.name)}</b> · ${esc(t.origin)} · ${elapsed(t.estimated_seconds)}
+        <small>${esc(t.matched_files.join('、'))} · ${t.current_error?'本次未完成':t.current_passed===true?'本次通过':t.reemerged?'上次复发':t.previous_passed==null?'首次运行':t.previous_passed?'上次通过':'上次失败'}</small></span></label>`).join('')}
+        ${issues.map(t=>`<div class="tr-a-ref">${link({p:r.project,t:'debug',inv:t.inv_id},t.question,'branch')}
+          <small>${reason[t.match]}关联 · ${esc(t.files.join('、'))} · 指纹 ${esc(t.fingerprint)}${t.occurrences>1?' · 同类调查 '+t.occurrences+' 份':''}</small></div>`).join('')}
+        ${rules.map(t=>`<div class="tr-a-ref">${esc(t.rule_id)} · ${t.reason==='expired'?'记忆已过期':'绑定文件已移除或改名 · '+esc(t.files.join('、'))}</div>`).join('')}
+      </details>`:''}
+      ${data.excluded_count?`<small>有 ${data.excluded_count} 份记录缺少可核验的测试或摘要，未纳入执行。可重新导出持续回归。</small>`:''}
+      <div class="tr-a-results" role="status" aria-live="polite"></div>
+    </div></section>`
+}
+
+export function advisorResults(report){
+  return `<strong>通过 ${report.passed}/${report.total} · 失败 ${report.failed} · 未完成 ${report.errors}</strong>
+    ${report.tests.map(t=>`<div data-outcome="${t.passed==null?'error':t.passed?'pass':'fail'}"><b>${t.reemerged?'回归复发':t.recovered?'已恢复':t.passed==null?'未完成':t.passed?'通过':'失败'}</b>
+      <code>${esc(t.name)}</code> ${esc(t.detail)} · ${(t.elapsed_ms/1000).toFixed(2)} 秒</div>`).join('')}`
+}
+
+function selectedAdvice(card,row){
+  const ids=new Set(Array.from(card.querySelectorAll('[data-check-id]:checked'),n=>n.dataset.checkId))
+  return row.advisor_summary.recommended_checks.filter(t=>ids.has(t.id))
+}
+
 function source(c,r){
   const git=r.kind==='git'
   const name=r.target.split(/[\\/]/).pop().replace(/\.git$/,'')
@@ -90,7 +135,8 @@ function source(c,r){
     ${r.error?`<p role="alert" class="tr-err">${esc(r.error)} 以下为上次成功检查的结果。</p>`:''}
     ${r.skipped?`<p>有 ${r.skipped} 项过大、仅在线或无法纳入。请确认文件已下载到本机。</p>`:''}
     ${r.commit||r.headChanged?`<code>${r.headChanged?esc(head(r.priorBranch,r.previous))+' → ':''}${esc(head(r.branch,r.commit))}</code>`:''}
-    ${n?`<details open><summary>${counts(r.counts)}${n>r.changes.length?' · 显示前 200 项':''}</summary>
+    ${advisorPanel(r)}
+    ${n?`<details ${r.advisor_summary?"":"open"}><summary>${counts(r.counts)}${n>r.changes.length?' · 显示前 200 项':''}</summary>
     <div class="tr-files">${r.changes.map(x=>`<div><span>${change[x.kind]}</span>${esc(x.path)}</div>`).join('')}</div></details>`:''}
     ${r.impacted_rules?.length?`<div class="tr-rules"><strong>命中历史行为记忆（${r.impacted_rules.length} 条）</strong><ul>${r.impacted_rules.map(rule=>`<li><span class="inv-tag">${esc(rule.status||'active')}</span> <code>${esc(rule.rule_id)}</code> ${esc(rule.summary||'')}</li>`).join('')}</ul></div>`:''}
     <div class="tr-advice">${ic('agent',18)}<div>${tip}
@@ -128,7 +174,7 @@ export async function mountTracking(c){
       <div class="tr-row"><label><span data-label></span><input name="target" required maxlength="1024" autocomplete="off"></label>
       <button type="button" class="border tr-pick" hidden>${ic('file',16)}选择文件夹</button>
       <label hidden>分支（可选）<input name="ref" maxlength="120" placeholder="留空跟随默认分支"></label></div>
-      <p data-explain></p><small>工作台输出目录的 tracking.json 仅在本机保存路径、文件指纹、分支提交和最近 10 次确认摘要。默认手动检查，可随时暂停或移除。不会执行仓库代码或自动发送给模型。</small>
+      <p data-explain></p><small>工作台输出目录的 tracking.json 仅在本机保存路径、文件指纹、分支提交和最近 10 次确认摘要。默认手动检查，可随时暂停或移除。自动追踪只读取文件。手动运行建议检查会在临时副本执行本地代码。</small>
       <div class="wb-flex"><button type="submit" class="primary">${ic('plus',16)}添加并记录基准</button><span role="status"></span></div>
       </form></details>
     <div class="tr-list">正在读取已保存的来源…</div>
@@ -184,12 +230,64 @@ export async function mountTracking(c){
     }catch(ex){status.textContent=ex.message}
     finally{form.inert=false}
   }
+  list.onchange=e=>{
+    if(!e.target.matches('[data-check-id]'))return
+    const card=e.target.closest('[data-uid]')
+    const row=rows.find(r=>r.id===card.dataset.uid)
+    const selected=selectedAdvice(card,row)
+    const run=card.querySelector('[data-action="run-recommended"]')
+    run.disabled=!selected.length||selected.length>12
+    run.textContent=selected.length>12?'每次最多选 12 项':selected.length?'运行 '+selected.length+' 项检查':'请先选择检查'
+    card.querySelector('[data-duration]').textContent=selected.length?elapsed(selected.every(t=>t.estimated_seconds!=null)?selected.reduce((s,t)=>s+t.estimated_seconds,0):null):'未选择'
+  }
   list.onclick=async e=>{
     const button=e.target.closest('[data-action]')
     if(!button)return
     const card=button.closest('[data-uid]'),id=card.dataset.uid,i=rows.findIndex(r=>r.id===id),r=rows[i]
     const confirm=card.querySelector('.tr-confirm'),state=card.querySelector('.tr-state')
     const op=button.dataset.action
+    if(op==='toggle-advice'){
+      const body=card.querySelector('.tr-a-body')
+      body.hidden=!body.hidden
+      if(body.hidden)collapsedAdvice.add(r.revision)
+      else collapsedAdvice.delete(r.revision)
+      button.textContent=body.hidden?'展开建议':'暂时收起'
+      button.setAttribute('aria-expanded',String(!body.hidden))
+      return
+    }
+    if(op==='run-recommended'){
+      const checks=selectedAdvice(card,r).map(t=>t.id)
+      const result=card.querySelector('.tr-a-results')
+      card.setAttribute('aria-busy','true')
+      const buttons=[...card.querySelectorAll('button:not(:disabled),input:not(:disabled)')]
+      buttons.forEach(b=>b.disabled=true)
+      button.textContent='正在复验…'
+      result.textContent='正在临时副本复验 '+checks.length+' 项检查…'
+      try{
+        const report=await c.post('tracking/run-recommended',{id,project:c.p,revision:r.revision,checks,confirm:true})
+        if(!card.isConnected)return
+        result.innerHTML=advisorResults(report)
+        const old=card.querySelector('.tr-advisor')
+        const newest=(await api('list').catch(()=>[])).find(t=>t.id===id)
+        if(newest?.revision===r.revision&&newest.advisor_summary?.recommended_checks){
+          rows[i]=newest
+          const open=old.querySelector('details')?.open
+          old.outerHTML=advisorPanel(newest)
+          const current=card.querySelector('.tr-advisor')
+          if(open&&current.querySelector('details'))current.querySelector('details').open=true
+          current.querySelector('.tr-a-results').innerHTML=advisorResults(report)
+        }
+        const done=card.querySelector('.tr-a-results')
+        done.scrollIntoView({block:'nearest'})
+        if(!report.failed&&!report.errors)c.say?.('所选检查全部通过')
+      }catch(ex){result.textContent=ex.message}
+      finally{
+        card.removeAttribute('aria-busy')
+        buttons.forEach(b=>b.disabled=false)
+        button.textContent='运行 '+checks.length+' 项检查'
+      }
+      return
+    }
     if(op==='intake'){
       const box=card.querySelector('.tr-intake')
       if(box.innerHTML){box.innerHTML='';button.textContent='静态读仓 (L1)';return}
@@ -597,7 +695,7 @@ export async function mountTracking(c){
         for(const item of latest){
           const i=rows.findIndex(r=>r.id===item.id)
           const card=list.querySelector('[data-uid="'+item.id+'"]')
-          if(!card||i<0||card.inert||item.attempt<=rows[i].attempt)continue
+          if(!card||i<0||card.inert||card.hasAttribute('aria-busy')||item.attempt<=rows[i].attempt)continue
           if(card.querySelector('.tr-dialog:not(:empty),.tr-confirm:not(:empty)')){
             card.querySelector('.tr-state').textContent='有新的检查结果，结束当前操作后可查看。'
             continue

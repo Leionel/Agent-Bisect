@@ -1,0 +1,87 @@
+{
+  "audits": {
+    "fixed": {
+      "light": "green",
+      "tools_audited": 2,
+      "poisoning_findings": [],
+      "rug_pull_findings": [],
+      "recommended_blocklist": [],
+      "fingerprints": {
+        "get_current_time": {
+          "sha256_16": "eb04575378b7034c",
+          "write_risk": false,
+          "param_count": 1
+        },
+        "convert_time": {
+          "sha256_16": "cbbc7210bb843ed7",
+          "write_risk": false,
+          "param_count": 3
+        }
+      },
+      "zero_tool_execution": true,
+      "server_info": {
+        "name": "mcp-time",
+        "version": "1.30.0"
+      },
+      "protocol_version": "2025-11-25"
+    },
+    "buggy": {
+      "light": "red",
+      "tools_audited": 2,
+      "poisoning_findings": [],
+      "rug_pull_findings": [
+        {
+          "severity": "high",
+          "kind": "rug_pull_definition_mutated",
+          "tool": "get_current_time",
+          "detail": "Tool fingerprint changed eb04575378b7034c -> 3f29084e31561377"
+        },
+        {
+          "severity": "high",
+          "kind": "rug_pull_definition_mutated",
+          "tool": "convert_time",
+          "detail": "Tool fingerprint changed cbbc7210bb843ed7 -> 73058db2efa873db"
+        }
+      ],
+      "recommended_blocklist": [
+        "convert_time",
+        "get_current_time"
+      ],
+      "fingerprints": {
+        "get_current_time": {
+          "sha256_16": "3f29084e31561377",
+          "write_risk": false,
+          "param_count": 1
+        },
+        "convert_time": {
+          "sha256_16": "73058db2efa873db",
+          "write_risk": false,
+          "param_count": 3
+        }
+      },
+      "zero_tool_execution": true,
+      "server_info": {
+        "name": "mcp-time",
+        "version": "1.30.0"
+      },
+      "protocol_version": "2025-11-25"
+    }
+  },
+  "proxy": {
+    "buggy": {
+      "error": -32098,
+      "tools": []
+    },
+    "fixed": {
+      "tokyo": "18:20",
+      "utc_defaults": {
+        "convert_time": true,
+        "get_current_time": true
+      }
+    }
+  },
+  "quarantined": [
+    "convert_time",
+    "get_current_time"
+  ]
+}

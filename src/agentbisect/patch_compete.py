@@ -298,6 +298,7 @@ from pathlib import Path
 import pytest
 
 {render_target(mode)}
+EXPORT_INTENT = {"guard_fix" if mode == "continuous_regression" else "reproduce_bug"!r}
 SCRIPT_REL = {script_rel!r}
 CASES = {case_payload!r}
 _SAFE_ENV_KEYS = ("SystemRoot", "WINDIR", "PATH", "TEMP", "TMP", "HOME", "USERPROFILE")
@@ -309,6 +310,9 @@ def _clean_env(ws: Path) -> dict[str, str]:
     env["TMP"] = str(ws)
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    if os.environ.get("AGENTBISECT_OFFLINE") == "1":
+        env["AGENTBISECT_OFFLINE"] = "1"
+        env["PYTHONPATH"] = os.environ.get("PYTHONPATH", "")
     return env
 
 

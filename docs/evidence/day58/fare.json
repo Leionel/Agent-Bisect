@@ -1,0 +1,39 @@
+{
+  "buggy": {
+    "runs": [
+      {
+        "run_id": "7b074b2092774ee4b9acb2dbd9123eb5",
+        "tool": "collect",
+        "calls": 2
+      },
+      {
+        "run_id": "0a79d941ce554cd7ad411be7092f4904",
+        "tool": "bill",
+        "calls": 2
+      }
+    ],
+    "handoff": {
+      "units": 3
+    },
+    "fare": 12
+  },
+  "fixed": {
+    "runs": [
+      {
+        "run_id": "a14dbe07cff045a2a28f81fdadcc4e08",
+        "tool": "collect",
+        "calls": 2
+      },
+      {
+        "run_id": "3e93b4535aeb478a957741e55c230669",
+        "tool": "bill",
+        "calls": 2
+      }
+    ],
+    "handoff": {
+      "age": 11,
+      "units": 3
+    },
+    "fare": 6
+  }
+}

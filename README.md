@@ -8,6 +8,8 @@ AgentBisect 帮助开发者排查 openJiuwen 项目的运行差异。从报告�
 
 [追查五个 Agent 为什么把 1,200 元报成了 900 元](docs/V09_DAY57_SWARM_INCIDENT.md) · 在「因果调试 → Swarm 四角色事故」切换采集修复、审核拦截和撤销，比较交付回执，并下载可独立运行的回归测试。
 
+[用自己的项目接入](docs/V09_DAY58_ADVISOR_SDK.md) · 三个 Python 回调即可验证干预和撤销。在「文件与仓库」里选择变更关联的回归检查，查看哪一项修好后又失败了。[三类项目接入实测](docs/V09_EXTERNAL_ONBOARDING_REPORT.md)
+
 ## openJiuwen Agentic Hub 公开资产（审核中）
 
 以下 6 项资产已公开提交至 [openJiuwen Agentic Hub](https://agentichub.openjiuwen.com/)（记录于 2026-12-22，当前审核中，无重复）：

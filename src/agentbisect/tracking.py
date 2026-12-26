@@ -1,4 +1,4 @@
-"""Read-only fingerprints. Nothing from a watched directory is imported or executed."""
+"""Read-only tracking. Explicit regression runs execute a separate snapshot only."""
 import hashlib
 import json
 import os
@@ -150,7 +150,7 @@ def _local(target, output):
     return dict(hashes=hashes, omitted=omitted, skipped=len(omitted), commit=commit, branch=branch)
 
 
-def _diff(row):
+def _diff(row, *, limit=200):
     old, new = row["base"], row["latest"]
     before, after = old["hashes"], new["hashes"]
     unknown = set(new.get("omitted", []))
@@ -163,7 +163,7 @@ def _diff(row):
             continue
         kind = "added" if path not in before else "deleted" if path not in after else "modified"
         counts[kind] += 1
-        if len(changes) < 200:
+        if limit is None or len(changes) < limit:
             changes.append(dict(path=path, kind=kind))
     head = (old["branch"], old["commit"]) != (new["branch"], new["commit"])
     return dict(counts=counts, changes=changes, headChanged=head, changed=head or any(counts.values()))
@@ -177,8 +177,9 @@ def _view(row):
 
 
 class Tracker:
-    def __init__(self, root):
+    def __init__(self, root, *, store_root=None):
         self.output = Path(root).resolve()
+        self.store_root = Path(store_root).resolve() if store_root else self.output / "sdk_store"
         self.path = self.output / "tracking.json"
         self.lock = threading.RLock()
         self.busy = set()
@@ -220,9 +221,45 @@ class Tracker:
                 limit=limit,
             )
 
+    def _recommend(self, row):
+        from .advisor import _impact
+        changes = _diff(row, limit=None)["changes"]
+        return _impact(row["target"], changes, store_root=self.store_root, memory_root=self.output,
+                       suite_dir=self.output, ledger_dir=self.output, source_id=row["id"], revision=row["revision"])
+
+    def run_recommended(self, data):
+        from .advisor_runner import run_checks, STALE
+        if set(data) != {"id", "project", "revision", "checks", "confirm"} or data.get("confirm") is not True:
+            raise ValueError("请确认仅运行当前来源的建议检查。")
+        uid, ids = data["id"], data["checks"]
+        if (not isinstance(uid, str) or not isinstance(ids, list) or not 1 <= len(ids) <= 12
+                or not all(isinstance(k, str) and re.fullmatch("[a-f0-9]{24}", k) for k in ids)
+                or len(set(ids)) != len(ids)):
+            raise ValueError("请从当前建议中选择 1 至 12 项不同的检查。")
+        with self.lock:
+            row = self.rows.get(uid)
+            if (not row or row["project"] != data["project"] or row["kind"] not in ("local", "sync")
+                    or row["revision"] != data["revision"] or row["error"] or not _diff(row)["changes"]):
+                raise ValueError(STALE)
+            if uid in self.busy:
+                raise ValueError("正在检查这个来源，请稍后再试。")
+            self.busy.add(uid)
+        try:
+            summary, paths = self._recommend(row)
+            return run_checks(row, summary, paths, ids, self.output, self._read)
+        finally:
+            with self.lock:
+                self.busy.discard(uid)
+
     def _view_row(self, row):
         view = _view(row)
         view["impacted_rules"] = self.recall_for_changes(view["changes"]) if view["changes"] else []
+        view["advisor_summary"] = None
+        if view["changes"] and not row["error"] and row["kind"] in ("local", "sync"):
+            try:
+                view["advisor_summary"] = self._recommend(row)[0]
+            except (ValueError, OSError, KeyError, TypeError):
+                view["advisor_summary"] = {"risk": "unknown", "summary": "暂时无法读取调查记录，请重新检查。"}
         return view
 
     def _save(self, rows):

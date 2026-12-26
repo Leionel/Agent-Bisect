@@ -1,0 +1,65 @@
+{
+  "python": "3.12.9",
+  "platform": "Windows",
+  "uv": "uv 0.6.6 (c1a0bb85e 2025-03-12)",
+  "wheel": "agentbisect-0.7.0-py3-none-any.whl",
+  "wheel_sha256": "e063f75ca3adb2ed09d293fc2de941c52a14f368953c745d53232059e572ab64",
+  "offline_cached": true,
+  "upstream": "6f7c7f069e7d44991ab205ea3fad221f746d2dd5",
+  "rows": [
+    {
+      "case": "A",
+      "checks": {
+        "clean_install": true,
+        "first_investigation_under_300s": true,
+        "detect": true,
+        "positive_control": true,
+        "source_unchanged": true,
+        "missing_dependency_recovered": true,
+        "independent_pytest": true
+      },
+      "project_digest": "9808fb2a5f5701689b057f481acb2f49d1f9574086ea11003dfe95f94956ba64",
+      "passed": true,
+      "recovery": "uv pip install <wheel>",
+      "install_seconds": 4.433,
+      "first_investigation_seconds": 7.141,
+      "total_seconds": 17.88
+    },
+    {
+      "case": "B",
+      "checks": {
+        "clean_install": true,
+        "first_investigation_under_300s": true,
+        "detect": true,
+        "positive_control": true,
+        "source_unchanged": true,
+        "missing_dependency_recovered": true,
+        "independent_pytest": true
+      },
+      "project_digest": "14a2d155dbcdc0eeb9c534c6a58e69627639852d1855862c8c42dedb009e0541",
+      "passed": true,
+      "recovery": "Install mcp==1.30.0 and tzdata in the Time Server environment",
+      "install_seconds": 25.532,
+      "first_investigation_seconds": 40.337,
+      "total_seconds": 54.208
+    },
+    {
+      "case": "C",
+      "checks": {
+        "clean_install": true,
+        "first_investigation_under_300s": true,
+        "detect": true,
+        "positive_control": true,
+        "source_unchanged": true,
+        "missing_dependency_recovered": true,
+        "independent_pytest": true
+      },
+      "project_digest": "9be6bca41567d4b06f273aba7b539b5790d296ca4a69614c7e0ffe6d4ebef037",
+      "passed": true,
+      "recovery": "python -m pip install \"agentbisect[openjiuwen]\"",
+      "install_seconds": 66.246,
+      "first_investigation_seconds": 139.674,
+      "total_seconds": 153.475
+    }
+  ]
+}

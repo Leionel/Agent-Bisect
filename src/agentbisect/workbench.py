@@ -660,7 +660,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
 
     saved_path = current.root / "saved-cases.json"
 
-    tracker = None if _source else Tracker(root)
+    tracker = None if _source else Tracker(root, store_root=sdk_store.root)
     registered = set(manifests) | set(relays) | set(adapters) | set().union(*labs.values())
 
     def project_index():
@@ -712,6 +712,9 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                 if data != {"action": "pick"}:
                     raise ValueError("请从本地工作台选择文件夹。")
                 result = {"path": await run_in_threadpool(pick_folder)}
+            elif request.url.path == "/api/tracking/run-recommended":
+                async with bench.writer:
+                    result = await run_in_threadpool(tracker.run_recommended, data)
             elif request.url.path == "/api/tracking":
                 result = await run_in_threadpool(tracker.action, data, registered)
             elif request.url.path == "/api/intake":
@@ -2538,6 +2541,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
         app.routes[:] = [r for r in app.routes if r.methods and r.path != "/api/workspace"]
         return app
     app.routes.extend([Route("/api/tracking", connect, methods=["POST"]),
+                       Route("/api/tracking/run-recommended", connect, methods=["POST"]),
                        Route("/api/intake", connect, methods=["POST"]),
                        Route("/api/folder", connect, methods=["POST"]),
                        Route("/api/assistant", connect, methods=["POST"])])

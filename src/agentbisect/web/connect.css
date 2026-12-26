@@ -65,6 +65,30 @@
 .tr-files{max-height:240px;overflow:auto;border-block:1px solid var(--edge);margin:10px 0}
 .tr-files div{font:13px/1.65 var(--mono);padding:8px 2px}
 .tr-files span{font-family:var(--font);margin-right:15px;color:#577399}
+.tr-advisor{margin:15px 0;background:#f5f8ff;border:1px solid #cfdefa;border-radius:12px;padding:13px 17px;color:#354f73;font-size:14px;line-height:1.65;overflow-wrap:anywhere}
+.tr-a-line{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.tr-a-line:first-child{color:#164bc4}
+.tr-a-line button{margin-left:auto}
+.tr-a-line>div{flex:1 1 300px}
+.tr-a-line strong{font-size:14px}
+.tr-a-line [data-action=toggle-advice]{font-size:13px;color:#526b94}
+.tr-a-body h3{font-size:17px;color:#132749;margin:8px 0 2px}
+.tr-advisor[data-risk=incomplete],.tr-advisor[data-risk=high]{border-color:#f5d6c3;background:#fffaf6}
+.tr-advisor[data-risk=high] h3{color:#ad4216}
+.tr-a-body small{display:block;color:#526785;margin:5px 0 0;font-size:13px}
+.tr-a-body details{margin-top:8px}
+.tr-a-body summary{color:#1248b4;font-size:14px;cursor:pointer;font-weight:500}
+.tr-a-body label,.tr-a-ref{display:flex;gap:10px;border-top:1px solid #dbe4f4;margin-top:9px;padding-top:9px;align-items:baseline}
+.tr-a-body label{cursor:pointer}
+.tr-a-body input[type=checkbox]{accent-color:#1554e8;width:16px;height:16px;flex:none;align-self:flex-start;margin:4px 0}
+.tr-a-ref{display:block}
+.tr-a-results:not(:empty){padding-top:10px;margin-top:10px;border-top:1px solid #d4dff2;color:#14294e}
+.tr-source .tr-a-results code{display:inline;margin:0 6px;font-size:13px;word-break:break-word}
+.tr-advisor[data-risk=checked]{border-color:#b9e4d2;background:#f3fcf8}
+.tr-advisor[data-risk=checked] h3{color:#086c48}
+.tr-a-results b{display:inline-block;min-width:4em;color:#a63726}
+.tr-a-results [data-outcome=pass] b{color:#08784d}
+@media(max-width:600px){.tr-a-line [data-action=run-recommended]{width:100%;justify-content:center}.tr-advisor{padding:12px}.tr-a-line>div{flex-basis:100%}}
 .tr-advice{margin:16px 0;padding:16px;background:#f3f7ff;color:#264579;border-radius:10px;font-size:14px;line-height:1.8;align-items:flex-start;flex-wrap:nowrap}
 .tr-advice svg{margin-top:3px}
 .tr-advice button,.tr-advice a{font-size:13px;padding:4px 0;gap:4px;color:#1f50c3}
