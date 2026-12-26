@@ -71,7 +71,7 @@ function panel(root,key,title,desc,actions='',wide=false){
     status.textContent=notice
     status.className=''
     el.setAttribute('aria-busy','true')
-    const enabled=el.querySelectorAll('button:enabled,input:enabled,select:enabled')
+    const enabled=el.querySelectorAll('button:enabled,input:enabled,select:enabled,textarea:enabled')
     enabled.forEach(b=>b.disabled=true)
     try{
       const message=await fn()
@@ -155,6 +155,139 @@ export function saveForensics(report){
   return '已生成 6 项材料 · ZIP 复检通过，摘要与未签名回执一致。'
 }
 
+function trialReview(grid,load){
+  const p=panel(grid,'','干预与撤销','',btn('reset','恢复实测案例')+
+    files('.json','导入五轮记录')+btn('download','下载记录'),true)
+  const card=p.result.closest('section')
+  card.classList.add('fx-evidence')
+  p.find('[data-fx="reset"]').hidden=true
+  async function show(body){
+    const {record:r,bundled}=await load('ablation',body)
+    const {review:v,trials,expected}=r, keys=Object.keys(expected)
+    p.find('h2').textContent=r.title||'干预与撤销'
+    p.find('[data-fx="reset"]').hidden=bundled
+    const scenario=k=>esc(r.scenarios?.[k]??k)
+    const label=i=>esc(trials[i].label??trials[i].arm)
+    const fields=k=>esc(r.fields?.[k]??k)
+    const failed=(i,key)=>Object.hasOwn(v.rows[i].failures,key)
+    const table=keys.map((key,i)=>`<tr><th scope="row"><button type="button" data-case="${i}" aria-pressed="false">${scenario(key)}</button></th>
+      ${trials.map((_,j)=>`<td>${failed(j,key)?'<span class="fx-miss">未通过</span>':'<span class="fx-ok">通过</span>'}</td>`).join('')}</tr>`).join('')
+    p.result.innerHTML=`<div class="fx-line"><span>${esc(r.hypothesis)}</span>
+        ${pill(bundled?'离线回看 · 0 次模型调用':'导入记录 · 来源未验证',bundled?'':'yellow')}</div>
+      <div class="fx-review-summary">
+        <strong>${v.reverse_checked?'撤销后，原故障再次出现':'尚未证实撤销后复现'}</strong>
+        <span>${v.both_needed_in_matrix?'两个单项修改各有遗漏，联合修改通过全部场景。':'单项修改的必要性尚未证实。'}</span>
+        ${pill(v.ci_verified?'CI　拦截 → 放行 → 拦截':'CI 证据不足',v.ci_verified?'green':'yellow')}</div>
+      <small>选择场景查看差异。每列数字表示通过的场景数。</small>
+      <div class="fx-scroll" tabindex="0" role="region" aria-label="五轮干预结果">
+        <table class="fx-matrix"><thead><tr><th scope="col">场景</th>
+        ${trials.map((_,i)=>`<th scope="col">${label(i)}<b>${v.rows[i].passed} / ${v.total}</b></th>`).join('')}</tr></thead>
+        <tbody>${table}</tbody></table></div>
+      <div class="fx-compare" aria-live="polite"></div>
+      <details><summary>查看运行编号和 CI 检查的提交</summary>
+      <small>${bundled?'每轮运行在独立副本中，CI 提交号属于临时验证仓库。':'仅按记录复算差异，无法证明上传内容的真实性。'}</small>
+      ${trials.map((t,i)=>`<small>${label(i)} · ${esc(t.run_id)}${t.gate?` · CI ${esc(t.gate.exit_code)} · ${esc(t.gate.tested_commit)}`:' · 未跑 CI'}</small>`).join('')}</details>`
+    function compare(index){
+      const key=keys[index]
+      const buttons=p.result.querySelectorAll('[data-case]')
+      buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)))
+      const diff=failed(0,key)?v.rows[0].failures[key]:null
+      const description=failed(0,key)?`原版有 ${diff.length} 项不符，涉及${diff.map(fields).join('、')}。`:'原版通过，用来检查修复是否引入新问题。'
+      const stages=[{label:'预期',values:expected[key]},...trials.map((t,i)=>({label:label(i),values:t.observed[key]}))]
+      const changes=Object.keys(expected[key]).map(field=>`<details ${diff?.includes(field)?'open':''}>
+        <summary>${fields(field)}</summary>${stages.map(({label,values},i)=>`<div class="fx-value"><span>${label}</span>
+        <code class="${i>0&&failed(i-1,key)&&v.rows[i-1].failures[key].includes(field)?'fx-miss':''}">${esc(JSON.stringify(values[field]))}</code></div>`).join('')}</details>`)
+      p.find('.fx-compare').innerHTML=`<h3>${scenario(key)}</h3><p>${description}</p>${changes.join('')}`
+    }
+    p.result.querySelectorAll('[data-case]').forEach((b,i)=>{
+      b.closest('tr').onclick=()=>{
+        compare(i)
+        p.find('.fx-compare').scrollIntoView({block:'nearest'})
+      }
+    })
+    compare(Math.max(0,keys.findIndex(key=>failed(0,key))))
+    p.on('download',()=>save('ablation.json',JSON.stringify(r,null,2),'application/json'))
+    p.find('[data-fx="download"]').hidden=false
+  }
+  p.find('[data-fx="download"]').hidden=true
+  p.upload(async text=>{
+    p.find('[data-fx="download"]').hidden=true
+    p.find('[data-fx="reset"]').hidden=false
+    p.find('h2').textContent='干预与撤销'
+    await show({record:JSON.parse(text)})
+  })
+  function restore(){
+    p.find('[data-fx="reset"]').hidden=false
+    return p.run(()=>show({}))
+  }
+  p.on('reset',restore)
+  restore()
+}
+
+function traceReview(grid,load){
+  const example={steps:[
+    {actor:'检索 Agent',content:'返回昨日库存表',produces:['stock-v2']},
+    {actor:'客服 Agent',content:'核对用户选择的地址'},
+    {actor:'下单 Agent',content:'执行失败，库存数量不一致',consumes:['stock-v2']}
+  ]}
+  const p=panel(grid,'02  /  HANDOFF','追查 Agent 交接','粘贴一条失败轨迹或选择 JSON。步骤从 1 开始计数。可用 produces 和 consumes 标出同一份输入。只做本地分析，不调用模型。',
+    `<textarea spellcheck="false" aria-label="失败轨迹 JSON" rows="8"></textarea>`+
+    btn('rank','查找候选步骤',true)+files('.json','导入轨迹')+btn('sample','恢复示例'),true)
+  const input=p.find('textarea')
+  function reset(){
+    input.value=JSON.stringify(example,null,2)
+    p.result.replaceChildren()
+    p.find('[role=status]').textContent=''
+  }
+  async function analyze(){
+    p.result.replaceChildren()
+    const r=await load('upstream',{record:JSON.parse(input.value)})
+    p.result.innerHTML=`<div class="fx-line"><h3>${r.step_count} 步 · ${r.candidates.length} 个候选</h3>
+      ${pill(r.candidates.length?'待干预验证':'证据不足','yellow')}</div>`+
+      (r.candidates.length?r.candidates.map(c=>`<div class="fx-candidate"><strong>第 ${c.step} 步 · ${esc(c.actor)}</strong>
+      <small>线索来自第 ${c.observed_at} 步。${esc(c.reason)}。</small>
+      <span>建议验证　${esc(c.next_test)}</span></div>`).join(''):`<p>${esc(r.next_test)}</p>`)+
+      btn('candidates','下载候选与验证建议')
+    p.result.scrollIntoView({block:'nearest'})
+    p.on('candidates',()=>save('candidates.json',JSON.stringify(r,null,2),'application/json'))
+  }
+  input.oninput=()=>{p.result.replaceChildren();p.find('[role=status]').textContent=''}
+  p.on('sample',reset)
+  p.upload(text=>{input.value=text;return analyze()})
+  p.on('rank',()=>p.run(analyze))
+  p.find('[role=status]').setAttribute('aria-live','polite')
+  reset()
+}
+
+function causalWorkspace(grid,load){
+  const nav=document.createElement('div')
+  nav.className='fx-tabs fx-wide'
+  nav.setAttribute('role','group')
+  nav.setAttribute('aria-label','选择调试方式')
+  grid.append(nav)
+  const modes=[
+    ['外部实测',trialReview],['追查 Agent',traceReview],
+    ['分叉演练',(root,fn)=>debug(root,fn,false)],['分析文件',imports]
+  ]
+  const sections=modes.map(([label,render])=>{
+    const b=document.createElement('button'), el=document.createElement('div')
+    b.type='button'
+    b.textContent=label
+    nav.append(b)
+    el.className='fx-grid fx-wide'
+    grid.append(el)
+    b.onclick=()=>{
+      for(const other of sections){
+        other.el.hidden=other.el!==el
+        other.b.setAttribute('aria-pressed',String(b===other.b))
+      }
+      if(!el.childElementCount)render(el,load)
+    }
+    return {b,el}
+  })
+  sections[0].b.click()
+}
+
 function debug(grid,load,offline){
   const p=panel(grid,'01  /  WHO & WHEN','定位出错的步骤','切换故障类型。因果图显示原始责任分（CRS），步骤条显示归一化后的占比。',
     btn('single','单因 · 旧缓存')+btn('joint','双因 · 旧缓存 ＋ 未复核权限'),true)
@@ -187,7 +320,6 @@ function debug(grid,load,offline){
   p.on('single',()=>solve('single'))
   p.on('joint',()=>solve('joint'))
   solve('joint')
-  if(!offline)imports(grid,load)
 }
 
 function imports(grid,load){
@@ -286,11 +418,13 @@ function workshop(grid,load,offline){
 }
 
 export function mountForensics(host,view,load,offline=false){
-  const heading=headings[view]
+  const heading=view==='causal'&&!offline
+    ? ['因果调试','从一次异常出发，找出值得验证的步骤，再看修复和撤销怎样改变结果。']
+    : headings[view]
   host.innerHTML=`<div class="fx ${heading?'wb-page':'fx-safe'}">
     ${heading?`<div class="fx-intro"><h1>${heading[0]}</h1><p>${heading[1]}</p></div>`:''}
     <div class="fx-grid"></div></div>`
   const grid=host.querySelector('.fx-grid')
-  const render={safe:safeCards,causal:debug,radar,workshop}[view]
+  const render={safe:safeCards,causal:offline?debug:causalWorkspace,radar,workshop}[view]
   render(grid,load,offline)
 }

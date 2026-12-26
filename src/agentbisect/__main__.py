@@ -116,6 +116,7 @@ def main():
     gate_cmd.add_argument("repo", type=Path)
     gate_cmd.add_argument("--memory-root", type=Path)
     gate_cmd.add_argument("--changed", nargs="*")
+    gate_cmd.add_argument("--require-regression", action="store_true", help="Hold when no business regression was supplied")
     gate_cmd.add_argument("--repro", type=Path, action="append", default=[])
     gate_cmd.add_argument("--sarif", type=Path)
     gate_cmd.add_argument("--markdown", "--pr-md", dest="markdown", type=Path)
@@ -282,6 +283,7 @@ def main():
     wwe_cmd.add_argument("--max-samples", type=int, default=50)
     wwe_cmd.add_argument("--step-index-base", type=int, default=0)
     wwe_cmd.add_argument("--out", type=Path)
+    wwe_cmd.add_argument("--strategy", choices=("signal", "upstream"), default="signal")
 
     args = parser.parse_args()
     if args.command == "proxy":
@@ -356,7 +358,12 @@ def main():
                 max_samples=args.max_samples,
                 step_index_base=args.step_index_base,
             )
-            res = evaluate_whowhen_dataset(records)
+            if args.strategy == "upstream":
+                from .upstream import predict_upstream_attribution
+                res = evaluate_whowhen_dataset(records, predictor=predict_upstream_attribution,
+                                                evaluation_mode="offline_upstream_v1")
+            else:
+                res = evaluate_whowhen_dataset(records)
             payload = json.dumps(res, ensure_ascii=False, indent=2) + "\n"
             if args.out:
                 atomic_write_text(args.out, payload)
@@ -806,6 +813,7 @@ def main():
                 memory_root=args.memory_root,
                 changed_files=args.changed,
                 repro_tests=args.repro,
+                require_regression=args.require_regression,
                 sarif_out=args.sarif,
                 md_out=args.markdown,
                 junit_out=args.junit_out,

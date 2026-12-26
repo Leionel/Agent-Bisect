@@ -455,10 +455,10 @@ def test_export_confirmed_repro_test_supports_explicit_intent_and_tool_default(t
         },
     )
 
-    # Python API default remains guard_fix for backward compatibility
+    # An inferred observation may only reproduce the incident
     default_rec = store.export_confirmed_repro_test(inv_id, hyp_id="H1", name="api_default", run_self_check=False)
-    assert default_rec["intent"] == "guard_fix"
-    assert "EXPORT_INTENT = 'guard_fix'" in Path(default_rec["test_file"]).read_text(encoding="utf-8")
+    assert default_rec["intent"] == "reproduce_bug"
+    assert "EXPORT_INTENT = 'reproduce_bug'" in Path(default_rec["test_file"]).read_text(encoding="utf-8")
 
     # Explicit reproduce_bug is preserved and blocked by ci_gate as release authorization
     repro_rec = store.export_confirmed_repro_test(

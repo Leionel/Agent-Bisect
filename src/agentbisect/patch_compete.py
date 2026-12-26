@@ -24,7 +24,7 @@ from .anti_gaming import audit_patch_overrides
 from .checks import build_verdict, calibrate_trials
 from .repro_export import (
     TEST_NAME_RE, EXPORT_MODES, render_target,
-    _normalize_assertion,
+    _IMPL_CODE_SUFFIXES, _normalize_assertion, _validate_continuous_overrides, evaluate_assertions,
     safe_workspace_path,
     validate_rel_override,
     validate_repo_script,
@@ -153,6 +153,10 @@ def _evaluate_assertions(
             want = int(item["equals"])
             if proc.returncode != want:
                 failures.append(f"returncode {proc.returncode} != {want}")
+        elif kind in ("stdout_equals", "file_json_equals"):
+            ok, _ = evaluate_assertions([item], returncode=proc.returncode, stdout=proc.stdout, workspace=ws)
+            if not ok:
+                failures.append(f"{kind} did not match")
         elif kind == "stdout_contains":
             needle = str(item["text"])
             if needle not in combined:
@@ -284,6 +288,7 @@ def render_compete_pytest(
     return f'''"""Standalone 4-gate regression suite exported by AgentBisect L4 (zero AgentBisect imports)."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -313,6 +318,10 @@ def test_{suite_name}(tmp_path: Path, case: dict) -> None:
     shutil.copytree(FIXTURE_DIR, ws, dirs_exist_ok=True, ignore=_skip if EXPORT_MODE == "continuous_regression" else None)
     for rel, content in case["file_overrides"].items():
         dest = ws / rel
+        if EXPORT_MODE == "continuous_regression" and dest.exists() and (
+            rel == SCRIPT_REL or dest.suffix.lower() in {tuple(sorted(_IMPL_CODE_SUFFIXES))!r}
+        ):
+            raise AssertionError(f"continuous_regression refuses to overwrite existing implementation file: {{rel}}")
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(content, encoding="utf-8")
     before_bytes = {{}}
@@ -338,6 +347,14 @@ def test_{suite_name}(tmp_path: Path, case: dict) -> None:
         kind = item["kind"]
         if kind == "returncode":
             assert proc.returncode == int(item["equals"]), f"returncode {{proc.returncode}} != {{item['equals']}}: {{combined}}"
+        elif kind == "stdout_equals":
+            assert proc.returncode == 0 and proc.stdout.strip() == item["text"]
+        elif kind == "file_json_equals":
+            assert proc.returncode == 0
+            data = json.loads((ws / item["path"]).read_text(encoding="utf-8"))
+            assert isinstance(data, dict) and item["field"] in data
+            actual = data[item["field"]]
+            assert type(actual) is type(item["equals"]) and actual == item["equals"]
         elif kind == "stdout_contains":
             assert str(item["text"]) in combined, f"missing {{item['text']!r}}: {{combined}}"
         elif kind == "stdout_not_contains":
@@ -358,6 +375,8 @@ def test_{suite_name}(tmp_path: Path, case: dict) -> None:
             p = ws / rel
             after = p.read_bytes() if p.is_file() else None
             assert (after != before_bytes.get(rel)) is bool(item.get("equals", True))
+        else:
+            raise AssertionError(f"Unsupported assertion kind: {{kind}}")
 '''
 
 
@@ -381,6 +400,9 @@ def export_compete_pytest(
         raise ValueError(f"Invalid suite_name {suite_name!r}; must match {TEST_NAME_RE.pattern}")
     root = Path(repo_root).resolve()
     norm_script, _ = validate_repo_script(root, script_rel)
+    if mode == "continuous_regression":
+        for case in cases:
+            _validate_continuous_overrides(root, norm_script, case["file_overrides"])
     target_dir = Path(out_dir).resolve()
     if target_dir.is_relative_to(root) or root.is_relative_to(target_dir):
         raise ValueError("Use a separate directory for patch exports")
@@ -698,6 +720,8 @@ def gate_case_from_repro_export(
     expected_assertions: list[dict[str, Any]] | None = None,
 ) -> GateCase:
     """Convert an L3 export_repro record into a GateCase for L4 patch competition."""
+    if export_record.get("intent") == "reproduce_bug" and not expected_assertions:
+        raise ValueError("A reproduced failure is not a fix criterion. Supply expected_assertions.")
     assertions = expected_assertions if expected_assertions is not None else list(export_record.get("assertions") or [])
     return GateCase(
         gate=gate,

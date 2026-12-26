@@ -1,0 +1,1637 @@
+{
+  "revision": "59b9fcba1aaed7bbf206b5f4d3c68b8face2f49c",
+  "attempted": 40,
+  "skipped": {},
+  "elapsed_s": 8.53,
+  "model_calls": 0,
+  "totals": {
+    "all": {
+      "n": 40,
+      "last": {
+        "hit": 4,
+        "agent": 16,
+        "top3": 4,
+        "within1": 5,
+        "covered": 40,
+        "step_ci95": {
+          "low": 0.0396,
+          "high": 0.2305
+        }
+      },
+      "signal": {
+        "hit": 6,
+        "agent": 12,
+        "top3": 9,
+        "within1": 14,
+        "covered": 40,
+        "step_ci95": {
+          "low": 0.0706,
+          "high": 0.2907
+        }
+      },
+      "upstream": {
+        "hit": 5,
+        "agent": 18,
+        "top3": 13,
+        "within1": 10,
+        "covered": 38,
+        "step_ci95": {
+          "low": 0.0546,
+          "high": 0.2611
+        }
+      },
+      "paired_vs_signal": {
+        "wins": 5,
+        "losses": 6
+      }
+    },
+    "Hand-Crafted": {
+      "n": 20,
+      "last": {
+        "hit": 4,
+        "agent": 8,
+        "top3": 4,
+        "within1": 4,
+        "covered": 20,
+        "step_ci95": {
+          "low": 0.0807,
+          "high": 0.416
+        }
+      },
+      "signal": {
+        "hit": 4,
+        "agent": 7,
+        "top3": 4,
+        "within1": 5,
+        "covered": 20,
+        "step_ci95": {
+          "low": 0.0807,
+          "high": 0.416
+        }
+      },
+      "upstream": {
+        "hit": 1,
+        "agent": 6,
+        "top3": 6,
+        "within1": 4,
+        "covered": 20,
+        "step_ci95": {
+          "low": 0.0089,
+          "high": 0.2361
+        }
+      },
+      "paired_vs_signal": {
+        "wins": 1,
+        "losses": 4
+      }
+    },
+    "Algorithm-Generated": {
+      "n": 20,
+      "last": {
+        "hit": 0,
+        "agent": 8,
+        "top3": 0,
+        "within1": 1,
+        "covered": 20,
+        "step_ci95": {
+          "low": 0.0,
+          "high": 0.1611
+        }
+      },
+      "signal": {
+        "hit": 2,
+        "agent": 5,
+        "top3": 5,
+        "within1": 9,
+        "covered": 20,
+        "step_ci95": {
+          "low": 0.0279,
+          "high": 0.301
+        }
+      },
+      "upstream": {
+        "hit": 4,
+        "agent": 12,
+        "top3": 7,
+        "within1": 6,
+        "covered": 18,
+        "step_ci95": {
+          "low": 0.0807,
+          "high": 0.416
+        }
+      },
+      "paired_vs_signal": {
+        "wins": 4,
+        "losses": 2
+      }
+    }
+  },
+  "rows": [
+    {
+      "file": "Who&When/Hand-Crafted/34.json",
+      "steps": 5,
+      "target": 5,
+      "last": {
+        "ranked": [
+          5
+        ],
+        "hit": true,
+        "top3": true,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          5
+        ],
+        "hit": true,
+        "top3": true,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          2,
+          5
+        ],
+        "hit": false,
+        "top3": true,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/30.json",
+      "steps": 121,
+      "target": 83,
+      "last": {
+        "ranked": [
+          121
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          12,
+          13,
+          16
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          44,
+          52,
+          83
+        ],
+        "hit": false,
+        "top3": true,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/58.json",
+      "steps": 106,
+      "target": 23,
+      "last": {
+        "ranked": [
+          106
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          3,
+          7,
+          12
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          56,
+          2,
+          64
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/7.json",
+      "steps": 25,
+      "target": 9,
+      "last": {
+        "ranked": [
+          25
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          25,
+          6,
+          12
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          2,
+          17,
+          25
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/11.json",
+      "steps": 130,
+      "target": 25,
+      "last": {
+        "ranked": [
+          130
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          12,
+          16,
+          20
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          2,
+          37,
+          72
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/14.json",
+      "steps": 32,
+      "target": 15,
+      "last": {
+        "ranked": [
+          32
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          16,
+          24,
+          28
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          30,
+          2,
+          5
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/29.json",
+      "steps": 13,
+      "target": 13,
+      "last": {
+        "ranked": [
+          13
+        ],
+        "hit": true,
+        "top3": true,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          13,
+          3,
+          4
+        ],
+        "hit": true,
+        "top3": true,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          2,
+          4,
+          13
+        ],
+        "hit": false,
+        "top3": true,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/40.json",
+      "steps": 17,
+      "target": 17,
+      "last": {
+        "ranked": [
+          17
+        ],
+        "hit": true,
+        "top3": true,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          17,
+          12,
+          16
+        ],
+        "hit": true,
+        "top3": true,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          2,
+          17,
+          5
+        ],
+        "hit": false,
+        "top3": true,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/49.json",
+      "steps": 16,
+      "target": 13,
+      "last": {
+        "ranked": [
+          16
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          8,
+          9
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          14,
+          9,
+          2
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": true,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/2.json",
+      "steps": 86,
+      "target": 5,
+      "last": {
+        "ranked": [
+          86
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          9,
+          10,
+          11
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          2,
+          12,
+          36
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/20.json",
+      "steps": 67,
+      "target": 4,
+      "last": {
+        "ranked": [
+          67
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          11,
+          12,
+          16
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          2,
+          13,
+          29
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/6.json",
+      "steps": 8,
+      "target": 6,
+      "last": {
+        "ranked": [
+          8
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          8
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          6,
+          2
+        ],
+        "hit": true,
+        "top3": true,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/45.json",
+      "steps": 21,
+      "target": 21,
+      "last": {
+        "ranked": [
+          21
+        ],
+        "hit": true,
+        "top3": true,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          21,
+          18,
+          7
+        ],
+        "hit": true,
+        "top3": true,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          2,
+          21,
+          5
+        ],
+        "hit": false,
+        "top3": true,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/44.json",
+      "steps": 124,
+      "target": 40,
+      "last": {
+        "ranked": [
+          124
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          21,
+          9,
+          12
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          2,
+          9,
+          13
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/28.json",
+      "steps": 32,
+      "target": 9,
+      "last": {
+        "ranked": [
+          32
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          12,
+          32,
+          15
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          2,
+          20,
+          32
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/8.json",
+      "steps": 129,
+      "target": 9,
+      "last": {
+        "ranked": [
+          129
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          12,
+          16,
+          20
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          121,
+          2,
+          33
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/15.json",
+      "steps": 129,
+      "target": 9,
+      "last": {
+        "ranked": [
+          129
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          12,
+          16,
+          20
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          2,
+          62,
+          66
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/54.json",
+      "steps": 19,
+      "target": 16,
+      "last": {
+        "ranked": [
+          19
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          8,
+          11,
+          9
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          17,
+          2,
+          5
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": true,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/38.json",
+      "steps": 52,
+      "target": 4,
+      "last": {
+        "ranked": [
+          52
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          52,
+          12,
+          16
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          2,
+          17,
+          21
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Hand-Crafted/24.json",
+      "steps": 5,
+      "target": 2,
+      "last": {
+        "ranked": [
+          5
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          5
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          3
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/15.json",
+      "steps": 10,
+      "target": 7,
+      "last": {
+        "ranked": [
+          10
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          6,
+          9,
+          10
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": true,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          5,
+          7,
+          6
+        ],
+        "hit": false,
+        "top3": true,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/74.json",
+      "steps": 10,
+      "target": 5,
+      "last": {
+        "ranked": [
+          10
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          6
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": true,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          5,
+          6
+        ],
+        "hit": true,
+        "top3": true,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/79.json",
+      "steps": 10,
+      "target": 2,
+      "last": {
+        "ranked": [
+          10
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          5
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          4,
+          5
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/72.json",
+      "steps": 10,
+      "target": 9,
+      "last": {
+        "ranked": [
+          10
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": true,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          6
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          5,
+          6
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/67.json",
+      "steps": 10,
+      "target": 5,
+      "last": {
+        "ranked": [
+          10
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          4
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": true,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          3,
+          9,
+          4
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/10.json",
+      "steps": 10,
+      "target": 6,
+      "last": {
+        "ranked": [
+          10
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          7,
+          8
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": true,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          6,
+          7
+        ],
+        "hit": true,
+        "top3": true,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/68.json",
+      "steps": 7,
+      "target": 4,
+      "last": {
+        "ranked": [
+          7
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          7
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": false
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/97.json",
+      "steps": 10,
+      "target": 3,
+      "last": {
+        "ranked": [
+          10
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          6,
+          5,
+          7
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          5,
+          4
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/59.json",
+      "steps": 10,
+      "target": 2,
+      "last": {
+        "ranked": [
+          10
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          4,
+          2,
+          6
+        ],
+        "hit": false,
+        "top3": true,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          1,
+          3,
+          5
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/6.json",
+      "steps": 8,
+      "target": 2,
+      "last": {
+        "ranked": [
+          8
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          8
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          7
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/104.json",
+      "steps": 10,
+      "target": 1,
+      "last": {
+        "ranked": [
+          10
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          1,
+          9,
+          6
+        ],
+        "hit": true,
+        "top3": true,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          3,
+          5,
+          6
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/92.json",
+      "steps": 10,
+      "target": 1,
+      "last": {
+        "ranked": [
+          10
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          1,
+          6,
+          8
+        ],
+        "hit": true,
+        "top3": true,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          8,
+          6,
+          1
+        ],
+        "hit": false,
+        "top3": true,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/119.json",
+      "steps": 8,
+      "target": 1,
+      "last": {
+        "ranked": [
+          8
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          4,
+          2,
+          3
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          3,
+          7,
+          1
+        ],
+        "hit": false,
+        "top3": true,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/53.json",
+      "steps": 5,
+      "target": 2,
+      "last": {
+        "ranked": [
+          5
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          5
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": false
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/70.json",
+      "steps": 6,
+      "target": 1,
+      "last": {
+        "ranked": [
+          6
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          2,
+          1,
+          3
+        ],
+        "hit": false,
+        "top3": true,
+        "agent": false,
+        "within1": true,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          1,
+          2,
+          3
+        ],
+        "hit": true,
+        "top3": true,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/125.json",
+      "steps": 10,
+      "target": 6,
+      "last": {
+        "ranked": [
+          10
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          10
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          9
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/118.json",
+      "steps": 10,
+      "target": 2,
+      "last": {
+        "ranked": [
+          10
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          3,
+          5,
+          4
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": true,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          2,
+          4,
+          3
+        ],
+        "hit": true,
+        "top3": true,
+        "agent": true,
+        "within1": true,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/115.json",
+      "steps": 7,
+      "target": 2,
+      "last": {
+        "ranked": [
+          7
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          1,
+          5,
+          2
+        ],
+        "hit": false,
+        "top3": true,
+        "agent": false,
+        "within1": true,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          6,
+          3
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/42.json",
+      "steps": 6,
+      "target": 2,
+      "last": {
+        "ranked": [
+          6
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          5
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          3
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": true,
+        "covered": true
+      }
+    },
+    {
+      "file": "Who&When/Algorithm-Generated/38.json",
+      "steps": 6,
+      "target": 3,
+      "last": {
+        "ranked": [
+          6
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "signal": {
+        "ranked": [
+          6
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": true,
+        "within1": false,
+        "covered": true
+      },
+      "upstream": {
+        "ranked": [
+          5
+        ],
+        "hit": false,
+        "top3": false,
+        "agent": false,
+        "within1": false,
+        "covered": true
+      }
+    }
+  ]
+}

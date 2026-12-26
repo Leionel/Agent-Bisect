@@ -4,6 +4,8 @@
 
 AgentBisect 帮助开发者排查 openJiuwen 项目的运行差异。从报告中的错数、交接时丢失的字段或实际收件记录开始，比较不同条件下的结果，再保存用例并复验。
 
+[复查一次真实的 SQLite MCP 写入故障](docs/V09_DAY5C_CASE.md) · 在工作台「因果调试」中对照写入回执与实际数据，查看两项修改和撤销后的结果，也可导入自己的失败轨迹追查 Agent 交接。
+
 ## openJiuwen Agentic Hub 公开资产（审核中）
 
 以下 6 项资产已公开提交至 [openJiuwen Agentic Hub](https://agentichub.openjiuwen.com/)（记录于 2026-12-22，当前审核中，无重复）：
@@ -252,7 +254,11 @@ $run = "runs/festival"
 
 将整个 `export` 目录复制到空目录即可用 Python 3.12 标准库运行。文件包括契约草案、测试脚本、受测参考实现和办公副本。测试会重新生成工单和发布实验，并检查已有 PPTX。接入新项目时替换对应适配器，复核业务期望后再批准契约。
 
-## 在 JiuwenSwarm / MCP 宿主中接入（7 个通用原子工具）
+## 在 JiuwenSwarm / MCP 宿主中接入（12 个通用工具）
+
+首次接入时，在已安装 `agentbisect[mcp]` 的环境中运行 `agentbisect-mcp --print-config --allow-root "D:/Projects/my-agent"`，把输出合并到 MCP 客户端配置，再调用 `scan_agent_repo` 检查授权目录。仅启用 `--universal` 不授予文件访问权限。
+
+导出时，MCP 默认 `intent="reproduce_bug"` 仅用于复现。守护修复需显式传 `intent="guard_fix"` 与独立期望，例如 `{"kind":"stdout_equals","text":"100"}` 或 `{"kind":"file_json_equals","path":"receipt.json","field":"total","equals":100}`。纯数字的 `stdout_contains` 同样按完整标准输出比较，忽略首尾空白。CI 发布时使用 `agentbisect ci-gate <repo> --require-regression --repro <test.py>`，缺少回归时暂停。只做静态检查无法验证修复。MCP 默认要求回归。
 
 安装后运行 `Get-Command agentbisect-mcp` 查看入口。将以下配置合并到本地 `config/config.yaml` 的 `mcp.servers` 列表（推荐传 `--universal` 并按需添加白名单目录 `--allow-root <dir>`）；宿主未激活虚拟环境时，把 `command` 换成该程序的绝对路径。
 

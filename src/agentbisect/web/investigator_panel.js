@@ -13,7 +13,7 @@ const STATUS_META={
 
 const HYP_META={
   pending:['wait','待证'],
-  confirmed:['pass','已证实'],
+  confirmed:['pass','有试跑记录'],
   refuted:['fail','已证伪'],
   missing_fact:['wait','缺事实'],
   needs_rule:['wait','缺规则'],
@@ -46,7 +46,7 @@ function pickPrimary(meta){
   const issue=delivery?.summary||chosen?.statement||meta.question||'尚无异常结论'
   const evidence=explanation?.summary
     ||(chosen?.evidence_ref?`关联运行 ${chosen.evidence_ref.slice(0,8)}${chosen.reverse_checked?' · 已反向撤销核验':''}`:null)
-    ||(meta.trials?.length?`已记录 ${meta.trials.length} 次隔离实验，待补齐反向核验`:'尚无隔离运行证据（禁止无 run_id 标已证实）')
+    ||(meta.trials?.length?`已记录 ${meta.trials.length} 次隔离实验，待补齐反向核验`:'还没试跑。先运行一次基线，记录原始输出。')
   const evidenceRef=chosen?.evidence_ref||meta.trials?.at(-1)?.run_id||''
   const reverseChecked=Boolean(chosen?.reverse_checked||explanation?.reverse_checked)
   return {issue,evidence,evidenceRef,reverseChecked,chosen,verdict}
@@ -80,7 +80,7 @@ function renderSwarmCompareCard(meta,readonly){
   const refuted=hyps.filter(h=>h.status==='refuted')
   const confirmed=hyps.filter(h=>h.status==='confirmed')
   const pending=hyps.filter(h=>h.status==='pending'||h.status==='needs_rule'||h.status==='missing_fact')
-  const modeLabel=(meta.execution_mode==='swarm_3role')?'三角色独立复核':'单 Agent 顺序排查'
+  const modeLabel=escInfo?'复核计划已生成 · 尚未执行':'单 Agent 顺序排查'
   const shouldSuggestEscalate=!escInfo&&(hyps.length>=2||refuted.length>0||Boolean(sc?.diagnosis))
 
   const parts=[]
@@ -102,8 +102,8 @@ function renderSwarmCompareCard(meta,readonly){
           <p>${hostClaims.length?esc(hostClaims.join('；')):esc(diag?.trajectory_summary||'仅导入官方轨迹归档，宿主未附带诊断归因。')}</p>
         </div>
         <div class="inv-swarm-col ${confirmed.length?'is-confirmed':''}">
-          <small>AgentBisect 实验复核${confirmed.length?' · 已实证':''}</small>
-          <p>${confirmed.length?`已凭隔离回执证实：${esc(confirmed[0].statement)}`:(meta.trials?.length?`已执行 ${meta.trials.length} 次隔离试跑，等待最终裁决。`:'已将宿主判断转为待证假设，待隔离实验核验。')}</p>
+          <small>AgentBisect 实验复核${confirmed.length?' · 已记录':''}</small>
+          <p>${confirmed.length?`隔离试跑记录 · ${esc(confirmed[0].statement)}`:(meta.trials?.length?`已执行 ${meta.trials.length} 次隔离试跑，等待最终裁决。`:'已将宿主判断转为待证假设，待隔离实验核验。')}</p>
         </div>
         <div class="inv-swarm-col">
           <small>推翻项与剩余不确定性</small>
@@ -117,9 +117,9 @@ function renderSwarmCompareCard(meta,readonly){
   parts.push(`<div class="inv-mode-bar" aria-label="运行模式与独立复核">
     <div class="inv-mode-info">
       ${mark(meta.execution_mode==='swarm_3role'?'pass':null,modeLabel)}
-      <span>${escInfo?`沿用 ${escInfo.reused_evidence_count??0} 条已有证据与剩余预算（步 ${escInfo.remaining_budget?.steps??'-'} · 试跑 ${escInfo.remaining_budget?.trials??'-'}）`:'默认单 Agent 排查；存在竞争解释或补丁疑似影响正常场景时可按需触发独立复核。'}</span>
+      <span>${escInfo?`沿用 ${escInfo.reused_evidence_count??0} 条已有证据与剩余预算（步 ${escInfo.remaining_budget?.steps??'-'} · 试跑 ${escInfo.remaining_budget?.trials??'-'}）`:'存在多个解释或担心修复误伤正常输入时，可先生成复核分工。'}</span>
     </div>
-    ${!readonly?`<div class="wb-flex">${!escInfo?`<button type="button" class="${shouldSuggestEscalate?'primary':'border'}" data-inv-op="escalate-review">${ic('branch',14)}请独立复核</button>`:''}<button type="button" class="border" data-inv-op="export-rsi">${ic('file',14)}导出 RSI 评测题</button></div>`:''}
+    ${!readonly?`<div class="wb-flex">${!escInfo?`<button type="button" class="${shouldSuggestEscalate?'primary':'border'}" data-inv-op="escalate-review">${ic('branch',14)}生成复核计划</button>`:''}<button type="button" class="border" data-inv-op="export-rsi">${ic('file',14)}导出 RSI 评测题</button></div>`:''}
   </div>`)
 
   if(escInfo){
@@ -137,7 +137,7 @@ function renderSwarmCompareCard(meta,readonly){
       </div>`
     }).join('')
     parts.push(`<div class="inv-escalation-box">
-      <div class="inv-esc-head"><strong>三角色独立复核接力</strong><span class="inv-swarm-meta">运行模式：${esc(escInfo.execution_mode)}</span>${escInfo.prerequisites_warning?mark('fail',escInfo.prerequisites_warning):''}</div>
+      <div class="inv-esc-head"><strong>独立复核分工计划</strong><span class="inv-swarm-meta">建议模式 · ${esc(escInfo.execution_mode)}</span>${escInfo.prerequisites_warning?mark('fail',escInfo.prerequisites_warning):''}</div>
       ${dec?`<div class="inv-decisive-banner" role="note"><span class="inv-decisive-tag">改变结论的关键反例</span><div><strong><code>${esc(dec.case_id||'counterexample')}</code></strong>：${esc(dec.impact||dec.summary||'')}</div></div>`:''}
       <div class="inv-role-relay" aria-label="三角色分工接力">${rolesHtml}</div>
       <small>${esc(escInfo.withdrawal_policy||'')}</small>
@@ -152,7 +152,7 @@ function renderSwarmImportBox(readonly){
     <div class="inv-swarm-hub-bar">
       <div>
         <strong>JiuwenSwarm 双向闭环复核</strong>
-        <p>一键导入官方 v3 轨迹归档，体验「推翻宿主下载器误判 → 三角色独立复核 → 导出 RSI 评测集」。</p>
+        <p>导入官方 v3 轨迹归档，查看初诊、复核计划与 RSI 评测题。</p>
       </div>
       <button type="button" class="primary" data-inv-op="demo-tomato">${ic('branch',15)}一键体验 tomato-reviewer 闭环</button>
     </div>
@@ -206,7 +206,7 @@ function renderDetails(detail,list,readonly=false){
   </li>`).join('')}</ul>`:'<p class="inv-empty">暂无假设记录。</p>'
 
   const expRows=exportsList.length?`<ul class="inv-hyp-list">${exportsList.map(ex=>`<li>
-    <div class="inv-hyp-top">${mark(ex.self_check?.passed?'pass':ex.self_check?.ran?'fail':null,ex.self_check?.passed?'空目录自检通过':ex.self_check?.ran?'自检未通过':'未自检')}<code>${esc(ex.name)}</code><span class="inv-tag">${ex.mode==='continuous_regression'?'持续回归 · 需指定目标仓库':'历史复现包'}</span></div>
+    <div class="inv-hyp-top">${mark(ex.self_check?.passed?'pass':ex.self_check?.ran?'fail':null,ex.self_check?.passed?'空目录自检通过':ex.self_check?.ran?'自检未通过':'未自检')}<code>${esc(ex.name)}</code><span class="inv-tag">${ex.mode==='historical_repro'?'历史复现包':ex.intent==='reproduce_bug'?'当前仓库复现 · 不用于放行':ex.intent==='guard_fix'?'修复回归 · 需指定目标仓库':'用途未标注'}</span></div>
     <small>假设：<code>${esc(ex.hyp_id)}</code> · 证据：<code>${esc(String(ex.evidence_ref||'').slice(0,8))}</code></small>
     <small>文件：<code>${esc(ex.test_file)}</code></small>
   </li>`).join('')}</ul>`:''
@@ -333,7 +333,7 @@ function renderDetails(detail,list,readonly=false){
     ${bisectBox||bisectForm?`<details ${bisectBox?'open':''}><summary>O(log N) Git 提交二分${bisectBox?'（已完成）':''}</summary>${bisectBox}${bisectForm}</details>`:''}
     ${sbBox||sbForm?`<details ${sbBox?'open':''}><summary>O(log K) 轨迹步级二分${sbBox?'（已完成）':''}</summary>${sbBox}${sbForm}</details>`:''}
     <details><summary>假设账本（${hyps.length}）</summary>${hypRows}</details>
-    ${expRows?`<details open><summary>已导出回归测试（${exportsList.length}）</summary>${expRows}</details>`:''}
+    ${expRows?`<details open><summary>已导出测试（${exportsList.length}）</summary>${expRows}</details>`:''}
     ${rsiRows?`<details open><summary>已导出 JiuwenSwarm RSI 评测集（${rsiList.length}）</summary>${rsiRows}</details>`:''}
     <details><summary>事件时间线（${tl.length}）</summary>${tlRows}</details>
     ${histRows?`<details><summary>历史调查单（${list.length}）</summary>${histRows}</details>`:''}
@@ -360,7 +360,7 @@ export async function mountInvestigatorPanel(container,c){
     const data=await request(`${prefix}/api/investigator?project=${encodeURIComponent(project)}`)
     list=Array.isArray(data?.investigations)?data.investigations:[]
     if(!activeId&&list.length)activeId=list[0].inv_id
-    if(activeId&&list.length&&!list.some(x=>x.inv_id===activeId))activeId=list[0].inv_id
+    if(activeId&&!list.some(x=>x.inv_id===activeId))throw Error('当前项目中找不到这份调查，请重新选择。')
     if(activeId){
       detail=await request(`${prefix}/api/investigator/${encodeURIComponent(activeId)}`)
     }else detail=null
@@ -387,11 +387,13 @@ export async function mountInvestigatorPanel(container,c){
     const meta=detail.meta
     const {issue,evidence,evidenceRef,reverseChecked}=pickPrimary(meta)
     const hasConfirmed=(meta.hypotheses||[]).some(h=>h.status==='confirmed')
+    const trial=meta.trials?.findLast(t=>t.source_digest&&t.returncode===0&&!t.seed_from_run_id&&!t.interventions)
+    const toPatch=meta.source_id&&trial?`<a class="primary" href="#p=${encodeURIComponent(c.p)}&t=verify&inv=${encodeURIComponent(meta.inv_id)}">${ic('compare',14)}验证这个项目的补丁</a>`:''
     const decisionBlock=renderDecision(meta,readonly)
     const exportMenu=!readonly?`<details class="ab-export-menu">
       <summary class="border">${ic('file',14)}导出交付物</summary>
       <div class="ab-export-pop">
-        ${hasConfirmed?`<div class="ab-export-row"><label>回归模式<select aria-label="导出模式" data-export-mode><option value="continuous_regression">持续回归</option><option value="historical_repro">历史复现包</option></select></label><button type="button" class="primary" data-inv-op="export-repro">${ic('check',14)}导出独立 pytest</button></div>`:''}
+        ${hasConfirmed?`<div class="ab-export-row"><label>复现来源<select aria-label="导出模式" data-export-mode><option value="continuous_regression">当前仓库</option><option value="historical_repro">历史复现包</option></select></label><button type="button" class="primary" data-inv-op="export-repro">${ic('check',14)}导出复现 pytest</button></div>`:''}
         <button type="button" data-inv-op="export-rsi">${ic('file',14)}导出 JiuwenSwarm RSI 评测题 (.json)</button>
         <button type="button" data-inv-op="export-postmortem">${ic('clip',14)}复盘单 · Markdown</button>
         <button type="button" data-inv-op="export-postmortem-html">${ic('clip',14)}复盘单 · HTML</button>
@@ -402,8 +404,8 @@ export async function mountInvestigatorPanel(container,c){
     const actionArea=decisionBlock||(showNew?renderStartForm(project,readonly):
       `<div class="inv-action inv-action-idle">
         <strong>下一步</strong>
-        <p>${readonly?'当前为只读归档视图。':hasConfirmed?'已证实假设可直接导出回归测试与 RSI 评测题，或前往 L4 四关补丁对撞。':meta.status==='open'?'调查单已就绪，可继续运行下一轮离线探索，或导出当前证据。':'可导出离线证据留档，或补充新的反事实调查。'}</p>
-        ${readonly?'':`<div class="wb-flex">${meta.status==='open'?`<button type="button" class="primary" data-inv-op="continue">${ic('play',14)}继续本轮调查</button>`:hasConfirmed?`<a class="primary" href="#p=${encodeURIComponent(c.p)}&t=verify">${ic('compare',14)}去 L4 补丁对撞</a>`:''}${exportMenu}</div>`}
+        <p>${readonly?'当前为只读归档视图。':toPatch?'已记录本地试跑。请提供正确结果和候选补丁，在隔离副本验证。':hasConfirmed?'可导出缺陷复现测试与 RSI 评测题。验证补丁需要已追踪的本地来源和可用的原版试跑。':meta.status==='open'?'调查单已就绪，可继续运行下一轮离线探索，或导出当前证据。':'可导出离线证据留档，或补充新的反事实调查。'}</p>
+        ${readonly?'':`<div class="wb-flex">${meta.status==='open'?`<label>运行方式<select data-inv-mode><option value="stub">离线演练 · 本地基线</option><option value="live">真实模型 · 可能计费</option></select></label><button type="button" class="primary" data-inv-op="continue">${ic('play',14)}继续本轮调查</button>`:''}${toPatch}${exportMenu}</div>`}
       </div>`)
 
     container.innerHTML=`<section class="inv-card" aria-label="持久化调查单 (L3)">
@@ -457,20 +459,24 @@ export async function mountInvestigatorPanel(container,c){
           catch(ex){draw(ex.message)}
         }
         if(op==='continue'&&detail?.meta?.inv_id){
+          const mode=container.querySelector('[data-inv-mode]')?.value||'stub'
+          const budget=detail.meta.budget||{}
+          const left=Math.max(0,budget.max_llm_calls-budget.llm_calls_used)
+          if(mode==='live'&&!window.confirm(`将发送调查问题、项目片段和试跑摘要给已配置的模型，最多剩余 ${left} 次模型调用，可能计费。确认继续？`))return
           btn.disabled=true
-          setNotice('正在执行下一轮离线调查…')
+          setNotice(mode==='live'?'正在执行真实模型调查…':'正在执行下一轮离线调查…')
           try{
-            await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/continue`,{mode:'stub'})
+            await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/continue`,{mode})
             await loadList()
             draw()
-            c.say?.('已完成本轮调查')
+            c.say?.('已保存本轮调查结果')
           }catch(ex){btn.disabled=false;setNotice(ex.message)}
         }
         if(op==='export-repro'&&detail?.meta?.inv_id){
           const modeEl=container.querySelector('[data-export-mode]')
           const mode=modeEl?modeEl.value:'continuous_regression'
           btn.disabled=true
-          setNotice('正在导出独立回归 pytest 并执行空目录自检…')
+          setNotice('正在导出独立复现 pytest 并执行空目录自检…')
           try{
             const res=await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/export-repro`,{mode})
             const blob=res.zip_base64?new Blob([Uint8Array.from(atob(res.zip_base64),c=>c.charCodeAt(0))],{type:'application/zip'}):new Blob([res.content],{type:'text/x-python;charset=utf-8'})
@@ -481,7 +487,7 @@ export async function mountInvestigatorPanel(container,c){
             setTimeout(()=>URL.revokeObjectURL(href),1500)
             await loadList()
             draw()
-            c.say?.(mode==='historical_repro'?'已导出历史复现包':'已导出持续回归测试，请指定 AGENTBISECT_TARGET_REPO')
+            c.say?.(mode==='historical_repro'?'已导出历史复现包':'已导出当前仓库复现测试，仅复现缺陷，不用于放行')
           }catch(ex){btn.disabled=false;setNotice(ex.message)}
         }
         if(op==='export-forensics'&&detail?.meta?.inv_id){
@@ -543,17 +549,16 @@ export async function mountInvestigatorPanel(container,c){
         }
         if(op==='escalate-review'&&detail?.meta?.inv_id){
           btn.disabled=true
-          setNotice('正在沿用已有证据与剩余预算升级为独立复核…')
+          setNotice('正在整理证据和复核分工…')
           try{
             const suggested=detail.meta.swarm_context?.suggested_decisive_counterexample||null
             await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/escalate`,{
               reason:'存在竞争解释或需核对正常场景反例，请求三角色独立复核',
-              host_supports_swarm:true,
               ...(suggested?{decisive_counterexample:suggested}:{}),
             })
             await loadList()
             draw()
-            c.say?.('已切换为三角色独立复核（复用现有证据与剩余预算）')
+            c.say?.('已生成复核计划，尚未执行独立试跑')
           }catch(ex){btn.disabled=false;setNotice(ex.message)}
         }
         if(op==='export-rsi'&&detail?.meta?.inv_id){

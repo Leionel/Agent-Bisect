@@ -193,10 +193,11 @@ def test_l3_prediction_refuted_pivot_persistence(tmp_path: Path):
     store = InvestigationStore(tmp_path)
     inv = store.create("pivot-proj", "Verify overwrite trigger", repo_root=FIXTURE_NOTE, script_rel="main.py")
     inv_id = inv["inv_id"]
-    t1 = trace_script(FIXTURE_NOTE, "main.py", output_dir=tmp_path, script_args=("invoke", "m1"), offline=True)
+    t1 = trace_script(FIXTURE_NOTE, "main.py", output_dir=tmp_path, project="pivot-proj", script_args=("invoke", "m1"), offline=True)
     t2 = trace_script(
         FIXTURE_NOTE,
         "main.py",
+        project="pivot-proj",
         output_dir=tmp_path,
         script_args=("invoke", "m1"),
         interventions={"tool_arg_overrides": {"save_note": {"append_only": False}}},
@@ -226,7 +227,7 @@ def test_l3_prediction_refuted_pivot_persistence(tmp_path: Path):
     hmap = {h["hyp_id"]: h for h in reloaded["meta"]["hypotheses"]}
     assert hmap["H1"]["status"] == "refuted"
     assert hmap["H2"]["status"] == "confirmed"
-    assert hmap["H2"]["reverse_checked"] is True
+    assert hmap["H2"]["reverse_checked"] is False  # no withdrawal trial recorded
     assert any(e["kind"] == "pivot" for e in reloaded["timeline"])
 
 

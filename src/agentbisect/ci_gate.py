@@ -93,6 +93,9 @@ def _run_repro_pytest(test_file: Path, repo: Path, *, timeout: int = 120) -> dic
                 "detail": detail,
                 "anti_gaming_findings": list(gaming.get("findings") or []),
             }
+        if importlib.util.find_spec("pytest") is None:
+            return {"test_file": tf.name, "passed": False, "returncode": 2, "unavailable": True,
+                    "detail": "Missing pytest. Install agentbisect[test] in the CI environment."}
         cmd = [
             sys.executable,
             "-m",
@@ -504,6 +507,7 @@ def render_pr_markdown(report: dict[str, Any]) -> str:
         f"| 交付检查 (Delivery) | `{v['delivery']}` |",
         f"| 根因解释 (Explanation) | `{v['explanation']}` |",
         f"| 发布建议 (Release) | **`{v['release']}`** |",
+        f"| 业务回归 | {'已纳入' if report['repro_results'] else '未执行，不能确认修复'} |",
         f"| 已执行探针数 (Probes) | `{report['executed_probes']}` |",
         f"| 静态漂移疑点 (Drift) | `{len(report['drift_suspects'])}` |",
         f"| 命中历史行为规则 | `{len(report['impacted_rules'])}` |",
@@ -552,6 +556,7 @@ def run_ci_gate(
     memory_root: Path | str | None = None,
     changed_files: list[str] | None = None,
     repro_tests: list[Path | str] | None = None,
+    require_regression: bool = False,
     sarif_out: Path | str | None = None,
     md_out: Path | str | None = None,
     fail_on_high_drift: bool = True,
@@ -616,7 +621,9 @@ def run_ci_gate(
         res["test_id"] = test_id
         repro_results.append(res)
         executed_probes += 1
-        checks[f"repro:{test_id}"] = "pass" if res["passed"] else "fail"
+        checks[f"repro:{test_id}"] = (
+            "missing_tool_capability" if res.get("unavailable") else "pass" if res["passed"] else "fail"
+        )
         if not res["passed"]:
             findings.append({"kind": "repro_fail", "test_file": res["test_file"], "test_id": test_id})
 
@@ -684,6 +691,9 @@ def run_ci_gate(
         else:
             checks["migration_radar"] = "abstained_missing_fact"
 
+    if require_regression and not repro_results:
+        checks["business_regression"] = "abstained_missing_fact"
+
     # Fail-closed guard: if nothing actually ran (defensive)
     if executed_probes == 0:
         checks = {}
@@ -704,11 +714,13 @@ def run_ci_gate(
         a2a_findings=a2a_findings,
         gaming_findings=anti_gaming_all,
     )
-    sarif["runs"][0]["properties"] = {"tested_commit": tested_commit, "dirty": dirty}
+    scope = "with_regression" if repro_results else "no_business_regression"
+    sarif["runs"][0]["properties"] = {"tested_commit": tested_commit, "dirty": dirty, "scope": scope}
     report: dict[str, Any] = {
         "tested_commit": tested_commit,
         "dirty": dirty,
         "repo": repo.name,
+        "scope": scope,
         "executed_probes": executed_probes,
         "changed_files": changes,
         "checks": checks,

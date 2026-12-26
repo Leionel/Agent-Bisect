@@ -96,6 +96,7 @@ def trace_script(
     project: str | None = None,
     interventions: dict[str, Any] | None = None,
     attach_rail: bool = True,
+    investigation_id: str | None = None,
     timeout: int = 120,
     offline: bool = False,
     replay_from: str | None = None,
@@ -162,6 +163,7 @@ def trace_script(
     env["AGENTBISECT_WORKSPACE"] = str(ws)
     env["AGENTBISECT_PROJECT"] = project or repo.name
     env["AGENTBISECT_SHIM_TAG"] = trial_id
+    env["AGENTBISECT_INVESTIGATION_ID"] = investigation_id or ""
     if interventions is not None:
         env["AGENTBISECT_INTERVENTIONS_JSON"] = json.dumps(interventions, ensure_ascii=False)
     else:
@@ -219,7 +221,8 @@ def trace_script(
     record_kind = "agent" if new_runs else "process"
     if not new_runs:
         rid = store.start_run(project=project or repo.name, agent_id="python_script", origin="script", initial_files=before_files,
-                              workspace=repo, snapshot_files=True, metadata={"trial_id": trial_id, "script": rel_posix or clean_module})
+                              workspace=repo, snapshot_files=True, metadata={"trial_id": trial_id, "script": rel_posix or clean_module,
+                                                                     "investigation_id": investigation_id})
         output = {"returncode": rc, "stdout": stdout[-4000:], "stderr": stderr[-4000:]}
         store.append_event(rid, kind="system", name="process_exit", actor="python", payload=output)
         new_runs.append(store.finish_run(rid, status="completed" if rc == 0 else "failed",

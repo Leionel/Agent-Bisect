@@ -1,6 +1,7 @@
 """Pure-stdlib standalone reproduction pytest exporter shared by MCP and L3 Investigator."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -19,6 +20,8 @@ _SAFE_ENV_KEYS = (
 TEST_NAME_RE = re.compile(r"^[a-z0-9_]{1,48}$")
 ALLOWED_ASSERTION_KINDS = frozenset({
     "returncode",
+    "stdout_equals",
+    "file_json_equals",
     "stdout_contains",
     "stdout_not_contains",
     "file_exists",
@@ -132,6 +135,7 @@ Intent: {intent} | Mode: {mode}
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -212,6 +216,14 @@ def test_{name}(tmp_path: Path) -> None:
         kind = item.get("kind")
         if kind == "returncode":
             assert proc.returncode == int(item["equals"]), f"returncode {{proc.returncode}} != {{item['equals']}}: {{stdout}}"
+        elif kind == "stdout_equals":
+            assert proc.returncode == 0 and proc.stdout.strip() == item["text"], "stdout differs from the expected value"
+        elif kind == "file_json_equals":
+            assert proc.returncode == 0
+            data = json.loads(_safe_ws_path(ws, item["path"]).read_text(encoding="utf-8"))
+            assert isinstance(data, dict) and item["field"] in data
+            actual = data[item["field"]]
+            assert type(actual) is type(item["equals"]) and actual == item["equals"]
         elif kind == "stdout_contains":
             assert str(item["text"]) in stdout, f"missing stdout text {{item['text']!r}}: {{stdout}}"
         elif kind == "stdout_not_contains":
@@ -249,11 +261,24 @@ def _normalize_assertion(item: Any) -> dict[str, Any]:
         if raw is None:
             raise ValueError(f"returncode assertion requires 'equals': {item!r}")
         out["equals"] = int(raw)
-    elif kind in {"stdout_contains", "stdout_not_contains"}:
+    elif kind == "file_json_equals":
+        field = item.get("field")
+        if not isinstance(field, str) or not field or not item.get("path") or "equals" not in item:
+            raise ValueError("file_json_equals requires path, field and equals")
+        if type(item["equals"]) not in (str, int, float, bool, type(None)):
+            raise ValueError("Expected a JSON scalar")
+        json.dumps(item["equals"], allow_nan=False)
+        out.update(path=validate_rel_assertion_path(str(item["path"])), field=field, equals=item["equals"])
+    elif kind in {"stdout_contains", "stdout_not_contains", "stdout_equals"}:
         raw = item.get("text", item.get("value", item.get("expected", item.get("substring"))))
         if raw is None:
             raise ValueError(f"{kind} assertion requires 'text': {item!r}")
-        out["text"] = str(raw)
+        if not str(raw).strip():
+            raise ValueError(f"{kind} requires non-empty text")
+        # Numeric business values must not match a larger number or stderr.
+        if kind == "stdout_contains" and re.fullmatch(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?", str(raw).strip()):
+            out["kind"] = "stdout_equals"
+        out["text"] = str(raw).strip() if out["kind"] == "stdout_equals" else str(raw)
     elif kind in {"file_contains", "file_not_contains"}:
         path = item.get("path", item.get("file"))
         raw = item.get("text", item.get("value", item.get("expected", item.get("substring"))))
@@ -298,6 +323,17 @@ def evaluate_assertions(
             want = int(item["equals"])
             ok = int(returncode) == want
             detail = f"returncode={returncode} expected={want}"
+        elif kind == "stdout_equals":
+            ok = returncode == 0 and stdout.strip() == item["text"]
+            detail = f"stdout_equals={ok}"
+        elif kind == "file_json_equals":
+            try:
+                data = json.loads(safe_workspace_path(workspace, item["path"]).read_text("utf8")) if workspace else None
+                ok = (returncode == 0 and isinstance(data, dict) and item["field"] in data
+                      and type(data[item["field"]]) is type(item["equals"]) and data[item["field"]] == item["equals"])
+            except (ValueError, OSError):
+                ok = False
+            detail = f"file_json_equals={ok}"
         elif kind == "stdout_contains":
             needle = str(item["text"])
             ok = needle in combined

@@ -6,6 +6,7 @@ openJiuwen top-level imports. Execution layer lazily imports openJiuwen.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -20,9 +21,9 @@ from uuid import uuid4
 from .checks import RuleRef, build_verdict
 from .intake import scan_repo
 from .repro_export import export_repro_test_package
-from .runs import RunStore, _write_json, diff_runs, safe_json
+from .runs import snapshot_tree, RunStore, _write_json, diff_runs, safe_json
 from .swarm_bridge import build_rsi_cases_from_investigation, export_rsi_dataset_file
-from .trace import trace_script
+from .trace import _copy_isolated, trace_script
 
 _INV_ID_RE = re.compile(r"^[0-9a-f]{12,32}$")
 _RUN_ID_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -375,25 +376,66 @@ class InvestigationStore:
             return True
         return False
 
+    def _owned_trial(self, meta, run_id):
+        """Only trust completed runs registered by this investigation."""
+        if not self._run_exists(run_id):
+            raise ValueError(f"evidence_ref '{run_id}' does not exist in RunStore")
+        trial = next((t for t in meta["trials"] if t.get("run_id") == run_id), None)
+        if trial is None:
+            raise ValueError("evidence_ref is outside this investigation")
+        run = _run_store_for_id(self, run_id).load_run(run_id)["meta"]
+        tag = run.get("metadata") or {}
+        if (run["project"] != meta["project"]
+                or (tag.get("investigation_id") and tag["investigation_id"] != meta["inv_id"])
+                or (trial.get("trial_id") and trial["trial_id"] != (tag.get("trial_id") or tag.get("shim_entry")))
+                or (run.get("origin") == "isolated_trial" and run["thread_id"] not in (meta["inv_id"], run_id))):
+            raise ValueError("Run does not belong to this investigation")
+        if run["status"] != "completed" or trial.get("returncode", 0) != 0:
+            raise ValueError("Incomplete or failed execution cannot establish a confirmed observation")
+        return trial
+
+    def _proof(self, meta, hyp):
+        """Verify a single changed input on the same revision, then its withdrawal."""
+        refs = [hyp.get(k) for k in ("control_ref", "evidence_ref", "reverse_ref")]
+        expected = hyp.get("expected_stdout")
+        if (not all(isinstance(r, str) and _RUN_ID_RE.fullmatch(r) for r in refs)
+                or len(set(refs)) != 3 or not isinstance(expected, str) or not expected.strip()):
+            return False
+        try:
+            before, changed, after = rows = [self._owned_trial(meta, rid) for rid in refs]
+        except (ValueError, FileNotFoundError):
+            return False
+        ids = [t.get("run_id") for t in meta["trials"]]
+        if not ids.index(refs[0]) < ids.index(refs[1]) < ids.index(refs[2]):
+            return False
+        if any(not t.get("trial_id") or not t.get("source_digest") or t.get("seed_from_run_id")
+               or not t.get("stdout_complete") for t in rows):
+            return False
+        if any(t.get(k) != before.get(k) for t in rows[1:]
+               for k in ("source_digest", "script_rel", "script_args")):
+            return False
+        if any(t.get("file_overrides") or t.get("interventions") for t in (before, after)):
+            return False
+        if changed.get("change_count") != 1:
+            return False
+        original = before["stdout"].strip()
+        return (original != expected.strip() == changed["stdout"].strip()
+                and original == after["stdout"].strip())
+
     def upsert_hypothesis(self, inv_id: str, hyp: dict[str, Any]) -> dict[str, Any]:
         status = str(hyp.get("status", "pending"))
         if status not in HYP_STATUSES:
             raise ValueError(f"Unsupported hypothesis status: {status!r}")
         evidence_ref = str(hyp.get("evidence_ref") or "").strip()
         claim_minimal = bool(hyp.get("claim_minimal", False))
-        reverse_checked = bool(hyp.get("reverse_checked", False))
-
-        # Non-LLM verdict iron rule: confirmed claims MUST reference a real RunStore run_id.
-        if status == "confirmed":
+        if claim_minimal and status != "confirmed":
+            raise ValueError("Cannot claim minimal root cause without a confirmed, reverse_checked experiment")
+        meta = self.load(inv_id)["meta"]
+        if status in ("confirmed", "refuted"):
             if not evidence_ref:
-                raise ValueError("Cannot mark hypothesis 'confirmed' without a real run_id evidence_ref")
-            if not self._run_exists(evidence_ref):
-                raise ValueError(f"evidence_ref '{evidence_ref}' does not exist in RunStore")
-        if claim_minimal and not reverse_checked:
-            raise ValueError("Cannot claim minimal root cause without reverse_checked=True")
-
-        loaded = self.load(inv_id)
-        meta = loaded["meta"]
+                raise ValueError(f"Cannot mark hypothesis {status!r} without a real run_id evidence_ref")
+            self._owned_trial(meta, evidence_ref)
+        reverse_checked = status == "confirmed" and self._proof(meta, hyp)
         entry = {
             "hyp_id": str(hyp.get("hyp_id") or uuid4().hex[:8]),
             "statement": str(hyp.get("statement") or "").strip()[:500],
@@ -401,7 +443,13 @@ class InvestigationStore:
             "status": status,
             "evidence_ref": evidence_ref,
             "reverse_checked": reverse_checked,
-            "claim_minimal": claim_minimal,
+            "claim_minimal": claim_minimal and reverse_checked,
+            "control_ref": hyp.get("control_ref"),
+            "reverse_ref": hyp.get("reverse_ref"),
+            "expected_stdout": hyp.get("expected_stdout"),
+            "evidence_level": "single_change_reversed" if reverse_checked else (
+                "observation" if status == "confirmed" else status
+            ),
             "updated_at": _utc_now(),
         }
         if hyp.get("origin"):
@@ -532,7 +580,8 @@ class InvestigationStore:
         script_args: list[str] | None = None,
         run_self_check: bool = True,
         mode: str = "continuous_regression",
-        intent: str = "guard_fix",
+        intent: str = "reproduce_bug",
+        verify_buggy_fails: bool = False,
     ) -> dict[str, Any]:
         """Export a standalone zero-AgentBisect-import pytest from a confirmed L3 hypothesis."""
         meta = self.load(inv_id)["meta"]
@@ -557,18 +606,9 @@ class InvestigationStore:
         if not evidence_ref or not self._run_exists(evidence_ref):
             raise ValueError(f"Confirmed hypothesis '{target_hyp.get('hyp_id')}' lacks a valid RunStore evidence_ref")
 
-        def _trial_matches_run(trial: dict[str, Any]) -> bool:
-            if trial.get("run_id") == evidence_ref:
-                return True
-            return any(
-                isinstance(r, dict) and r.get("run_id") == evidence_ref
-                for r in (trial.get("runs") or [])
-            )
-
-        matched_trial = next(
-            (t for t in reversed(meta.get("trials") or []) if _trial_matches_run(t)),
-            None,
-        )
+        matched_trial = self._owned_trial(meta, evidence_ref)
+        if intent == "guard_fix" and not assertions:
+            raise ValueError("semantic_inversion_detected: guard_fix requires explicit expected assertions")
         repo_root = meta.get("repo_root")
         script_rel = str((matched_trial or {}).get("script_rel") or meta.get("script_rel") or "").strip()
         if not repo_root or not script_rel:
@@ -626,6 +666,7 @@ class InvestigationStore:
             file_overrides=eff_overrides,
             script_args=eff_args,
             run_self_check=run_self_check, mode=mode, intent=intent,
+            verify_buggy_fails=verify_buggy_fails,
         )
         record = {
             "hyp_id": target_hyp["hyp_id"],
@@ -637,6 +678,9 @@ class InvestigationStore:
             "fixture_dir": exported["fixture_dir"],
             "zero_agentbisect_import": exported["zero_agentbisect_import"],
             "assertions": exported["assertions"],
+            "script_args": eff_args,
+            "file_overrides": eff_overrides,
+            "source_digest": matched_trial.get("source_digest"),
             "self_check": exported["self_check"],
             "utc": _utc_now(),
         }
@@ -674,6 +718,7 @@ class InvestigationStore:
         effective_mode = "swarm_3role" if host_supports_swarm else "sequential_single_agent"
         escalation = {
             "escalated_at": _utc_now(),
+            "status": "planned",
             "reason": str(reason or "存在竞争性解释或候选补丁疑似影响正常场景，请求独立复核").strip()[:400],
             "execution_mode": effective_mode,
             "host_supports_swarm": bool(host_supports_swarm),
@@ -701,7 +746,6 @@ class InvestigationStore:
             "decisive_counterexample": safe_json(decisive_counterexample) if isinstance(decisive_counterexample, dict) else None,
             "withdrawal_policy": "同任务/模型/预算对照下，若错误归因率、漏报率与人工介入均未下降且耗时或成本增加 >= 30%，仅保留手动升级入口。",
         }
-        meta["execution_mode"] = effective_mode
         meta["review_escalation"] = escalation
         self._save_meta(meta)
         self.append_event(inv_id, "independent_review_escalated", "user", escalation)
@@ -846,6 +890,25 @@ def _tool_compare_runs(left_run_id: str, right_run_id: str) -> str:
     return json.dumps(diff_runs(rs, left_run_id, right_run_id), ensure_ascii=False)
 
 
+def investigation_digest(staged: Path) -> str:
+    return hashlib.sha256(json.dumps(snapshot_tree(staged), sort_keys=True).encode()).hexdigest()
+
+
+def _config_changes(path: Path, content: str) -> int:
+    if path.suffix.lower() != ".json" or not path.is_file():
+        return 2
+    try:
+        old, new = json.loads(path.read_text("utf8")), json.loads(content)
+    except (ValueError, OSError):
+        return 2
+    if not isinstance(old, dict) or not isinstance(new, dict) or old.keys() != new.keys():
+        return 2
+    changed = [k for k in old if json.dumps(old[k]) != json.dumps(new[k])]
+    if len(changed) != 1 or any(isinstance(d[changed[0]], (list, dict)) for d in (old, new)):
+        return 2
+    return 1
+
+
 def _tool_run_experiment(
     label: str,
     script_args: list[str] | None = None,
@@ -875,12 +938,20 @@ def _tool_run_experiment(
     with tempfile.TemporaryDirectory(prefix="ab_inv_seed_") as td:
         src_repo = Path(repo_root)
         stage_dir = Path(td) / "staged"
-        shutil.copytree(
-            src_repo,
-            stage_dir,
-            ignore=shutil.ignore_patterns(".git", ".venv", "__pycache__", ".env", "*.pem", "*.key"),
-        )
+        _copy_isolated(src_repo, stage_dir)
+        source_digest = investigation_digest(stage_dir)
+        change_count = 0
+        if interventions:
+            overrides = interventions.get("tool_arg_overrides") or {}
+            if (set(interventions) == {"tool_arg_overrides"} and len(overrides) == 1
+                    and isinstance(args := next(iter(overrides.values())), dict) and len(args) == 1
+                    and type(next(iter(args.values()))) in (str, int, float, bool)):
+                change_count = 1
+            else:
+                change_count = 2  # multiple or unsupported changes
         if seed_from_run_id:
+            if not any(t.get("run_id") == seed_from_run_id for t in meta["trials"]):
+                raise ValueError("Seed is outside this investigation")
             rs = _run_store_for_id(st, seed_from_run_id)
             art_after = rs._run_dir(seed_from_run_id) / "artifacts_after"
             if art_after.is_dir():
@@ -898,6 +969,8 @@ def _tool_run_experiment(
             if not dest.is_relative_to(stage_dir.resolve()):
                 raise ValueError("Override path escapes workspace")
             dest.parent.mkdir(parents=True, exist_ok=True)
+            # Only count independently checkable scalar configuration edits.
+            change_count += _config_changes(dest, str(content))
             dest.write_text(str(content), encoding="utf-8")
 
         res = trace_script(
@@ -906,6 +979,7 @@ def _tool_run_experiment(
             output_dir=st.root,
             script_args=tuple(script_args or ()),
             project=meta["project"],
+            investigation_id=inv_id,
             interventions=interventions,
             offline=True,
             timeout=90,
@@ -942,6 +1016,12 @@ def _tool_run_experiment(
             output={"returncode": res["returncode"], "stdout": res["stdout"][-500:]},
         )
     trial_summary = {
+        "source_digest": source_digest,
+        "trial_id": res["trial_id"],
+        "change_count": change_count if not interventions or any(
+            r.get("interventions_applied") for r in res["runs"]
+        ) else 0,
+        "stdout_complete": len(res["stdout"]) <= 500,
         "label": label,
         "run_id": run_id,
         "script_rel": eff_script_rel,
@@ -964,6 +1044,16 @@ def _tool_run_experiment(
     confirmed_cnt = sum(1 for h in hyps_after if h.get("status") == "confirmed")
     exports_cnt = len(meta_after.get("exports") or [])
     tool_resp = dict(trial_summary)
+    if res["returncode"]:
+        # Report only the exception class and safe import identifiers. Never copy raw stderr.
+        lines = str(res.get("stderr") or "").strip().splitlines()
+        last = lines[-1] if lines else ""
+        match = re.match(
+            r"(?:ImportError: cannot import name '[\w.]+' from '[\w.]+'"
+            r"|ModuleNotFoundError: No module named '[\w.]+'"
+            r"|[A-Za-z_][\w.]*Error\b)", last,
+        )
+        tool_resp["error_summary"] = match.group() if match else f"exit {res['returncode']}"
     tool_resp["budget_remaining"] = {
         "llm_calls": llm_rem,
         "trials": max(0, int(b_after.get("max_trials", 4)) - trials_used),
@@ -976,7 +1066,7 @@ def _tool_run_experiment(
         tool_resp["next_action_hint"] = (
             "You have executed >=2 isolated trials with 0 recorded confirmed hypotheses. "
             "Immediately call inv_record_hypothesis with your strongest run_id evidence "
-            "(confirmed/refuted) before running more probes."
+            "(confirmed/refuted with evidence, missing_fact for failed setup) before running more probes."
         )
     elif llm_rem <= 3 and confirmed_cnt > 0 and exports_cnt == 0:
         tool_resp["next_action_hint"] = (
@@ -995,6 +1085,9 @@ def _tool_record_hypothesis(
     evidence_ref: str | None = "",
     reverse_checked: bool | None = False,
     claim_minimal: bool | None = False,
+    control_ref: str | None = None,
+    reverse_ref: str | None = None,
+    expected_stdout: str | None = None,
 ) -> str:
     ctx = _ACTIVE_CTX.get()
     assert ctx is not None
@@ -1008,6 +1101,9 @@ def _tool_record_hypothesis(
         "evidence_ref": str(evidence_ref or ""),
         "reverse_checked": bool(reverse_checked),
         "claim_minimal": bool(claim_minimal),
+        "control_ref": control_ref,
+        "reverse_ref": reverse_ref,
+        "expected_stdout": expected_stdout,
     })
     return json.dumps(entry, ensure_ascii=False)
 
@@ -1046,7 +1142,7 @@ def _tool_export_repro_test(
         file_overrides=file_overrides,
         script_args=script_args,
         mode=mode,
-        intent=eff_intent,
+        intent=eff_intent, verify_buggy_fails=eff_intent == "guard_fix",
         run_self_check=True if run_self_check is None else bool(run_self_check),
     )
     return json.dumps(record, ensure_ascii=False)
@@ -1098,7 +1194,10 @@ def _ensure_inv_tools():
                 "prediction": {"type": "string"},
                 "status": {"type": "string", "enum": sorted(HYP_STATUSES)},
                 "evidence_ref": {"type": "string", "description": "Single 32-hex RunStore run_id from inv_run_experiment (required when status is confirmed)."},
-                "reverse_checked": {"type": "boolean"},
+                "control_ref": {"type": "string", "description": "Original baseline run_id, before a single intervention."},
+                "reverse_ref": {"type": "string", "description": "Run after withdrawing that change, with identical inputs."},
+                "expected_stdout": {"type": "string", "description": "Exact expected stdout of intervention from the task."},
+                "reverse_checked": {"type": "boolean", "description": "Legacy hint only. Verification is computed from trials."},
                 "claim_minimal": {"type": "boolean"},
             },
             "required": ["hyp_id", "statement", "prediction", "status"],
@@ -1178,6 +1277,7 @@ async def run_investigation(
     *,
     mode: str = "stub",
     scripted_plan: Any | None = None,
+    live_model: Any | None = None,
     env_file: Path | None = None,
     provider: str | None = None,
 ) -> dict[str, Any]:
@@ -1194,7 +1294,8 @@ async def run_investigation(
     max_iters = max(4, int(meta["budget"]["max_steps"]) + 2)
     system_prompt = (
         "你是 AgentBisect 首席调查 Agent。只能通过工具读取仓库、执行隔离实验并更新假设账本。"
-        "严禁在没有真实 run_id 的情况下将假设标为 confirmed。"
+        "confirmed 只记录本调查成功试跑的观察。单项干预须在原版试跑后执行，再撤销并复跑；"
+        "按顺序给出 control_ref、evidence_ref、reverse_ref 和任务规定的 expected_stdout。不得用布尔标记代替试跑。"
         "若下方 L1 静态预检简报已给出高危漂移疑点与建议实验，优先直接读取对应行并设计隔离对照实验，不必重复盲扫拓扑。"
         "若目标仓库是库或 MCP Server 无直接 CLI 入口，可通过 inv_run_experiment(probe_code=...) 在隔离副本中运行短小 Python 反事实探针脚本，导入目标模块验证干净输入与触发输入差异。"
         "假设 confirmed 后，可调用 inv_export_repro_test 导出零依赖回归 pytest。"
@@ -1218,8 +1319,11 @@ async def run_investigation(
         agent.ability_manager.add(card)
 
     if mode == "live":
-        from .agent import configured_model
-        model, _info = configured_model(env_file, provider)
+        if live_model is None:
+            from .agent import configured_model
+            model, _info = configured_model(env_file, provider)
+        else:
+            model = live_model
         agent._llm = model
         agent._get_llm = lambda: model
     elif mode == "stub":
@@ -1321,13 +1425,14 @@ async def run_investigation(
                     k in err_msg
                     for k in ("APIConnectionError", "Connection error", "Timeout", "finish_reason=length")
                 )
+                retry = live_model is None and transient and attempt == 0 and not rail.budget_hit
                 store.append_event(
                     inv_id,
-                    "transient_retry" if (transient and attempt == 0) else "last_error",
+                    "transient_retry" if retry else "last_error",
                     "investigator",
                     {"attempt": attempt, "error": err_msg[:500]},
                 )
-                if transient and attempt == 0 and not rail.budget_hit:
+                if retry:
                     cur = store.load(inv_id)["meta"]
                     trials_brief = [
                         {"label": t.get("label"), "run_id": t.get("run_id"), "returncode": t.get("returncode"), "stdout": str(t.get("stdout") or "")[-300:]}
@@ -1345,7 +1450,13 @@ async def run_investigation(
                     await asyncio.sleep(2.0)
                     continue
                 cur = store.load(inv_id)["meta"]
-                if (cur.get("trials") or cur.get("budget", {}).get("steps_used", 0) > 0):
+                if not rail.budget_hit and cur["status"] == "open":
+                    store.set_status(inv_id, "failed", verdict=build_verdict(
+                        checks={"investigation": "abstained_missing_fact"},
+                        findings=[], counterfactuals=[], rule_refs=cur.get("rule_refs") or [],
+                        has_reverse_check=False,
+                    ))
+                if cur.get("trials") or cur.get("budget", {}).get("steps_used", 0) > 0:
                     break
                 raise
     finally:
@@ -1369,8 +1480,11 @@ async def run_investigation(
             checks["investigation"] = "pass"
         else:
             checks["investigation"] = "abstained_missing_fact"
-        has_rev = any(bool(h.get("reverse_checked")) for h in confirmed)
-        cfs = [{"matches_clean_control": True} for _ in confirmed]
+        proofs = [store._proof(fmeta, h) for h in confirmed]
+        # A partial proof cannot promote the entire investigation.
+        has_rev = bool(proofs) and all(proofs) and all(h.get("claim_minimal") for h in confirmed)
+        cfs = [{"matches_clean_control": True, "evidence_ref": h["evidence_ref"]}
+               for h in confirmed] if all(proofs) else []
         verdict = build_verdict(
             checks=checks,
             findings=[{"kind": h["hyp_id"], "headline": h["statement"]} for h in confirmed],
@@ -1378,6 +1492,11 @@ async def run_investigation(
             rule_refs=fmeta.get("rule_refs") or [],
             has_reverse_check=has_rev,
         )
+        if cfs:
+            verdict["reasons"][-1] = (
+                "Single input change matched expected stdout. Withdrawal restored original stdout."
+                + (" Minimality applies only to this one changed input." if has_rev else "")
+            )
         if rail.budget_hit or fmeta["status"] == "budget_exhausted":
             reasons = list(verdict.get("reasons") or [])
             if "budget_exhausted" not in reasons:
@@ -1389,6 +1508,7 @@ async def run_investigation(
                         inv_id,
                         hyp_id=str(confirmed[-1].get("hyp_id") or "") or None,
                         mode="continuous_regression",
+                        intent="reproduce_bug",
                         run_self_check=False,
                     )
                 except Exception:

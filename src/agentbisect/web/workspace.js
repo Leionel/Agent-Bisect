@@ -96,6 +96,93 @@ function context(index){
   const latest=investigations[0]||list[0]
   return {index,projects,p,project,list,investigations,q,t,r,src,prefix,get,post,related,runLink,origin,create,latest}
 }
+const projectIcon=(id,obj)=>obj.icon||({'research-analyst':'flask','trip-helper':'map','release-lab':'branch'})[id]||'box'
+function projectPicker({p,project,projects}){
+  const items=[...projects]
+  if(!('showPopover' in HTMLElement.prototype)){
+    return `<label class="wb-picker"><select aria-label="切换项目">${items.map(([id,obj])=>`<option value="${esc(id)}" ${id===p?'selected':''}>${esc(obj.title)}</option>`).join('')}</select></label>`
+  }
+  const group=(title,rows)=>rows.length?`<div role="group" aria-label="${title}">
+    <div class="wb-picker-heading" aria-hidden="true">${title}</div>
+    ${rows.map(([id,obj])=>`<a role="menuitemradio" tabindex="-1" aria-checked="${id===p}"
+      href="${esc(url({p:id,t:'project'}))}" title="${esc(obj.title)}">
+      ${ic(projectIcon(id,obj),17)}<span>${esc(obj.title)}</span>${id===p?ic('check',17):''}
+    </a>`).join('')}
+  </div>`:''
+  return `<div class="wb-picker">
+    <button type="button" class="wb-picker-trigger" aria-label="切换项目，当前为${esc(project.title)}"
+      aria-haspopup="menu" aria-expanded="false" aria-controls="wb-projects" popovertarget="wb-projects">
+      ${ic(projectIcon(p,project),19)}<span>${esc(project.title)}</span>${ic('down',16)}
+    </button>
+    <div id="wb-projects" class="wb-picker-menu" role="menu" aria-label="切换项目" popover="auto">
+      ${group('工作区项目',items.filter(([,obj])=>!obj.sample))}
+      ${group('示例项目',items.filter(([,obj])=>obj.sample))}
+    </div>
+  </div>`
+}
+
+function bindProjectPicker(picker){
+  const fallback=picker.querySelector('select')
+  if(fallback){
+    fallback.onchange=()=>location.hash=url({p:fallback.value,t:'project'})
+    return
+  }
+  const trigger=picker.querySelector('button')
+  const menu=picker.querySelector('[role=menu]')
+  const options=[...menu.querySelectorAll('[role=menuitemradio]')]
+  const selected=menu.querySelector('[aria-checked=true]')||options[0]
+  const position=()=>{
+    const box=trigger.getBoundingClientRect()
+    const top=box.bottom+8
+    menu.style.top=top+'px'
+    menu.style.left=Math.max(10,Math.min(box.left,document.documentElement.clientWidth-menu.offsetWidth-10))+'px'
+    menu.style.maxHeight=Math.max(0,window.innerHeight-top-12)+'px'
+  }
+  const close=()=>{
+    if(menu.matches(':popover-open'))menu.hidePopover()
+  }
+  menu.addEventListener('beforetoggle',event=>{
+    trigger.setAttribute('aria-expanded',String(event.newState==='open'))
+  })
+  const observer=new ResizeObserver(position)
+  menu.ontoggle=event=>{
+    observer.disconnect()
+    if(event.newState!=='open')return
+    observer.observe(picker.closest('.wb-top'))
+    position()
+    selected.focus({preventScroll:true})
+    selected.scrollIntoView({block:'nearest'})
+  }
+  trigger.onkeydown=e=>{
+    if(['ArrowDown','ArrowUp'].includes(e.key)){
+      e.preventDefault()
+      menu.showPopover()
+    }
+  }
+  menu.onkeydown=e=>{
+    const i=options.indexOf(document.activeElement)
+    const n=options.length
+    const target={ArrowDown:(i+1)%n,ArrowUp:(i+n-1)%n,Home:0,End:n-1}[e.key]
+    if(Number.isInteger(target)){
+      e.preventDefault()
+      options[target].focus()
+    }else if(e.key==='Escape'||e.key==='Tab'){
+      if(e.key==='Escape')e.preventDefault()
+      close()
+      trigger.focus()
+    }else if(e.key===' '){
+      e.preventDefault()
+      options[i]?.click()
+    }
+  }
+  menu.onclick=e=>{
+    if(e.target.closest('[role=menuitemradio]'))close()
+  }
+  picker.onfocusout=e=>{
+    if(e.relatedTarget&&!picker.contains(e.relatedTarget))close()
+  }
+}
+
 function nav(c){
   const {q,p,t,r,project,latest,create,investigations,projects}=c
   const home={p,t:'project'}
@@ -103,6 +190,10 @@ function nav(c){
     project:{...home,...(r?{s:q.s,id:q.id,k:q.k}:{})},
     debug:r?{...q,t:'debug'}:latest?route(latest):{p,t:'debug'},
     verify:r?{...q,t:'verify'}:{p,t:'verify'}}
+  if(!r&&q.inv){
+    links.debug={p,t:'debug',inv:q.inv}
+    links.verify={p,t:'verify',inv:q.inv}
+  }
   if(!r&&q.new)links.debug=q
   if(r&&t==='project'){
     links.debug=route(r)
@@ -115,8 +206,8 @@ function nav(c){
   const ordinary=(params,icon,title,active)=>item(params,icon,title,active&&!isLabView(q.view))
   const navItems=project.standalone?
     (t==='project'?ordinary(home,'file','文件与仓库',q.view!=='about')+ordinary({...home,view:'about'},'settings','项目与数据源',q.view==='about'):
-      t==='debug'?ordinary({p,t:'debug'},'branch','调查单 (L3)',true)+ordinary(home,'file','返回文件与仓库',false):
-      ordinary({p,t:'verify'},'shield','补丁对撞 (L4)',true)+ordinary(home,'file','返回文件与仓库',false)):
+      t==='debug'?ordinary({p,t:'debug',inv:q.inv},'branch','调查单 (L3)',true)+ordinary(home,'file','返回文件与仓库',false):
+      ordinary({p,t:'verify',inv:q.inv},'shield','补丁对撞 (L4)',true)+ordinary(home,'file','返回文件与仓库',false)):
     t==='project'?
     [['','layers','项目概览'],['runs','log','运行记录'],['list','branch','调查记录'],['watches','shield','关注的要求'],...(tracking?[['tracking','file','文件与仓库']]:[])].map(([v,i,l])=>ordinary({...home,view:v},i,l,(q.view||'')===v)).join(''):
     t==='debug'&&r?.kind==='legacy'?Object.entries(views).map(([v,[i,l]])=>ordinary({...q,view:v},i,l,(q.view||'graph')===v)).join(''):
@@ -136,7 +227,7 @@ function nav(c){
     <button id="wb-shade" aria-label="关闭侧栏"></button>
     <div class="wb-body"><div class="wb-top">
       <div class="wb-flex"><button class="hamburger" aria-label="展开侧栏">${ic('menu')}</button>
-      <label class="wb-picker">${ic(project.icon||'box',20)}<select aria-label="切换项目">${[...projects].map(([id,obj])=>`<option value="${esc(id)}" ${p===id?'selected':''}>${esc(obj.title)}</option>`).join('')}</select>${ic('down',15)}</label></div>
+      ${projectPicker(c)}</div>
       <div class="wb-spaces">${Object.entries(spaces).map(([key,[i,l]])=>item(links[key],i,l,t===key)).join('')}</div>
       <div class="wb-tools"><button type="button" class="wb-kbd-btn" data-cmd-palette title="快捷命令 (Ctrl+K)" aria-label="打开快捷命令面板">${ic('search',14)}<span>快捷跳转</span><kbd>Ctrl K</kbd></button><div class="wb-mode-switch" role="group" aria-label="界面模式"><button type="button" data-ui-mode="safe" aria-pressed="${getUiMode()==='safe'}">安心模式</button><button type="button" data-ui-mode="pro" aria-pressed="${getUiMode()==='pro'}">专业模式</button></div><span class="wb-local"><i></i>本地工作台</span><button class="ag-toggle" hidden>${ic("agent",17)}诊断 Agent</button></div></div><main id="wb-main" tabindex="-1"></main></div>`
 }
@@ -183,16 +274,17 @@ function section(c){
   if(view==='list'||view==='runs'||verifying||t==='debug'){
     const runs=view==='runs'
     const heading=verifying?'验证记录':runs?'运行记录':'调查记录'
-    const compactEmpty=!view&&!q.q&&!q.old&&!investigations.length&&(verifying||t==='debug')
+    const compactEmpty=!!q.inv||view==='export'||!view&&!q.q&&!q.old&&!investigations.length&&(verifying||t==='debug')
     const pipeline=`<nav class="wb-pipe" aria-label="排查与验证闭环">
       <a class="${t==='project'?'is-now':''}" href="${esc(url({...home,t:'project',view:'tracking'}))}"><b>1</b><span>读仓与轨迹</span></a>
       <i aria-hidden="true">→</i>
-      <a class="${t==='debug'?'is-now':''}" href="${esc(url({...home,t:'debug'}))}"><b>2</b><span>反事实定位</span></a>
+      <a class="${t==='debug'?'is-now':''}" href="${esc(url({...home,t:'debug',inv:q.inv}))}"><b>2</b><span>反事实定位</span></a>
       <i aria-hidden="true">→</i>
-      <a class="${verifying?'is-now':''}" href="${esc(url({...home,t:'verify'}))}"><b>3</b><span>四关补丁对撞</span></a>
+      <a class="${verifying&&view!=='export'?'is-now':''}" href="${esc(url({...home,t:'verify',inv:q.inv}))}"><b>3</b><span>四关补丁对撞</span></a>
       <i aria-hidden="true">→</i>
-      <a href="${esc(url({...home,t:'verify'}))}"><b>4</b><span>导出回归 &amp; RSI</span></a>
+      <a class="${view==='export'?'is-now':''}" href="${esc(url({...home,t:'verify',view:'export',inv:q.inv}))}"><b>4</b><span>导出回归 &amp; RSI</span></a>
     </nav>`
+    if(view==='export'||q.inv)return `${pipeline}<div id="wb-results" hidden></div>`
     if(compactEmpty){
       return `${pipeline}<div class="wb-compact-bar"><span>${verifying?'暂无历史验证记录，可直接在下方运行四关补丁对撞与套件复验。':'暂无旧版样例记录，可直接在下方使用持久化调查单（L3）或导入 Swarm 轨迹。'}</span><div class="wb-flex">${newActions(c)}</div></div><div id="wb-results" hidden></div>`
     }
@@ -548,13 +640,14 @@ export function startWorkspace(driver){
       c.driver=driver
       c.invalidate=()=>{cache=null}
       c.attach=d=>attach(c,d)
+      root.querySelector('.wb-picker-menu')?.hidePopover()
       root.innerHTML=nav(c)
       root.querySelector('.wb-body')?.classList.toggle('is-safe-mode',getUiMode()==='safe')
       c.main=root.querySelector('main')
       c.say=driver.say
       c.reload=()=>{cache=null;launch()}
       document.title=spaces[c.t][1]+' · '+c.project.title+' | AgentBisect'
-      root.querySelector('.wb-picker select').onchange=e=>location.hash=url({p:e.target.value,t:'project'})
+      bindProjectPicker(root.querySelector('.wb-picker'))
       root.querySelectorAll('[data-ui-mode]').forEach(btn=>{btn.onclick=()=>{const m=btn.dataset.uiMode;if(m!==getUiMode()){setUiMode(m);launch()}}})
       const setMode=(m,extra={})=>{
         setUiMode(m)

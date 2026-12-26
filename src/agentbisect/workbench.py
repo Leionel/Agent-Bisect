@@ -34,7 +34,7 @@ from .diagnose import audit_run, investigate_manifest
 from .folder_snapshots import FolderSnapshotStore
 from .handoff import SUITES, Office, Releases, Tickets, capture
 from .intake import draft_manifest, scan_repo
-from .investigator import InvestigationStore, run_investigation
+from .investigator import InvestigationStore, investigation_digest, run_investigation
 from .operators import execute_artifact_deep_scan
 from .parts import inspect
 from .patch_compete import GateCase, PatchCandidate, compete_patches
@@ -48,7 +48,7 @@ from .checkpoint_fork import run_checkpoint_fork
 from .shadow_replay import ShadowDryRunLedger, simulate_time_travel_fork
 from .step_bisect import bisect_steps
 from .swarm_bridge import import_swarm_trajectory_archive
-from .trace import trace_script
+from .trace import _copy_isolated, trace_script
 from .workspace import Source, experiment, frozen_workspace, input_preview
 from . import assistant
 from .tracking import Tracker, INTERVAL
@@ -996,6 +996,8 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                     file_overrides=body.get("file_overrides") if isinstance(body.get("file_overrides"), dict) else None,
                     script_args=body.get("script_args") if isinstance(body.get("script_args"), list) else None,
                     mode=body.get("mode", "continuous_regression"),
+                    intent=body.get("intent", "reproduce_bug"),
+                    verify_buggy_fails=body.get("intent") == "guard_fix",
                     run_self_check=bool(body.get("run_self_check", True)),
                 )
             loaded = inv_store.load(request.path_params["inv_id"])
@@ -1333,7 +1335,25 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                 target_path = manifests[body["project"]].path.parent
             else:
                 raise ValueError("请指定已追踪的本地来源或项目")
-            report = await run_in_threadpool(run_ci_gate, target_path, memory_root=root)
+            tests = []
+            if body.get("patch_uid"):
+                uid = str(body["patch_uid"])
+                if not re.fullmatch(r"[0-9a-f]{12}", uid):
+                    raise ValueError("无效的补丁记录")
+                record = json.loads((pc_dir / f"{uid}.json").read_text("utf8"))
+                exp = record["result"].get("export") or {}
+                if (not source_id or record.get("source_id") != source_id or record.get("preset") != "custom"
+                        or exp.get("mode") != "continuous_regression" or not exp.get("self_check", {}).get("passed")
+                        or not record.get("baseline_failed") or body.get("confirm") is not True):
+                    raise ValueError("需要同一来源、原版失败且候选自检通过的持续回归测试，并确认执行")
+                test = Path(exp["test_file"]).resolve()
+                if not test.is_relative_to((pc_dir / f"{uid}_export").resolve()) or not test.is_file():
+                    raise ValueError("找不到对应的验证文件")
+                if sha256(test.read_bytes()).hexdigest() != record.get("test_digest"):
+                    raise ValueError("测试文件已变化或没有自检指纹，请重新验证候选")
+                tests.append(test)
+            report = await run_in_threadpool(run_ci_gate, target_path, memory_root=root,
+                                             repro_tests=tests, require_regression=True)
             return JSONResponse({"source_id": source_id, "report": report}, headers={"Cache-Control": "no-store"})
         except (FileNotFoundError, ValueError) as exc:
             return JSONResponse({"error": str(exc)}, 400)
@@ -1503,6 +1523,8 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                             "created_at": item.get("created_at"),
                             "project": item.get("project"),
                             "preset": item.get("preset"),
+                            "inv_id": item.get("inv_id"),
+                            "source_id": item.get("source_id"),
                             "winner": item.get("result", {}).get("winner"),
                             "repeat": item.get("result", {}).get("repeat", 1),
                             "has_flaky": item.get("result", {}).get("has_flaky", False),
@@ -1523,6 +1545,11 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             export_pytest = bool(body.get("export_pytest", False))
             uid = uuid4().hex[:12]
             exp_dir = (pc_dir / f"{uid}_export") if export_pytest else None
+            inv_id = str(body.get("inv_id") or "")
+            run_id = str(body.get("run_id") or "")
+            digest = None
+            if inv_id and (preset or not body.get("source_id") or not run_id):
+                raise ValueError("请使用原调查的本地来源和试跑，不能改用演示")
             if preset == "demo_l4":
                 result = await run_in_threadpool(_run_demo_l4_compete, repeat, exp_dir, body.get("export_mode", "historical_repro"))
             else:
@@ -1542,20 +1569,53 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                 script_rel = str(body.get("script_rel") or "").strip()
                 cands = [PatchCandidate(**c) for c in (body.get("candidates") or [])]
                 cases = [GateCase(**g) for g in (body.get("cases") or [])]
-                result = await run_in_threadpool(
-                    compete_patches,
-                    target_root,
-                    script_rel,
-                    cands,
-                    cases,
-                    repeat=repeat,
-                    export_dir=exp_dir, export_mode=body.get("export_mode", "continuous_regression"),
-                    run_self_check=bool(exp_dir),
-                )
+                if source_id:
+                    if body.get("project") and row["project"] != project:
+                        raise ValueError("来源与项目不匹配")
+                    project = row["project"]
+                if inv_id:
+                    meta = inv_store.load(inv_id)["meta"]
+                    if (meta.get("source_id") != source_id or meta["project"] != project
+                            or Path(meta["repo_root"]).resolve() != target_root.resolve()):
+                        raise ValueError("调查和补丁来源不一致")
+                    trial = inv_store._owned_trial(meta, run_id)
+                    digest = trial.get("source_digest")
+                    if not digest or script_rel != trial.get("script_rel"):
+                        raise ValueError("缺少可比的调查快照或脚本入口已变更，请重新试跑")
+                    if not any(g.gate == "repro" and g.script_args == trial.get("script_args", [])
+                               and g.file_overrides == (trial.get("file_overrides") or {}) for g in cases):
+                        raise ValueError("请保留原调查的反例参数与输入")
+                    if trial.get("interventions") or trial.get("seed_from_run_id"):
+                        raise ValueError("此试跑含运行时干预或历史状态，请选择无干预的原版基线")
+                def run_competition():
+                    with tempfile.TemporaryDirectory(prefix="ab_handoff_") as td:
+                        stage = target_root
+                        if inv_id:
+                            stage = Path(td) / "stage"
+                            _copy_isolated(target_root, stage)
+                            if investigation_digest(stage) != digest:
+                                raise ValueError("目录内容已变化，请重新运行调查基线")
+                        return compete_patches(stage, script_rel, cands, cases, repeat=repeat,
+                                               export_dir=exp_dir, export_mode=body.get("export_mode", "continuous_regression"),
+                                               run_self_check=bool(exp_dir))
+                result = await run_in_threadpool(run_competition)
+            exported = result.get("export") or {}
+            test_digest = sha256(Path(exported["test_file"]).read_bytes()).hexdigest() if exported.get("test_file") else None
+            baseline_failed = any(
+                c["kind"] == "baseline" and c["gates"].get("repro") == "fail"
+                and any(r["gate"] == "repro" and r["returncode"] == 0 and not r["passed"] for r in c["cases"])
+                for c in result["candidates"]
+            )
             record = {
                 "uid": uid,
                 "project": project,
                 "preset": preset or "custom",
+                "inv_id": inv_id or None,
+                "run_id": run_id or None,
+                "source_id": None if preset else body.get("source_id"),
+                "source_digest": digest,
+                "baseline_failed": baseline_failed,
+                "test_digest": test_digest,
                 "created_at": datetime.now().isoformat(timespec="seconds"),
                 "result": result,
             }
@@ -1563,7 +1623,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                 pc_dir.mkdir(parents=True, exist_ok=True)
                 _write_json(pc_dir / f"{uid}.json", record)
             return JSONResponse(record, headers={"Cache-Control": "no-store"})
-        except (ValueError, KeyError, TypeError) as exc:
+        except (ValueError, KeyError, TypeError, FileNotFoundError) as exc:
             return JSONResponse({"error": str(exc)}, 400)
         except Exception:
             logging.exception("Patch compete failed")
@@ -2367,7 +2427,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             if not isinstance(body, dict):
                 body = {}
             reason = str(body.get("reason") or "").strip()
-            host_supports_swarm = bool(body.get("host_supports_swarm", True))
+            host_supports_swarm = bool(body.get("host_supports_swarm", False))
             decisive = body.get("decisive_counterexample")
             async with bench.writer:
                 esc = inv_store.escalate_to_independent_review(

@@ -249,13 +249,49 @@ def _package(root, project, **args):
             "summary": report["summary"]}
 
 
+def _ablation(body):
+    from .ablation import review_ablation
+    from .sanitize import sanitize_payload
+
+    bundled = "record" not in body
+    data = json.loads((HERE / "recordings/ablation.json").read_bytes()) if bundled else body["record"]
+    _require(isinstance(data, dict), "请导入五轮实验记录 JSON。")
+    _require(isinstance(data.get("expected"), dict) and len(data["expected"]) <= 100,
+             "实验需要 1 至 100 个场景。")
+    # Never trust uploaded summaries. Avoid silently merging redacted outputs.
+    data.pop("review", None)
+    clean, receipt = sanitize_payload(data)
+    _require(not receipt["total_redactions"], "记录包含敏感内容，请先脱敏。")
+    try:
+        review = review_ablation(clean)
+    except ValueError as exc:
+        raise InspectionInputError(str(exc)) from exc
+    return {"bundled": bundled, "record": {**clean, "review": review}}
+
+
+def _upstream(body):
+    from .upstream import predict_upstream_attribution
+    from .whowhen_adapter import normalize_whowhen_record
+    record = body.get("record")
+    _require(isinstance(record, dict), "请提供一条失败轨迹。")
+    raw = next((record[k] for k in ("history", "trajectory", "messages", "steps") if k in record), None)
+    _require(isinstance(raw, list) and 1 <= len(raw) <= 500, "请提供 1 至 500 步的失败轨迹。")
+    steps = normalize_whowhen_record({"steps": raw})["steps"]
+    _require(any(s["content"].strip() for s in steps), "步骤中缺少消息或工具输出。")
+    return predict_upstream_attribution({"steps": steps})
+
+
 def run_inspection(action, body):
     allowed = {"firewall": {"tools", "card"}, "memory": {"content"}, "forget": set(),
                "debug": {"scenario", "step", "value"}, "radar": {"scenario", "baseline", "candidate"},
                "inspect": {"proxy", "source", "otel_trace"}, "export": {"scenario", "source", "otel_trace"},
-               "workshop": set()}
+               "workshop": set(), "ablation": {"record"}, "upstream": {"record"}}
     _require(action in allowed and isinstance(body, dict) and set(body) <= allowed[action],
              "不支持的操作或参数。")
+    if action == "ablation":
+        return _ablation(body)
+    if action == "upstream":
+        return _upstream(body)
     with tempfile.TemporaryDirectory(prefix="ab_inspect_") as tmp:
         root = Path(tmp)
         if action == "firewall":

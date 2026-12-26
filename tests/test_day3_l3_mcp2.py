@@ -281,16 +281,17 @@ def test_l3_investigation_iron_rule_persistence_replan_and_budget(tmp_path):
     meta = loaded["meta"]
     assert meta["status"] == "completed"
     assert meta["verdict"]["delivery"] == "fail"
-    assert meta["verdict"]["explanation"] == "confirmed_minimal"
+    # Different arguments and a seeded workspace do not prove a reversible single change.
+    assert meta["verdict"]["explanation"] == "observed_unexplained"
     assert meta["verdict"]["release"] == "block"
     by_id = {h["hyp_id"]: h for h in meta["hypotheses"]}
     assert by_id["H1"]["status"] == "refuted"
-    assert by_id["H2"]["status"] == "confirmed" and by_id["H2"]["reverse_checked"] is True
+    assert by_id["H2"]["status"] == "confirmed" and by_id["H2"]["reverse_checked"] is False
     assert len(meta["trials"]) == 3
 
     # Reload from fresh store instance (persistence check)
     reloaded = InvestigationStore(tmp_path / "inv_root").load(inv_id)
-    assert reloaded["meta"]["verdict"]["explanation"] == "confirmed_minimal"
+    assert reloaded["meta"]["verdict"]["explanation"] == "observed_unexplained"
     assert len(reloaded["timeline"]) >= 6
 
     # Budget exhaustion test via InvestigatorBudgetRail

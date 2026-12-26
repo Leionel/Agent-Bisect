@@ -321,7 +321,9 @@ def test_workbench_swarm_import_escalate_and_rsi_export_and_cli(tmp_path: Path) 
         )
         assert esc.status_code == 200, esc.text
         esc_data = esc.json()
-        assert esc_data["meta"]["execution_mode"] == "swarm_3role"
+        assert esc_data["meta"]["execution_mode"] == "sequential_single_agent"
+        assert esc_data["escalation"]["execution_mode"] == "swarm_3role"
+        assert esc_data["escalation"]["status"] == "planned"
         assert esc_data["escalation"]["decisive_counterexample"]["case_id"] == "healthy-cache-control"
         assert len(esc_data["escalation"]["roles_plan"]) == 3
 

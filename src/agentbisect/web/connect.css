@@ -240,6 +240,7 @@
 .tr-mem-list li.is-superseded .tr-mem-summary{text-decoration:line-through;color:#667891}
 .tr-mem-summary{margin:0;font-size:14px;color:#1f3557}
 .tr-mem-list li button{align-self:flex-start}
+.tr-mem-form[hidden]{display:none}
 .tr-mem-form{margin-top:12px;padding:12px;border-radius:10px;background:#f5f8ff;border:1px solid #d3def0;display:flex;flex-direction:column;gap:10px}
 .tr-mem-form label{display:block;font-size:13px;font-weight:550;color:#334a6b}
 #app .tr-mem-form input{display:block;width:100%;margin-top:5px;padding:8px 11px;border-radius:8px;border:1px solid #c6d4ea;background:#fff;font:14px var(--font)}
@@ -417,7 +418,8 @@
 .ab-export-menu>summary::-webkit-details-marker{display:none}
 .ab-export-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:20;min-width:250px;padding:6px;border-radius:11px;background:#fff;border:1px solid #cfddf2;box-shadow:0 14px 36px rgba(14,32,68,.16);display:grid;gap:3px}
 .ab-export-pop button{width:100%;justify-content:flex-start;text-align:left;padding:8px 10px;font-size:13px;border-radius:7px;color:#1d3252}
-.ab-export-pop button:hover{background:#eef4ff;color:#0e3aa8}
+.ab-export-pop button:not(.primary):hover{background:#eef4ff;color:#0e3aa8}
+.ab-export-row button.primary{color:#fff;justify-content:center}
 .ab-export-row{padding:6px 8px 8px;border-bottom:1px solid #e9eff8;display:grid;gap:6px}
 .ab-export-row label{font-size:12px;color:#546a88;display:grid;gap:4px}
 .ab-export-row select{padding:5px 8px;font-size:12.5px}
@@ -868,3 +870,15 @@ dialog .border{background:#ffffff;color:#18325c;border:1px solid #c5d4ee;padding
   .wb-pipe{justify-content:flex-start;font-size:13.5px}
   .inv-step-bisect-form,.inv-bisect-form,.inv-tt-form{padding:12px}
 }
+
+/* Keep the evidence and the expected output legible on narrow workspaces. */
+.pc-card .pc-linked,.pc-card [data-pc-export]{display:grid;gap:12px;min-width:0;margin:16px 0;padding:16px 0;border-block:1px solid #dce7f7;overflow-wrap:anywhere}
+.pc-card .pc-linked p,.pc-card [data-pc-export] p{margin:0}
+.pc-card .pc-linked label{display:grid;gap:6px;min-width:0;font-size:14px;font-weight:600;color:#233956}
+.pc-card .pc-linked small{font-size:13px;line-height:1.6;color:#526682}
+#app .pc-linked :is(input,textarea){box-sizing:border-box;width:100%;min-width:0;padding:10px 12px;border:1px solid #cbd9ef;border-radius:8px;background:#f8faff;color:#122344;font:14px/1.6 var(--font)}
+#app .pc-linked textarea{font-family:Consolas,monospace;resize:vertical}
+.pc-card [data-pc-result]:empty{display:none}
+.pc-card [data-pc-result]{font-weight:600}
+.pc-card [data-outcome=block],.pc-card .pc-custom-st{color:#a12b36}
+.pc-card [data-outcome=allow]{color:#117a46}

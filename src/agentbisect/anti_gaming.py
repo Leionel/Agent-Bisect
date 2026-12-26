@@ -946,7 +946,7 @@ def _run_pytest_against_repo(
     export_mode: str,
     overrides: dict[str, str] | None = None,
     timeout: int = 60,
-) -> tuple[bool, str]:
+) -> tuple[bool | None, str]:
     with tempfile.TemporaryDirectory(prefix="ab_guard_fix_") as td:
         td_path = Path(td)
         ws = td_path / "repo"
@@ -997,10 +997,16 @@ def _run_pytest_against_repo(
                 timeout=timeout,
             )
         except subprocess.TimeoutExpired:
-            return False, f"timeout after {timeout}s"
+            return None, f"timeout after {timeout}s"
 
         output = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[:2000]
-        return proc.returncode == 0, output
+        # Only completed test executions establish polarity. Collection errors,
+        # timeouts, setup failures and skip-only runs are inconclusive.
+        if proc.returncode == 0 and re.search(r"\b[1-9]\d* passed\b", proc.stdout or ""):
+            return True, output
+        if proc.returncode == 1 and re.search(r"(?m)^FAILED ", proc.stdout or ""):
+            return False, output
+        return None, output
 
 
 def verify_guard_fix_semantics(
@@ -1063,7 +1069,20 @@ def verify_guard_fix_semantics(
             timeout=timeout,
         )
 
-    if intent == "guard_fix" and buggy_passed is True:
+    if buggy_passed is None or (has_fixed_state and fixed_passed is None):
+        passed = False
+        verdict = "verification_incomplete"
+        reason = "pytest did not produce a usable test outcome for every required state"
+    elif intent == "reproduce_bug":
+        passed = buggy_passed and (not has_fixed_state or fixed_passed is False)
+        verdict = "repro_verified" if passed else "repro_not_verified"
+        reason = ("reproduction matches the buggy state and rejects any supplied fix"
+                  if passed else "test did not match expected buggy/fixed polarity")
+    elif intent != "guard_fix":
+        passed = False
+        verdict = "invalid_intent"
+        reason = "explicit guard_fix or reproduce_bug intent required"
+    elif buggy_passed is True:
         verdict = "semantic_inversion_detected"
         passed = False
         reason = "guard_fix test passed on buggy_repo (semantic inversion detected)"
@@ -1079,15 +1098,6 @@ def verify_guard_fix_semantics(
             if has_fixed_state
             else "guard_fix buggy-state verified (fails on buggy)"
         )
-    elif intent == "reproduce_bug":
-        if buggy_passed is True and (not has_fixed_state or fixed_passed is False):
-            verdict = "repro_verified"
-            passed = True
-            reason = "reproduce_bug test passes on buggy state"
-        else:
-            verdict = "repro_not_verified"
-            passed = False
-            reason = "reproduce_bug test did not match expected buggy/fixed polarity"
     else:
         verdict = "semantic_inversion_detected"
         passed = False

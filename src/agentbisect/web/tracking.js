@@ -425,7 +425,7 @@ export async function mountTracking(c){
         if(!page.isConnected)return
         const v=report.verdict||{}
         const cd=report.contract_diff||null
-        const relLabel=v.release==='allow'?'放行 (allow)':v.release==='block'?'阻断 (block)':'待定 (hold)'
+        const relLabel=v.release==='hold'&&report.checks?.business_regression==='abstained_missing_fact'?'静态检查完成 · 未执行业务回归，暂缓放行':v.release==='allow'?'放行 (allow)':v.release==='block'?'阻断 (block)':'待定 (hold)'
         const cdHtml=cd&&(cd.breaking?.length||cd.behavioral?.length)?`<div class="tr-rules"><strong>契约变更检测：BREAKING ${cd.breaking?.length||0} · BEHAVIORAL ${cd.behavioral?.length||0}</strong><ul>${(cd.breaking||[]).map(x=>`<li>${mark('fail','BREAKING')} ${esc(x.summary)}</li>`).join('')}${(cd.behavioral||[]).map(x=>`<li>${mark(null,'BEHAVIORAL')} ${esc(x.summary)}</li>`).join('')}</ul></div>`:''
         box.innerHTML=`<div class="tr-local">
           <div class="wb-flex"><p><strong>CI 门禁结论：${esc(relLabel)}</strong> · 探针数 <code>${esc(report.executed_probes)}</code> · 漂移疑点 <code>${esc(report.drift_suspects?.length||0)}</code> · 命中规则 <code>${esc(report.impacted_rules?.length||0)}</code></p>

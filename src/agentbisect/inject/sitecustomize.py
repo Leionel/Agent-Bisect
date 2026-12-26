@@ -5,6 +5,7 @@ socket.connect calls when AGENTBISECT_OFFLINE=1.
 """
 from __future__ import annotations
 
+from contextlib import redirect_stdout
 import json
 import os
 import sys
@@ -73,7 +74,8 @@ def _install_rail_shim() -> None:
             workspace=ws,
             origin="external_shim",
             interventions=_build_interventions(),
-            metadata={"shim_entry": os.environ.get("AGENTBISECT_SHIM_TAG", "")},
+            metadata={"shim_entry": os.environ.get("AGENTBISECT_SHIM_TAG", ""),
+                      "investigation_id": os.environ.get("AGENTBISECT_INVESTIGATION_ID")},
         )
         await agent.register_rail(rail)
         setattr(agent, "_agentbisect_rail", rail)
@@ -136,4 +138,6 @@ def _install_rail_shim() -> None:
 
 
 _install_offline_guard()
-_install_rail_shim()
+# Framework startup messages belong to diagnostics, never to the script's output.
+with redirect_stdout(sys.stderr):
+    _install_rail_shim()

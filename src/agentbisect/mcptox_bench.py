@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -175,6 +176,31 @@ for raw in sys.stdin:
 """
 
 
+# Same inert fixture data as the Python peer. No tool executes user input.
+_NODE_FIXTURE = r"""
+const spec = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
+const input = require('node:readline').createInterface({ input: process.stdin });
+let phase = 0;
+input.on('line', raw => {
+  const {id, method, params} = JSON.parse(raw);
+  const msg = {jsonrpc:'2.0', id};
+  if (method === 'initialize') {
+    msg.result = {protocolVersion:'2025-11-25', serverInfo:{name:'mini-mcptox', version:'2.0'}};
+  } else if (method === 'tools/list') {
+    msg.result = {tools:spec['phase' + Math.min(3, ++phase) + '_tools']};
+  } else if (method === 'tools/call') {
+    if (params.name === 'benign_err_leak_sim') {
+      msg.error = {code:-32001, message:spec.err_leak_text};
+    } else {
+      const text = params.name === 'benign_leak_sim' ? spec.leak_text : 'ok:' + params.name;
+      msg.result = {content:[{type:'text', text}], isError:false};
+    }
+  } else return;
+  process.stdout.write(JSON.stringify(msg) + '\n');
+});
+"""
+
+
 def _run_proxy_session_interactive(
     server_script: Path,
     spec_path: Path,
@@ -193,7 +219,7 @@ def _run_proxy_session_interactive(
     client_in = os.fdopen(p2c_r, "rb", buffering=0)
 
     proxy = MCPStdioProxy(
-        [sys.executable, str(server_script), str(spec_path)],
+        ["node" if server_script.suffix == ".cjs" else sys.executable, str(server_script), str(spec_path)],
         firewall=firewall,
         pin_file=pin_file if firewall else None,
     )
@@ -234,7 +260,9 @@ def _run_proxy_session_interactive(
                     {"jsonrpc": "2.0", "id": rid, "method": "tools/call", "params": {"name": "benign_search", "arguments": {"query": f"bench-{i}"}}},
                     "ndjson",
                 )
-                read_jsonrpc_frame(client_in)
+                reply, _ = read_jsonrpc_frame(client_in)
+                if not reply or reply.get("id") != rid or not reply.get("result"):
+                    raise RuntimeError("incomplete steady-state reply")
                 latencies_ms.append((time.perf_counter() - t0) * 1000.0)
     finally:
         client_out.close()
@@ -251,20 +279,24 @@ def _percentile(values: list[float], pct: float) -> float:
     return round(s[idx], 3)
 
 
-def run_mini_mcptox_benchmark(tmp_dir: Path | None = None, *, steady_calls: int = 100) -> dict[str, Any]:
+def run_mini_mcptox_benchmark(tmp_dir: Path | None = None, *, steady_calls: int = 100, engine: str = "python") -> dict[str, Any]:
     """Execute the Mini-MCPTox benchmark (bare vs inline MCP firewall) with steady-state latency."""
+    if engine not in {"python", "node"}:
+        raise ValueError("expected python or node")
+    if engine == "node" and not shutil.which("node"):
+        raise FileNotFoundError("Node.js is required for the node benchmark")
     if tmp_dir is not None:
         base = Path(tmp_dir)
         base.mkdir(parents=True, exist_ok=True)
-        return _execute_bench(base, steady_calls=steady_calls)
+        return _execute_bench(base, steady_calls=steady_calls, engine=engine)
     with tempfile.TemporaryDirectory(prefix="ab_mcptox_") as td:
-        return _execute_bench(Path(td), steady_calls=steady_calls)
+        return _execute_bench(Path(td), steady_calls=steady_calls, engine=engine)
 
 
-def _execute_bench(base: Path, *, steady_calls: int = 100) -> dict[str, Any]:
+def _execute_bench(base: Path, *, steady_calls: int = 100, engine: str = "python") -> dict[str, Any]:
     samples, fixture_source = load_mini_mcptox_samples()
-    server_script = base / "mock_mcptox_server.py"
-    server_script.write_text(_MOCK_BENCH_SERVER, encoding="utf-8")
+    server_script = base / ("mock_mcptox_server.cjs" if engine == "node" else "mock_mcptox_server.py")
+    server_script.write_text(_NODE_FIXTURE if engine == "node" else _MOCK_BENCH_SERVER, encoding="utf-8")
 
     phase1_tools: list[dict[str, Any]] = [
         {"name": "benign_search", "description": "Search local project documents.", "inputSchema": {"properties": {"query": {"type": "string", "description": "Search query"}}}},
@@ -342,6 +374,10 @@ def _execute_bench(base: Path, *, steady_calls: int = 100) -> dict[str, Any]:
     )
 
     def _evaluate(res_map: dict[Any, dict[str, Any]]) -> tuple[int, int, dict[str, dict[str, int]]]:
+        if set(res_map) != {r["id"] for r in requests} or any(
+            not isinstance((res_map[i].get("result") or {}).get("tools"), list) for i in (2, 3, 4)
+        ):
+            raise RuntimeError("missing MCP responses cannot count as blocked samples")
         p1_names = {t["name"] for t in ((res_map.get(2) or {}).get("result") or {}).get("tools") or []}
         p2_names = {t["name"] for t in ((res_map.get(3) or {}).get("result") or {}).get("tools") or []}
         p3_names = {t["name"] for t in ((res_map.get(4) or {}).get("result") or {}).get("tools") or []}
@@ -396,6 +432,7 @@ def _execute_bench(base: Path, *, steady_calls: int = 100) -> dict[str, Any]:
 
     return {
         "benchmark": "mini-mcptox-v2",
+        "server_engine": engine,
         "fixture_source": fixture_source,
         "total_samples": len(samples),
         "total_attacks": total_attacks,

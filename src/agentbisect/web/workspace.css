@@ -12,10 +12,25 @@
 .wb-body{min-width:0;min-height:0;display:flex;flex-direction:column}
 .wb-top{height:72px;flex-shrink:0;display:grid;grid-template-columns:minmax(160px,1fr) auto auto;gap:16px;align-items:center;padding:0 var(--pad);border-bottom:1px solid #d9e4f5;background:rgba(255,255,255,.95);backdrop-filter:blur(12px);box-shadow:0 1px 0 rgba(15,35,80,.05),0 8px 24px -14px rgba(15,35,80,.14);position:relative;z-index:4}
 .wb-flex,.wb-line,.wb-local,.wb-picker,.wb-context,.wb-kicker,.wb-mark,.wb-result,.wb-advisor h2,.wb-search{display:flex;align-items:center;gap:10px;min-width:0}
-.wb-picker{gap:8px;position:relative;color:var(--accent);min-width:0}
-#app .wb-picker select{display:block;padding:6px 24px 6px 0;-webkit-appearance:none;appearance:none;border:0;box-shadow:none;font:700 17.5px var(--font);background:transparent;cursor:pointer;color:#0f1f3d;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#app .wb-picker select::picker-icon{display:none}
-.wb-picker svg:last-child{position:absolute;right:0;pointer-events:none;color:var(--muted)}
+.wb-picker{min-width:0;margin-left:-8px}
+#app .wb-picker-trigger{display:inline-flex;align-items:center;gap:9px;min-width:0;max-width:100%;padding:8px;border:1px solid transparent;border-radius:10px;background:transparent;box-shadow:none;font:650 16.5px/1.4 var(--font);color:#102140;transition:background-color .14s,border-color .14s}
+#app .wb-picker-trigger:hover,#app .wb-picker-trigger[aria-expanded=true]{background:#f2f6ff;border-color:#dce7fc;transform:none}
+#app .wb-picker-trigger:focus-visible{outline:2px solid #779dfc;outline-offset:2px}
+.wb-picker svg{flex:none}
+.wb-picker-trigger svg:first-child{color:var(--accent)}
+.wb-picker-trigger svg:last-child{color:#637797;transition:transform .15s}
+.wb-picker-trigger[aria-expanded=true] svg:last-child{transform:rotate(180deg);color:var(--accent)}
+.wb-picker span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-picker-menu{position:fixed;inset:auto;margin:0;box-sizing:border-box;width:min(280px,calc(100vw - 20px));padding:6px;background:#fff;border:1px solid #dbe4f3;border-radius:14px;box-shadow:0 16px 38px -12px #132f6229,0 3px 10px #192f5710;overflow-y:auto;overscroll-behavior:contain}
+.wb-picker-menu [role=group]+[role=group]{border-top:1px solid #e7edf6;margin-top:5px;padding-top:4px}
+.wb-picker-heading{padding:6px 11px 5px;color:#60728f;font-size:12px;font-weight:550;line-height:18px;letter-spacing:.03em}
+#app .wb-picker-menu a{display:grid;grid-template-columns:18px minmax(0,1fr) 18px;gap:10px;align-items:center;padding:10px 11px;min-height:40px;border:0;border-radius:8px;text-align:left;color:#243955;font:500 14px/1.45 var(--font);text-decoration:none;transform:none;box-shadow:none}
+.wb-picker-menu a svg{color:#7084a3}
+#app .wb-picker-menu a:hover,#app .wb-picker-menu a:focus-visible{background:#f4f7fc;color:#122c54}
+#app .wb-picker-menu a[aria-checked=true]{background:#ebf2ff;color:#164dc9;font-weight:650}
+#app .wb-picker-menu a[aria-checked=true] svg{color:#1d5ef0}
+#app .wb-picker-menu a:focus-visible{outline:2px solid #86aaff;outline-offset:-2px}
+@media (prefers-reduced-motion:reduce){#app .wb-picker-trigger,.wb-picker-trigger svg:last-child{transition:none}}
 .wb-spaces,.wb-tabs{display:flex;align-self:stretch;gap:clamp(16px,2.8vw,48px);justify-content:center}
 .wb-spaces a,.wb-tabs a{border-radius:0;color:#4a5d7c;border-bottom:3px solid transparent;padding:2px 12px 0;font-size:16px;font-weight:600;transition:color 160ms cubic-bezier(.22,1,.36,1),border-color 160ms cubic-bezier(.22,1,.36,1)}
 .wb-spaces .selected,.wb-tabs .active{color:var(--accent);border-color:var(--accent);font-weight:700}
@@ -152,6 +167,17 @@
   .wb-cover{grid-template-columns:1fr minmax(180px,.7fr)}
   .wb-seed,.wb-node{padding:10px}
   .wb-node strong{font-size:22px}
+}
+@media(min-width:621px) and (max-width:970px){
+  #app .wb-top{grid-template-columns:minmax(0,1fr) auto auto;gap:8px;padding-inline:12px}
+  #app .wb-spaces{gap:4px}
+  #app .wb-spaces a{padding-inline:7px;font-size:15px;gap:6px}
+  #app .wb-kbd-btn kbd{display:none}
+  #app .wb-picker-trigger{gap:6px;padding:7px;font-size:15px}
+}
+@media(min-width:621px) and (max-width:740px){
+  #app .wb-spaces a svg{display:none}
+  #app .wb-mode-switch button{padding-inline:7px;font-size:13px}
 }
 @media(max-width:620px){
   .wb-page{padding:22px 17px 40px}

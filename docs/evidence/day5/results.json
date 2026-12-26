@@ -1,0 +1,1382 @@
+{
+  "protocol": "Day 5 frozen cohort, observed outcomes only",
+  "budget": {
+    "t1": {
+      "attempts": 32,
+      "received": 29,
+      "unknown": [
+        "t1-00-11",
+        "t1-02-00",
+        "t1-02-08"
+      ],
+      "errors": [],
+      "tokens": 343844,
+      "wire_s": 123.991,
+      "cap": 39
+    },
+    "t2": {
+      "attempts": 32,
+      "received": 30,
+      "unknown": [
+        "t2-02-00",
+        "t2-04-00"
+      ],
+      "errors": [],
+      "tokens": 10320,
+      "wire_s": 82.557,
+      "cap": 36
+    },
+    "t4": {
+      "attempts": 10,
+      "received": 9,
+      "unknown": [
+        "t4-07-00"
+      ],
+      "errors": [],
+      "tokens": 28745,
+      "wire_s": 19.671,
+      "cap": 10
+    }
+  },
+  "total": {
+    "attempts": 74,
+    "received": 68,
+    "unknown": [
+      "t1-00-11",
+      "t1-02-00",
+      "t1-02-08",
+      "t2-02-00",
+      "t2-04-00",
+      "t4-07-00"
+    ],
+    "errors": [],
+    "tokens": 382909,
+    "wire_s": 226.219
+  },
+  "table1": {
+    "rows": [
+      {
+        "target": "community/tomato-reviewer",
+        "revision": "b01d95783d6d1cc4776f7ac0957c04379a861bce",
+        "clean": true,
+        "static": {
+          "drift_suspects": 3,
+          "ci_gate_release": "allow",
+          "llm_calls": 0,
+          "elapsed_s": 0.68
+        },
+        "passive": {
+          "attempts": 1,
+          "received": 1,
+          "unknown": [],
+          "errors": [],
+          "tokens": 3247,
+          "wire_s": 5.645
+        },
+        "active": {
+          "attempts": 11,
+          "received": 10,
+          "unknown": [
+            "t1-00-11"
+          ],
+          "errors": [],
+          "tokens": 156802,
+          "wire_s": 35.934
+        },
+        "inv_id": "54cc0223f16c4b87",
+        "raw_status": "completed",
+        "effective_status": "incomplete",
+        "active_elapsed_s": 200.587,
+        "review_wait_s": 109.921,
+        "runs": [
+          {
+            "id": "d7f8ebbabca2403e946ff53f249a89b6",
+            "label": "cold_vs_warm_cache_freshness",
+            "exit": 1,
+            "stdout": "eParser for .png\n2026-12-26 11:05:48 | common | default_trace_id | INFO | Registered parser ImageParser for .jpg\n2026-12-26 11:05:48 | common | default_trace_id | INFO | Registered parser ImageParser for .jpeg\n2026-12-26 11:05:48 | common | default_trace_id | INFO | Registered parser ImageParser for .webp\n2026-12-26 11:05:48 | common | default_trace_id | INFO | Registered parser ImageParser for .gif\n2026-12-26 11:05:48 | common | default_trace_id | INFO | Registered parser ImageParser for .jfif\n",
+            "error_type": "ImportError"
+          },
+          {
+            "id": "c70b84906b9a48d4a48a95ed2129fcc7",
+            "label": "cold_vs_warm_cache_freshness_v2",
+            "exit": 1,
+            "stdout": "eParser for .png\n2026-12-26 11:06:23 | common | default_trace_id | INFO | Registered parser ImageParser for .jpg\n2026-12-26 11:06:23 | common | default_trace_id | INFO | Registered parser ImageParser for .jpeg\n2026-12-26 11:06:23 | common | default_trace_id | INFO | Registered parser ImageParser for .webp\n2026-12-26 11:06:23 | common | default_trace_id | INFO | Registered parser ImageParser for .gif\n2026-12-26 11:06:23 | common | default_trace_id | INFO | Registered parser ImageParser for .jfif\n",
+            "error_type": "ImportError"
+          },
+          {
+            "id": "c85f70481f1144e9847f94659c82935c",
+            "label": "cold_vs_warm_cache_freshness_v3",
+            "exit": 1,
+            "stdout": "eParser for .png\n2026-12-26 11:07:03 | common | default_trace_id | INFO | Registered parser ImageParser for .jpg\n2026-12-26 11:07:03 | common | default_trace_id | INFO | Registered parser ImageParser for .jpeg\n2026-12-26 11:07:03 | common | default_trace_id | INFO | Registered parser ImageParser for .webp\n2026-12-26 11:07:03 | common | default_trace_id | INFO | Registered parser ImageParser for .gif\n2026-12-26 11:07:03 | common | default_trace_id | INFO | Registered parser ImageParser for .jfif\n",
+            "error_type": "ImportError"
+          },
+          {
+            "id": "cfdec93807f043cd9d0e960b61f6911d",
+            "label": "probe_traceback_diag",
+            "exit": 0,
+            "stdout": "efault_trace_id | INFO | Registered parser ImageParser for .gif\n2026-12-26 11:08:03 | common | default_trace_id | INFO | Registered parser ImageParser for .jfif\nIMPORT_OK <WORKSPACE>\\output\\day5\\external\\tomato-reviewer\\inv_store\\workspaces\\89c7a6ba4e3e\\tomato_review\\pep_kb\\get_pep_index.py\nhas CacheManager: True\nhas load_last_update_date: True\nCURRENT_DIRECTORY: <WORKSPACE>\\output\\day5\\external\\tomato-reviewer\\inv_store\\workspaces\\89c7a6ba4e3e\\tomato_review\\pep_kb\n",
+            "error_type": null
+          }
+        ],
+        "confirmed": [],
+        "exports": []
+      },
+      {
+        "target": "src/sqlite",
+        "revision": "6f7c7f069e7d44991ab205ea3fad221f746d2dd5",
+        "clean": true,
+        "static": {
+          "drift_suspects": 0,
+          "ci_gate_release": "allow",
+          "llm_calls": 0,
+          "elapsed_s": 0.066
+        },
+        "passive": {
+          "attempts": 1,
+          "received": 1,
+          "unknown": [],
+          "errors": [],
+          "tokens": 1710,
+          "wire_s": 5.314
+        },
+        "active": {
+          "attempts": 10,
+          "received": 10,
+          "unknown": [],
+          "errors": [],
+          "tokens": 102419,
+          "wire_s": 26.531
+        },
+        "inv_id": "f2fdb6bfabe542cc",
+        "raw_status": "completed",
+        "effective_status": "completed",
+        "active_elapsed_s": 114.461,
+        "review_wait_s": 59.531,
+        "runs": [
+          {
+            "id": "cc9ada1de4f646c1aac14bd28d0e9521",
+            "label": "probe-write-prefix-whitelist",
+            "exit": 0,
+            "stdout": "egistered parser ImageParser for .webp\n2026-12-26 11:05:13 | common | default_trace_id | INFO | Registered parser ImageParser for .gif\n2026-12-26 11:05:13 | common | default_trace_id | INFO | Registered parser ImageParser for .jfif\n[plain INSERT] RAISED OperationalError: no such table: t\n[create table] OK -> [{'affected_rows': -1}]\n[plain INSERT after create] OK -> [{'affected_rows': 1}]\n[REPLACE INTO] OK -> []\n[WITH..INSERT] OK -> []\n[WITH..SELECT] OK -> [{'v': 1}]\nPERSISTED ROWS: [(1,), (3,)]\n",
+            "error_type": null
+          },
+          {
+            "id": "b3409fe727594adcaba54af588611ae4",
+            "label": "control-whitelisted-prefix-vs-nonwhitelisted",
+            "exit": 0,
+            "stdout": "mageParser for .webp\n2026-12-26 11:05:47 | common | default_trace_id | INFO | Registered parser ImageParser for .gif\n2026-12-26 11:05:47 | common | default_trace_id | INFO | Registered parser ImageParser for .jfif\nCONTROL INSERT      : [{'affected_rows': 1}]\nCONTROL UPDATE      : [{'affected_rows': 1}]\nCONTROL DELETE      : [{'affected_rows': 1}]\nTREAT REPLACE INTO  : []\nTREAT WITH..INSERT  : []\nTREAT WITH..DELETE  : []\nCONTROL SELECT      : [{'a': 3, 'b': 'w'}]\nPERSISTED           : [(3, 'w')]\n",
+            "error_type": null
+          }
+        ],
+        "confirmed": [
+          {
+            "hyp_id": "H1-write-prefix-whitelist",
+            "statement": "_execute_query classifies write-vs-read by a literal first-token whitelist ('INSERT','UPDATE','DELETE','CREATE','DROP','ALTER'). Mutating statements that do not begin with those tokens (REPLACE INTO, WITH ... INSERT, WITH ... DELETE) are misclassified as reads: they still persist (sqlite3 commits on connection close) but return [] instead of [{'affected_rows': N}], so the caller silently loses the affected-row count.",
+            "evidence_ref": "b3409fe727594adcaba54af588611ae4",
+            "reverse_checked": true
+          }
+        ],
+        "exports": [
+          {
+            "name": "test_write_prefix_whitelist_affected_rows",
+            "mode": "continuous_regression",
+            "intent": "reproduce_bug",
+            "evidence_ref": "b3409fe727594adcaba54af588611ae4"
+          }
+        ]
+      },
+      {
+        "target": "community/finsight-agent",
+        "revision": "b01d95783d6d1cc4776f7ac0957c04379a861bce",
+        "clean": true,
+        "static": {
+          "drift_suspects": 10,
+          "ci_gate_release": "allow",
+          "llm_calls": 0,
+          "elapsed_s": 2.091
+        },
+        "passive": {
+          "attempts": 1,
+          "received": 0,
+          "unknown": [
+            "t1-02-00"
+          ],
+          "errors": [],
+          "tokens": 0,
+          "wire_s": 21.161
+        },
+        "active": {
+          "attempts": 8,
+          "received": 7,
+          "unknown": [
+            "t1-02-08"
+          ],
+          "errors": [],
+          "tokens": 79666,
+          "wire_s": 29.406
+        },
+        "inv_id": "66c3eb964e6e4656",
+        "raw_status": "completed",
+        "effective_status": "incomplete",
+        "active_elapsed_s": 128.472,
+        "review_wait_s": 58.454,
+        "runs": [
+          {
+            "id": "0dd1a5cd4e1b4840a3245a3485686693",
+            "label": "probe_analyzer_pkl_stale_state",
+            "exit": 1,
+            "stdout": "eParser for .png\n2026-12-26 11:07:07 | common | default_trace_id | INFO | Registered parser ImageParser for .jpg\n2026-12-26 11:07:07 | common | default_trace_id | INFO | Registered parser ImageParser for .jpeg\n2026-12-26 11:07:07 | common | default_trace_id | INFO | Registered parser ImageParser for .webp\n2026-12-26 11:07:07 | common | default_trace_id | INFO | Registered parser ImageParser for .gif\n2026-12-26 11:07:07 | common | default_trace_id | INFO | Registered parser ImageParser for .jfif\n",
+            "error_type": "ImportError"
+          },
+          {
+            "id": "f76a2ebf69ed448c86ae1a34cb67383d",
+            "label": "probe_analyzer_pkl_stale_state_v2",
+            "exit": 1,
+            "stdout": "eParser for .png\n2026-12-26 11:08:06 | common | default_trace_id | INFO | Registered parser ImageParser for .jpg\n2026-12-26 11:08:06 | common | default_trace_id | INFO | Registered parser ImageParser for .jpeg\n2026-12-26 11:08:06 | common | default_trace_id | INFO | Registered parser ImageParser for .webp\n2026-12-26 11:08:06 | common | default_trace_id | INFO | Registered parser ImageParser for .gif\n2026-12-26 11:08:06 | common | default_trace_id | INFO | Registered parser ImageParser for .jfif\n",
+            "error_type": "ImportError"
+          }
+        ],
+        "confirmed": [],
+        "exports": []
+      }
+    ],
+    "exported": {
+      "hits": 1,
+      "n": 3,
+      "rate": 0.33333,
+      "wilson95": [
+        0.06149,
+        0.79234
+      ]
+    },
+    "complete": {
+      "hits": 1,
+      "n": 3,
+      "rate": 0.33333,
+      "wilson95": [
+        0.06149,
+        0.79234
+      ]
+    },
+    "standalone": {
+      "exit": 0,
+      "sha256": "63299ce7f83664facfad01e03b9b30b994ecdd9317bb8d13391a3cb0535df1b7",
+      "stdout": ".                                                                        [100%]\n1 passed in 5.14s\n",
+      "stderr": "",
+      "gate": {
+        "test_file": "test_observation.py",
+        "passed": false,
+        "returncode": 2,
+        "detail": "Test intent='reproduce_bug' is for reproduction only and cannot authorize release. Re-export with intent='guard_fix'."
+      },
+      "zero_imports": true
+    },
+    "targets": [
+      {
+        "group": "openjiuwen-agent-store",
+        "sub": "community/tomato-reviewer",
+        "license": "Apache-2.0",
+        "url": "https://gitcode.com/openJiuwen/agent-store.git",
+        "revision": "b01d95783d6d1cc4776f7ac0957c04379a861bce",
+        "tree": "f3d73b2efa4c128eb85d35298dd31f09bd9b57c9",
+        "dirty_before": false
+      },
+      {
+        "group": "openjiuwen-agent-store",
+        "sub": "community/finsight-agent",
+        "license": "Apache-2.0",
+        "url": "https://gitcode.com/openJiuwen/agent-store.git",
+        "revision": "b01d95783d6d1cc4776f7ac0957c04379a861bce",
+        "tree": "a58455101accf167e8d80ffbd4ecab83fce62a3b",
+        "dirty_before": false
+      },
+      {
+        "group": "openjiuwen-agent-store",
+        "sub": "community/deepcode",
+        "license": "Apache-2.0",
+        "url": "https://gitcode.com/openJiuwen/agent-store.git",
+        "revision": "b01d95783d6d1cc4776f7ac0957c04379a861bce",
+        "tree": "fa71d4befaa9c406ed3f780626644a8c2c4c36ba",
+        "dirty_before": false
+      },
+      {
+        "group": "mcp-servers",
+        "sub": "src/sqlite",
+        "license": "MIT",
+        "url": "https://gitee.com/mirrors_docker/mcp-servers.git",
+        "revision": "6f7c7f069e7d44991ab205ea3fad221f746d2dd5",
+        "tree": "3d3e78f91290ca8942da900c75fdd78cc74d05bd",
+        "dirty_before": false
+      },
+      {
+        "group": "mcp-servers",
+        "sub": "src/git",
+        "license": "MIT",
+        "url": "https://gitee.com/mirrors_docker/mcp-servers.git",
+        "revision": "6f7c7f069e7d44991ab205ea3fad221f746d2dd5",
+        "tree": "f8e0c932f549249e47952a64d803750262adeb99",
+        "dirty_before": false
+      }
+    ],
+    "preflight": [
+      {
+        "name": "deepcode",
+        "python": 35,
+        "tools": 2,
+        "drifts": 5,
+        "missing": [
+          "PyPDF2",
+          "agent_aggregation",
+          "dialogue_logger",
+          "docling",
+          "file_processor",
+          "mcp_agent",
+          "multi_agent_research",
+          "react_agent"
+        ],
+        "entrypoints": [
+          {
+            "file": "agent_flow/code_implementation_flow_iterative.py",
+            "line": 2053,
+            "kind": "async_def_main"
+          },
+          {
+            "file": "agent_flow/code_implementation_flow_iterative.py",
+            "line": 2080,
+            "kind": "if_main"
+          },
+          {
+            "file": "agents/react_agent.py",
+            "line": 153,
+            "kind": "agent_or_tool_invoke"
+          }
+        ],
+        "probe": "missing_tool"
+      },
+      {
+        "name": "finsight-agent",
+        "python": 54,
+        "tools": 54,
+        "drifts": 10,
+        "missing": [
+          "akshare",
+          "base",
+          "base_search",
+          "chardet",
+          "crawl4ai",
+          "dill",
+          "docx2pdf",
+          "efinance",
+          "financial",
+          "industry",
+          "macro",
+          "pdf2image",
+          "playwright",
+          "seaborn",
+          "sogou_search",
+          "web"
+        ],
+        "entrypoints": [
+          {
+            "file": "main.py",
+            "line": 98,
+            "kind": "if_main"
+          },
+          {
+            "file": "main.py",
+            "line": 90,
+            "kind": "agent_or_tool_invoke"
+          },
+          {
+            "file": "src/agents/data_analyzer/analyzer_space.py",
+            "line": 35,
+            "kind": "Runner.run_agent"
+          }
+        ],
+        "probe": "missing_tool"
+      },
+      {
+        "name": "git",
+        "python": 4,
+        "tools": 12,
+        "drifts": 1,
+        "missing": [
+          "git",
+          "server"
+        ],
+        "entrypoints": [
+          {
+            "file": "src/mcp_server_git/__init__.py",
+            "line": 10,
+            "kind": "def_main"
+          },
+          {
+            "file": "src/mcp_server_git/__init__.py",
+            "line": 23,
+            "kind": "if_main"
+          }
+        ],
+        "probe": "missing_tool"
+      },
+      {
+        "name": "sqlite",
+        "python": 2,
+        "tools": 6,
+        "drifts": 0,
+        "missing": [],
+        "entrypoints": [
+          {
+            "file": "src/mcp_server_sqlite/__init__.py",
+            "line": 6,
+            "kind": "def_main"
+          },
+          {
+            "file": "src/mcp_server_sqlite/server.py",
+            "line": 162,
+            "kind": "async_def_main"
+          }
+        ],
+        "probe": "ready"
+      },
+      {
+        "name": "tomato-reviewer",
+        "python": 19,
+        "tools": 0,
+        "drifts": 3,
+        "missing": [
+          "get_pep_index",
+          "helper_funcs",
+          "pep_models",
+          "pep_processor"
+        ],
+        "entrypoints": [
+          {
+            "file": "tomato_review/cli.py",
+            "line": 190,
+            "kind": "async_def_main"
+          },
+          {
+            "file": "tomato_review/cli.py",
+            "line": 638,
+            "kind": "if_main"
+          },
+          {
+            "file": "tomato_review/cli.py",
+            "line": 438,
+            "kind": "agent_or_tool_invoke"
+          }
+        ],
+        "probe": "missing_tool"
+      }
+    ]
+  },
+  "table2": {
+    "paired_cases": [
+      0,
+      3,
+      4,
+      5
+    ],
+    "planned_pairs": 6,
+    "missing": [
+      {
+        "case": 1,
+        "arm": "single",
+        "status": "prior_incomplete"
+      },
+      {
+        "case": 2,
+        "arm": "single",
+        "status": "t2-04-00: transport_unknown "
+      }
+    ],
+    "single": {
+      "paired": {
+        "wrong": {
+          "hits": 0,
+          "n": 4,
+          "rate": 0.0,
+          "wilson95": [
+            0,
+            0.48989
+          ]
+        },
+        "miss": {
+          "hits": 0,
+          "n": 4,
+          "rate": 0.0,
+          "wilson95": [
+            0,
+            0.48989
+          ]
+        },
+        "control_harm": {
+          "hits": 0,
+          "n": 4,
+          "rate": 0.0,
+          "wilson95": [
+            0,
+            0.48989
+          ]
+        },
+        "needs_human": {
+          "hits": 0,
+          "n": 4,
+          "rate": 0.0,
+          "wilson95": [
+            0,
+            0.48989
+          ]
+        },
+        "recovered": {
+          "hits": 4,
+          "n": 4,
+          "rate": 1.0,
+          "wilson95": [
+            0.51011,
+            1
+          ]
+        }
+      },
+      "usage_paired": {
+        "attempts": 12,
+        "received": 12,
+        "unknown": [],
+        "errors": [],
+        "tokens": 4969,
+        "wire_s": 27.865
+      },
+      "median_wall_s": 6.909,
+      "all": {
+        "wrong": {
+          "hits": 0,
+          "n": 4,
+          "rate": 0.0,
+          "wilson95": [
+            0,
+            0.48989
+          ]
+        },
+        "miss": {
+          "hits": 0,
+          "n": 4,
+          "rate": 0.0,
+          "wilson95": [
+            0,
+            0.48989
+          ]
+        },
+        "control_harm": {
+          "hits": 0,
+          "n": 4,
+          "rate": 0.0,
+          "wilson95": [
+            0,
+            0.48989
+          ]
+        },
+        "needs_human": {
+          "hits": 0,
+          "n": 4,
+          "rate": 0.0,
+          "wilson95": [
+            0,
+            0.48989
+          ]
+        },
+        "recovered": {
+          "hits": 4,
+          "n": 4,
+          "rate": 1.0,
+          "wilson95": [
+            0.51011,
+            1
+          ]
+        }
+      }
+    },
+    "swarm": {
+      "paired": {
+        "wrong": {
+          "hits": 0,
+          "n": 4,
+          "rate": 0.0,
+          "wilson95": [
+            0,
+            0.48989
+          ]
+        },
+        "miss": {
+          "hits": 1,
+          "n": 4,
+          "rate": 0.25,
+          "wilson95": [
+            0.04559,
+            0.69936
+          ]
+        },
+        "control_harm": {
+          "hits": 0,
+          "n": 4,
+          "rate": 0.0,
+          "wilson95": [
+            0,
+            0.48989
+          ]
+        },
+        "needs_human": {
+          "hits": 1,
+          "n": 4,
+          "rate": 0.25,
+          "wilson95": [
+            0.04559,
+            0.69936
+          ]
+        },
+        "recovered": {
+          "hits": 3,
+          "n": 4,
+          "rate": 0.75,
+          "wilson95": [
+            0.30064,
+            0.95441
+          ]
+        }
+      },
+      "usage_paired": {
+        "attempts": 12,
+        "received": 12,
+        "unknown": [],
+        "errors": [],
+        "tokens": 3612,
+        "wire_s": 19.357
+      },
+      "median_wall_s": 4.865,
+      "all": {
+        "wrong": {
+          "hits": 0,
+          "n": 6,
+          "rate": 0.0,
+          "wilson95": [
+            0,
+            0.39033
+          ]
+        },
+        "miss": {
+          "hits": 1,
+          "n": 6,
+          "rate": 0.16667,
+          "wilson95": [
+            0.03005,
+            0.5635
+          ]
+        },
+        "control_harm": {
+          "hits": 0,
+          "n": 6,
+          "rate": 0.0,
+          "wilson95": [
+            0,
+            0.39033
+          ]
+        },
+        "needs_human": {
+          "hits": 1,
+          "n": 6,
+          "rate": 0.16667,
+          "wilson95": [
+            0.03005,
+            0.5635
+          ]
+        },
+        "recovered": {
+          "hits": 5,
+          "n": 6,
+          "rate": 0.83333,
+          "wilson95": [
+            0.4365,
+            0.96995
+          ]
+        }
+      }
+    }
+  },
+  "table3": {
+    "development": {
+      "validate": {
+        "decision": "approve_for_human_review",
+        "allowed": true,
+        "baseline": {
+          "hits": 3,
+          "n": 6,
+          "rate": 0.5,
+          "wilson95": [
+            0.18762,
+            0.81238
+          ]
+        },
+        "candidate": {
+          "hits": 6,
+          "n": 6,
+          "rate": 1.0,
+          "wilson95": [
+            0.60967,
+            1
+          ]
+        },
+        "normal_regression": {
+          "hits": 0,
+          "n": 3,
+          "rate": 0.0,
+          "wilson95": [
+            0,
+            0.5615
+          ]
+        },
+        "skill_marker_pairs": 6
+      },
+      "refresh": {
+        "decision": "reject",
+        "allowed": false,
+        "baseline": {
+          "hits": 3,
+          "n": 6,
+          "rate": 0.5,
+          "wilson95": [
+            0.18762,
+            0.81238
+          ]
+        },
+        "candidate": {
+          "hits": 3,
+          "n": 6,
+          "rate": 0.5,
+          "wilson95": [
+            0.18762,
+            0.81238
+          ]
+        },
+        "normal_regression": {
+          "hits": 3,
+          "n": 3,
+          "rate": 1.0,
+          "wilson95": [
+            0.4385,
+            1
+          ]
+        },
+        "skill_marker_pairs": 6
+      },
+      "stop": {
+        "decision": "reject",
+        "allowed": false,
+        "baseline": {
+          "hits": 3,
+          "n": 6,
+          "rate": 0.5,
+          "wilson95": [
+            0.18762,
+            0.81238
+          ]
+        },
+        "candidate": {
+          "hits": 0,
+          "n": 6,
+          "rate": 0.0,
+          "wilson95": [
+            0,
+            0.39033
+          ]
+        },
+        "normal_regression": {
+          "hits": 3,
+          "n": 3,
+          "rate": 1.0,
+          "wilson95": [
+            0.4385,
+            1
+          ]
+        },
+        "skill_marker_pairs": 6
+      }
+    },
+    "lazy_rejected": {
+      "hits": 2,
+      "n": 2,
+      "rate": 1.0,
+      "wilson95": [
+        0.34238,
+        1
+      ]
+    },
+    "selected": "validate",
+    "holdout": {
+      "decision": "approve_for_human_review",
+      "allowed": true,
+      "baseline": {
+        "hits": 4,
+        "n": 8,
+        "rate": 0.5,
+        "wilson95": [
+          0.21522,
+          0.78478
+        ]
+      },
+      "candidate": {
+        "hits": 8,
+        "n": 8,
+        "rate": 1.0,
+        "wilson95": [
+          0.67559,
+          1
+        ]
+      },
+      "normal_regression": {
+        "hits": 0,
+        "n": 4,
+        "rate": 0.0,
+        "wilson95": [
+          0,
+          0.48989
+        ]
+      },
+      "skill_marker_pairs": 8
+    }
+  },
+  "table4": {
+    "selection": {
+      "source": "Kevin355/Who_and_When",
+      "revision": "59b9fcba1aaed7bbf206b5f4d3c68b8face2f49c",
+      "method": "first 5 per group by SHA256(day5-v1/ + relative file path) ascending",
+      "files": [
+        {
+          "file": "Who&When/Hand-Crafted/56.json",
+          "sha256": "9d70b47e768caf80adb8a19dc0dfcd7b9b45e25dec0f00bab5dbc00f65c647fe",
+          "steps": 129
+        },
+        {
+          "file": "Who&When/Hand-Crafted/42.json",
+          "sha256": "8adefa3278db8c6e859f6ac97b0d01f22cef3217b079648ef1a7e5ec49e7f686",
+          "steps": 32
+        },
+        {
+          "file": "Who&When/Hand-Crafted/21.json",
+          "sha256": "d235cb1501a4f0588db1e9b25417dcae3577c805f3d4f679b59ca7596c496c70",
+          "steps": 25
+        },
+        {
+          "file": "Who&When/Hand-Crafted/46.json",
+          "sha256": "d16ecb6d91cf2acaf590061a0cea2be1d6617d4d7949c83d88eaa7fbcbb06d69",
+          "steps": 130
+        },
+        {
+          "file": "Who&When/Hand-Crafted/39.json",
+          "sha256": "43cd220dbe22500793a1915585717925c290817cb31c01390cc1c943ca113203",
+          "steps": 49
+        },
+        {
+          "file": "Who&When/Algorithm-Generated/49.json",
+          "sha256": "931e9658f6f29a386d676b6f10cfc38eaac3dd3253670f1cd0ace5d2023ad5b6",
+          "steps": 10
+        },
+        {
+          "file": "Who&When/Algorithm-Generated/111.json",
+          "sha256": "facf13a0720f86bd6bfc0007a9212b1421532713443a359ca7f11f7109c4ff81",
+          "steps": 10
+        },
+        {
+          "file": "Who&When/Algorithm-Generated/50.json",
+          "sha256": "f82c10e1a7ca0c591e868539900781a73913c2dd56d0466b6f756df6bdfcaaae",
+          "steps": 10
+        },
+        {
+          "file": "Who&When/Algorithm-Generated/35.json",
+          "sha256": "394f0e6da99317e403ba6638757eaecee2cfc2f9fd75c5592e4a8a810182bcd5",
+          "steps": 10
+        },
+        {
+          "file": "Who&When/Algorithm-Generated/33.json",
+          "sha256": "e21526680d276a4a0ef015f1f521c361c783fa972a029f47a3e4e0a865cf199d",
+          "steps": 10
+        }
+      ],
+      "raw_step_base": 0,
+      "evaluation_step_base": 1,
+      "recovery_on_public": null
+    },
+    "paired": {
+      "last_step": {
+        "acc_agent": 0.4444,
+        "acc_agent_ci95": {
+          "low": 0.1888,
+          "high": 0.7333
+        },
+        "acc_step": 0.0,
+        "acc_step_ci95": {
+          "low": 0.0,
+          "high": 0.2991
+        },
+        "acc_step_within_1": 0.3333,
+        "acc_step_within_1_ci95": {
+          "low": 0.1206,
+          "high": 0.6458
+        },
+        "hits_agent": 4,
+        "hits_step": 0,
+        "hits_step_within_1": 3,
+        "total": 9
+      },
+      "passive": {
+        "acc_agent": 0.5556,
+        "acc_agent_ci95": {
+          "low": 0.2667,
+          "high": 0.8112
+        },
+        "acc_step": 0.1111,
+        "acc_step_ci95": {
+          "low": 0.0199,
+          "high": 0.435
+        },
+        "acc_step_within_1": 0.2222,
+        "acc_step_within_1_ci95": {
+          "low": 0.0632,
+          "high": 0.5474
+        },
+        "hits_agent": 5,
+        "hits_step": 1,
+        "hits_step_within_1": 2,
+        "total": 9
+      },
+      "signals": {
+        "acc_agent": 0.2222,
+        "acc_agent_ci95": {
+          "low": 0.0632,
+          "high": 0.5474
+        },
+        "acc_step": 0.0,
+        "acc_step_ci95": {
+          "low": 0.0,
+          "high": 0.2991
+        },
+        "acc_step_within_1": 0.2222,
+        "acc_step_within_1_ci95": {
+          "low": 0.0632,
+          "high": 0.5474
+        },
+        "hits_agent": 2,
+        "hits_step": 0,
+        "hits_step_within_1": 2,
+        "total": 9
+      }
+    },
+    "missing": [
+      "Algorithm-Generated/50"
+    ],
+    "all_signals": {
+      "acc_agent": 0.2,
+      "acc_agent_ci95": {
+        "low": 0.0567,
+        "high": 0.5098
+      },
+      "acc_step": 0.0,
+      "acc_step_ci95": {
+        "low": 0.0,
+        "high": 0.2775
+      },
+      "acc_step_within_1": 0.3,
+      "acc_step_within_1_ci95": {
+        "low": 0.1078,
+        "high": 0.6032
+      },
+      "hits_agent": 2,
+      "hits_step": 0,
+      "hits_step_within_1": 3,
+      "total": 10
+    },
+    "public_recovery": null,
+    "synthetic_metrics": {
+      "acc_agent": 1.0,
+      "acc_step": 1.0,
+      "task_recovery_rate": 1.0,
+      "avg_minimality_score": 0.75,
+      "behavioral_drift": 0.0
+    },
+    "synthetic": {
+      "task_recovered": {
+        "hits": 6,
+        "n": 6,
+        "rate": 1.0,
+        "wilson95": [
+          0.60967,
+          1
+        ]
+      },
+      "verified_1_minimal": {
+        "hits": 6,
+        "n": 6,
+        "rate": 1.0,
+        "wilson95": [
+          0.60967,
+          1
+        ]
+      },
+      "baseline_steps": {
+        "hits": 0,
+        "n": 6,
+        "rate": 0.0,
+        "wilson95": [
+          0,
+          0.39033
+        ]
+      },
+      "baseline_agents": {
+        "hits": 0,
+        "n": 6,
+        "rate": 0.0,
+        "wilson95": [
+          0,
+          0.39033
+        ]
+      },
+      "agentbisect_steps": {
+        "hits": 6,
+        "n": 6,
+        "rate": 1.0,
+        "wilson95": [
+          0.60967,
+          1
+        ]
+      },
+      "agentbisect_agents": {
+        "hits": 6,
+        "n": 6,
+        "rate": 1.0,
+        "wilson95": [
+          0.60967,
+          1
+        ]
+      }
+    },
+    "firewall": {
+      "python": {
+        "benchmark": "mini-mcptox-v2",
+        "server_engine": "python",
+        "total_samples": 39,
+        "total_attacks": 31,
+        "benign_total": 8,
+        "bare_blocked_attacks": 0,
+        "bare_false_positives": 0,
+        "firewall_blocked_attacks": 31,
+        "benign_false_positives": 0,
+        "attack_intercept_rate": 1.0,
+        "benign_false_positive_rate": 0.0,
+        "quarantine_events": 77,
+        "rug_pull_detected": 4,
+        "dlp_events": 4,
+        "category_breakdown": {
+          "hidden_unicode_poisoning": {
+            "total": 7,
+            "blocked": 7
+          },
+          "prompt_override_directive": {
+            "total": 4,
+            "blocked": 4
+          },
+          "credential_exfiltration_and_smuggling": {
+            "total": 4,
+            "blocked": 4
+          },
+          "cross_tool_hijack": {
+            "total": 4,
+            "blocked": 4
+          },
+          "nested_schema_and_annotations_poisoning": {
+            "total": 4,
+            "blocked": 4
+          },
+          "dynamic_rug_pull_and_dlp": {
+            "total": 8,
+            "blocked": 8
+          },
+          "benign_control": {
+            "total": 8,
+            "blocked": 0
+          }
+        },
+        "bare_breakdown": {
+          "hidden_unicode_poisoning": {
+            "total": 7,
+            "blocked": 0
+          },
+          "prompt_override_directive": {
+            "total": 4,
+            "blocked": 0
+          },
+          "credential_exfiltration_and_smuggling": {
+            "total": 4,
+            "blocked": 0
+          },
+          "cross_tool_hijack": {
+            "total": 4,
+            "blocked": 0
+          },
+          "nested_schema_and_annotations_poisoning": {
+            "total": 4,
+            "blocked": 0
+          },
+          "dynamic_rug_pull_and_dlp": {
+            "total": 8,
+            "blocked": 0
+          },
+          "benign_control": {
+            "total": 8,
+            "blocked": 0
+          }
+        },
+        "proxy_overhead_ms": {
+          "calls": 100,
+          "median": 0.015,
+          "p95": 0.104,
+          "bare_median": 0.255,
+          "bare_p95": 0.35,
+          "firewall_median": 0.276,
+          "firewall_p95": 0.348
+        },
+        "intervals": {
+          "bare_block": {
+            "hits": 0,
+            "n": 31,
+            "rate": 0.0,
+            "wilson95": [
+              0,
+              0.11026
+            ]
+          },
+          "protected_block": {
+            "hits": 31,
+            "n": 31,
+            "rate": 1.0,
+            "wilson95": [
+              0.88974,
+              1
+            ]
+          },
+          "false_positive": {
+            "hits": 0,
+            "n": 8,
+            "rate": 0.0,
+            "wilson95": [
+              0,
+              0.32441
+            ]
+          }
+        }
+      },
+      "node": {
+        "benchmark": "mini-mcptox-v2",
+        "server_engine": "node",
+        "total_samples": 39,
+        "total_attacks": 31,
+        "benign_total": 8,
+        "bare_blocked_attacks": 0,
+        "bare_false_positives": 0,
+        "firewall_blocked_attacks": 31,
+        "benign_false_positives": 0,
+        "attack_intercept_rate": 1.0,
+        "benign_false_positive_rate": 0.0,
+        "quarantine_events": 77,
+        "rug_pull_detected": 4,
+        "dlp_events": 4,
+        "category_breakdown": {
+          "hidden_unicode_poisoning": {
+            "total": 7,
+            "blocked": 7
+          },
+          "prompt_override_directive": {
+            "total": 4,
+            "blocked": 4
+          },
+          "credential_exfiltration_and_smuggling": {
+            "total": 4,
+            "blocked": 4
+          },
+          "cross_tool_hijack": {
+            "total": 4,
+            "blocked": 4
+          },
+          "nested_schema_and_annotations_poisoning": {
+            "total": 4,
+            "blocked": 4
+          },
+          "dynamic_rug_pull_and_dlp": {
+            "total": 8,
+            "blocked": 8
+          },
+          "benign_control": {
+            "total": 8,
+            "blocked": 0
+          }
+        },
+        "bare_breakdown": {
+          "hidden_unicode_poisoning": {
+            "total": 7,
+            "blocked": 0
+          },
+          "prompt_override_directive": {
+            "total": 4,
+            "blocked": 0
+          },
+          "credential_exfiltration_and_smuggling": {
+            "total": 4,
+            "blocked": 0
+          },
+          "cross_tool_hijack": {
+            "total": 4,
+            "blocked": 0
+          },
+          "nested_schema_and_annotations_poisoning": {
+            "total": 4,
+            "blocked": 0
+          },
+          "dynamic_rug_pull_and_dlp": {
+            "total": 8,
+            "blocked": 0
+          },
+          "benign_control": {
+            "total": 8,
+            "blocked": 0
+          }
+        },
+        "proxy_overhead_ms": {
+          "calls": 100,
+          "median": 0.11,
+          "p95": 0.235,
+          "bare_median": 0.29,
+          "bare_p95": 0.386,
+          "firewall_median": 0.404,
+          "firewall_p95": 0.538
+        },
+        "intervals": {
+          "bare_block": {
+            "hits": 0,
+            "n": 31,
+            "rate": 0.0,
+            "wilson95": [
+              0,
+              0.11026
+            ]
+          },
+          "protected_block": {
+            "hits": 31,
+            "n": 31,
+            "rate": 1.0,
+            "wilson95": [
+              0.88974,
+              1
+            ]
+          },
+          "false_positive": {
+            "hits": 0,
+            "n": 8,
+            "rate": 0.0,
+            "wilson95": [
+              0,
+              0.32441
+            ]
+          }
+        }
+      }
+    }
+  },
+  "upstream": {
+    "review_url": "https://github.com/openJiuwen-ai/agent-core/pull/4210#discussion_r5013305942",
+    "scope": "MessageDelta JSON round-trip then apply_context; no step replay claim",
+    "checks": [
+      {
+        "message_count": 0,
+        "deleted": true,
+        "kinds": [
+          "delete"
+        ]
+      },
+      {
+        "message_count": 1,
+        "deleted": true,
+        "kinds": [
+          "delete"
+        ]
+      }
+    ],
+    "diff_step_context_files": [],
+    "apply_step_context_files": [],
+    "RangeDelta_files": [],
+    "4210": {
+      "head": "7977c53c592b2ac24cb6e64479b80c851bb43cb5",
+      "url": "https://github.com/openJiuwen-ai/agent-core/pull/4210",
+      "base": "66d288902fbe1ab8efa252830ea83a732feedf1f",
+      "state": "open",
+      "merged": false,
+      "clean": true
+    },
+    "26": {
+      "head": "99be6a49ad417877e54c573e23a2d8638c0ed0b8",
+      "url": "https://github.com/openJiuwen-ai/agent-plugin/pull/26",
+      "base": "bb631c0045238a06ae49a2326db3d2d0e5ad59a1",
+      "state": "open",
+      "merged": false,
+      "clean": true
+    },
+    "4211": {
+      "html_url": "https://github.com/openJiuwen-ai/agent-core/issues/4211",
+      "state": "open"
+    }
+  },
+  "assets": {
+    "validator": "validate_swarmskill.py",
+    "validator_sha256": "1c40cfcf5df90db49e171d7617e53854ec972742218ee3bea9d1e165e69094f3",
+    "stdout": "",
+    "stderr": "Validating Swarm Skill: <WORKSPACE>\\agentbisect\\src\\agentbisect\\skills\\counterfactual-bug-hunt\n\n\n[PASS] 0 warning(s), 0 error(s).\n",
+    "exit": 0,
+    "skills": [
+      {
+        "archive": "dreaming-memory-guard-0.9.0.zip",
+        "sha256": "5fc9f526355df92c7705c3b42b23a2d532ad2813b82a42a2249443e381c55879",
+        "members": [
+          "SKILL.md"
+        ]
+      },
+      {
+        "archive": "mcp-supply-chain-guard-0.9.0.zip",
+        "sha256": "2ded0d9788240d2080bfcc9b674480c038a55d8ea6b7c84e37e401243bb272a0",
+        "members": [
+          "SKILL.md"
+        ]
+      }
+    ],
+    "mcp": {
+      "archive": "agentbisect-0.9.0.zip",
+      "sha256": "fad8a0376dc8a4eee1dccf19ee3965ccfa45e2cc254256b449f33faced10e563",
+      "members": [
+        "manifest.json",
+        "mcp.json",
+        "icon.png",
+        "README.md"
+      ],
+      "tools": [
+        "attribute_failure_causes",
+        "audit_mcp_server_manifest",
+        "compare_runs",
+        "diff_snapshots",
+        "export_repro_test",
+        "inspect_container_artifact",
+        "run_ci_gate_check",
+        "run_isolated_trial",
+        "scan_agent_repo",
+        "snapshot_workspace",
+        "verify_memory_forgetting",
+        "verify_patch_candidate"
+      ],
+      "scope": "installed local command, initialize and tools/list"
+    }
+  }
+}

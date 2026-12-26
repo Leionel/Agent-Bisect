@@ -109,12 +109,17 @@ async def _run_arm_b_live(
     *,
     env_file: Path,
     provider: str | None,
+    live_model: Any | None = None,
 ) -> dict[str, Any]:
     from openjiuwen.core.foundation.llm import UserMessage
     from agentbisect.agent import configured_model
 
     t0 = time.perf_counter()
-    model, info = configured_model(env_file, provider)
+    if live_model is None:
+        model, info = configured_model(env_file, provider)
+    else:
+        model = live_model
+        info = {"provider": provider, "model": model.model_name}
     excerpts = _collect_code_excerpts(repo, profile)
     brief = {
         "classification": profile.get("classification"),
@@ -156,6 +161,8 @@ def run_benchmark(
     max_steps: int = 10,
     provider: str | None = None,
     env_file: Path | None = None,
+    live_model: Any | None = None,
+    passive_unavailable: bool = False,
 ) -> dict[str, Any]:
     repo = Path(repo_path).resolve()
     if not repo.is_dir():
@@ -212,8 +219,11 @@ def run_benchmark(
     _write_sanitized_json(out / "arm_a_static.json", arm_a, repo)
 
     # Arm B: passive LLM reading static summary + excerpts (no experiment tools)
-    if mode == "live":
-        arm_b = asyncio.run(_run_arm_b_live(repo, profile, env_file=env_path, provider=provider))
+    if mode == "live" and passive_unavailable:
+        arm_b = {"arm": "B_passive_llm", "mode": "live", "skipped": True,
+                 "llm_calls": 0, "elapsed_s": None, "prior_attempt": "transport_unknown"}
+    elif mode == "live":
+        arm_b = asyncio.run(_run_arm_b_live(repo, profile, env_file=env_path, provider=provider, live_model=live_model))
     else:
         arm_b = {
             "arm": "B_passive_llm",
@@ -289,6 +299,7 @@ def run_benchmark(
             mode="live" if mode == "live" else "stub",
             env_file=env_path,
             provider=provider,
+            live_model=live_model,
         )
     )
     arm_c_elapsed = round(time.perf_counter() - t0_c, 3)
@@ -343,7 +354,7 @@ def run_benchmark(
                 "elapsed_s": arm_c["elapsed_s"],
             },
         },
-        "clean_verified": True,
+        "clean_verified": frozen_sha != "non-git" and not _git_out(repo, "status", "--porcelain"),
     }
     _write_sanitized_json(out / "summary.json", summary, repo)
     return summary

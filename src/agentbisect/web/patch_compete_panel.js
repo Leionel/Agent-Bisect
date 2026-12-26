@@ -52,6 +52,10 @@ function renderFunnel(cands,winner){
   const steps=[{label:'候选入场',count:total,note:`${total} 个版本`,pass:true}]
   let alive=cands.slice()
   for(const k of keys){
+    if(cands.every(x=>!x.gates?.[k]||x.gates[k]==='missing')){
+      steps.push({label:GATE_LABELS[k],count:0,note:'未运行',missing:true})
+      continue
+    }
     alive=alive.filter(x=>x.gates?.[k]==='pass')
     steps.push({
       label:GATE_LABELS[k],
@@ -63,9 +67,9 @@ function renderFunnel(cands,winner){
   }
   return `<div class="pc-funnel" aria-label="四关门禁淘汰漏斗">
     ${steps.map((s,i)=>`${i>0?'<span class="pc-funnel-sep" aria-hidden="true">→</span>':''}<div class="pc-funnel-step ${s.narrow?'is-winner':s.pass?'is-active':'is-empty'}">
-      <div class="pc-funnel-top"><span>${esc(s.label)}</span><b>${s.count}/${total}</b></div>
-      <div class="pc-funnel-bar"><i style="width:${Math.max(8,Math.round((s.count/Math.max(1,total))*100))}%"></i></div>
-      <small>${i===steps.length-1&&winner?`唯一晋级：${esc(winner)}`:esc(s.note)}</small>
+      <div class="pc-funnel-top"><span>${esc(s.label)}</span><b>${s.missing?'—':s.count+'/'+total}</b></div>
+      <div class="pc-funnel-bar"><i style="width:${Math.round((s.count/total)*100)}%"></i></div>
+      <small>${i===steps.length-1&&winner&&!s.missing&&s.count===1?`唯一晋级：${esc(winner)}`:esc(s.note)}</small>
     </div>`).join('')}
   </div>`
 }
@@ -88,6 +92,10 @@ export async function mountPatchCompetePanel(container,c){
   let repeatCount=2
   let selectedDiffName=''
   let trackedLocal=[]
+  const invId=c.q?.inv||''
+  const exporting=c.q?.view==='export'
+  let trial=null
+  let investigation=null
   let suiteData={discovered_tests:[],history:[]}
 
   function renderSuiteSvg(hist){
@@ -114,13 +122,19 @@ export async function mountPatchCompetePanel(container,c){
 
   async function loadRuns(pickUid=''){
     const data=await request(`${prefix}/api/patch-compete`)
-    runs=Array.isArray(data?.runs)?data.runs:[]
+    runs=(data?.runs||[]).filter(r=>r.project===c.p&&(!invId||r.inv_id===invId))
+    if(invId&&!investigation){
+      const {meta}=await request(`${prefix}/api/investigator/${encodeURIComponent(invId)}`)
+      if(meta.project!==c.p||!meta.source_id)throw Error('请返回原项目，选择带本地来源的调查。')
+      investigation=meta
+      trial=meta.trials?.findLast(t=>t.source_digest&&t.returncode===0&&!t.seed_from_run_id&&!t.interventions)
+    }
     const targetUid=pickUid||current?.uid||runs[0]?.uid||''
-    if(targetUid){
+    if(targetUid&&runs.some(r=>r.uid===targetUid)){
       current=await request(`${prefix}/api/patch-compete/${encodeURIComponent(targetUid)}`)
     }else current=null
     try{
-      const sd=await request(`${prefix}/api/suite`)
+      const sd=!invId&&await request(`${prefix}/api/suite`)
       if(sd)suiteData=sd
     }catch{}
     if(!readonly&&!trackedLocal.length){
@@ -151,7 +165,7 @@ export async function mountPatchCompetePanel(container,c){
     }
     const activeDiff=diffCands.find(x=>x.name===selectedDiffName)||null
     const verdictCell=row=>{
-      if(row.name===winner)return mark('pass','建议采用')
+      if(row.name===winner)return row.passed_all_four_gates?mark('pass','四关通过'):mark(null,'部分关卡通过')
       const label=row.stability==='flaky'?'波动暂缓':'未入选'
       const reasonText=humanizeRejection(row.rejection_reason)
       const reason=reasonText?`<small>${esc(reasonText)}</small>`:''
@@ -190,7 +204,22 @@ export async function mountPatchCompetePanel(container,c){
     const hist=runs.length>1?`<div class="pc-hist">${runs.slice(0,6).map(r=>`<button type="button" class="border ${current?.uid===r.uid?'pc-hist-active':''}" data-pc-uid="${esc(r.uid)}">${esc(r.uid.slice(0,6))} · 赢家 ${esc(r.winner||'无')} · ${r.repeat||1}轮</button>`).join('')}</div>`:''
 
     const hasExport=Boolean(runResult?.export?.test_file&&current?.uid)
-    const customBox=!readonly&&trackedLocal.length?`<details class="inv-folds"><summary>对已追踪本地目录发起自定义 L4 补丁对撞</summary>
+    const source=trackedLocal.find(s=>s.id===investigation?.source_id)
+    const ready=Boolean(source&&trial)
+    const back=`#p=${encodeURIComponent(c.p)}&t=debug${invId?'&inv='+encodeURIComponent(invId):''}`
+    const linked=ready?`<form class="pc-custom-form pc-linked">
+      <div class="inv-head"><strong>验证当前调查的修复</strong><code>${esc(trial.run_id.slice(0,8))} · 版本 ${esc(trial.source_digest.slice(0,8))}</code></div>
+      <small>${esc(source.target)} · ${esc(trial.script_rel)} ${esc(trial.script_args.join(' '))}</small>
+      <p>原版输出末行 <code>${esc(trial.stdout.trim().split('\n').at(-1)||'（空）')}</code></p>
+      <div class="inv-form-row">
+        <label>正确的标准输出<input name="expected" required placeholder="按业务要求填写，不能照抄错误结果"></label>
+        <label>修复文件的相对路径<input name="patch_path" required value="${esc(trial.script_rel)}"></label>
+      </div>
+      <label>修复后的完整文件内容<textarea name="patch" rows="5" required placeholder="粘贴候选文件，只写入隔离副本"></textarea></label>
+      <small>本次验证一个反例。其他三关未运行。会执行原版、候选文件和导出自检，请仅运行可信代码。</small>
+      <div class="wb-flex"><button type="submit" class="primary">${ic('play',14)}在副本中验证</button><span class="pc-custom-st" role="status"></span></div>
+    </form>`:`<p class="inv-note">缺少可比的本地基线。<a href="${back}">返回调查重新试跑</a></p>`
+    const customBox=readonly||exporting?'':invId?linked:trackedLocal.length?`<details class="inv-folds"><summary>对已追踪本地目录发起自定义 L4 补丁对撞</summary>
       <form class="pc-custom-form">
         <div class="inv-form-row">
           <label>本地来源<select name="source_id">${trackedLocal.map(s=>`<option value="${esc(s.id)}">${esc(s.target.split(/[\\/]/).pop()||s.target)}</option>`).join('')}</select></label>
@@ -212,24 +241,33 @@ export async function mountPatchCompetePanel(container,c){
       ${lastSuite?`<div class="suite-pills">${(lastSuite.tests||[]).map(t=>`${mark(t.passed?'pass':'fail',t.name)}`).join('')}</div>`:''}
     </section>`
 
+    const canCheck=hasExport&&current.source_id&&current.test_digest&&current.baseline_failed&&runResult.export?.mode==='continuous_regression'&&runResult.export?.self_check?.passed
+    const exportBox=exporting?`<div class="inv-note" tabindex="-1" data-pc-export>
+      <strong>回归测试与 RSI 评测题</strong>
+      <p>${canCheck?'候选修复已在副本通过。可下载 pytest，或直接对来源目录的当前版本执行回归。':hasExport?'此记录仅供复现或缺少可验证的失败基线，不能用于放行。':'尚无可导出的测试。请先验证补丁，确保原版失败、修复版通过。'}</p>
+      <div class="wb-flex">${canCheck&&!readonly?'<button class="primary" data-pc-ci>对当前仓库运行回归</button>':''}
+      <a class="border" href="${back}">回调查单导出 RSI 评测题</a></div><p role="status" data-pc-result></p>
+    </div>`:''
     const headMeta=cands.length?`<span class="pc-head-meta">${winner?`胜出 ${esc(winner)}（Diff ${winnerRow?.diff_lines??'-'} 行 · pass^${runResult?.repeat||1} = ${bestPassK>=0?bestPassK.toFixed(2):'1.00'}）`:'暂无合格赢家'} · 淘汰 ${rejectedCount} 个候选</span>`:''
     container.innerHTML=`<section class="pc-card" aria-label="L4 四关补丁对撞台">
       <div class="inv-head">
         <div>
-          <div class="wb-flex"><h2>${ic('compare',18)}L4 四关补丁对撞台</h2>${winner?mark('pass','已选出最小修复'):runResult?mark('fail','暂无合格赢家'):''}</div>
+          <div class="wb-flex"><h2>${ic('compare',18)}L4 四关补丁对撞台</h2>${winner?mark('pass',winnerRow?.passed_all_four_gates?'四关通过':'仅通过已运行用例'):runResult?mark('fail','暂无合格赢家'):''}</div>
           ${headMeta}
         </div>
         <div class="pc-toolbar">
-          ${readonly?'':`<select class="border pc-repeat-sel" data-pc-repeat aria-label="pass^k 重复轮次"><option value="1" ${repeatCount===1?'selected':''}>1 轮</option><option value="2" ${repeatCount===2?'selected':''}>2 轮 · pass^2</option><option value="3" ${repeatCount===3?'selected':''}>3 轮 · pass^3</option></select><button type="button" class="primary" data-pc-run>${ic('play',14)}运行四关对撞</button>`}
+          ${readonly||exporting?'':`<select class="border pc-repeat-sel" data-pc-repeat aria-label="pass^k 重复轮次"><option value="1" ${repeatCount===1?'selected':''}>1 轮</option><option value="2" ${repeatCount===2?'selected':''}>2 轮 · pass^2</option><option value="3" ${repeatCount===3?'selected':''}>3 轮 · pass^3</option></select>${invId?'':`<button type="button" class="border" data-pc-run>${ic('play',14)}运行内置演示</button>`}`}
           ${hasExport?`<button type="button" class="border" data-pc-dl-pytest title="下载赢家独立 pytest">${ic('file',14)}导出 pytest</button>`:''}
           <button type="button" class="border pc-icon-btn" data-pc-refresh title="刷新对撞结果" aria-label="刷新">${ic('refresh',14)}</button>
         </div>
       </div>
       ${notice?`<p class="inv-note" role="status">${esc(notice)}</p>`:''}
+      ${exportBox}
       ${hist}
+      ${current?.preset==='demo_l4'?'<p class="inv-note">内置演示 · 合成项目</p>':''}
       ${matrix}
       ${customBox}
-    </section>${suiteCard}`
+    </section>${invId?'':suiteCard}`
 
     container.querySelectorAll('[data-pc-uid]').forEach(btn=>{
       btn.onclick=async()=>{
@@ -297,6 +335,19 @@ export async function mountPatchCompetePanel(container,c){
         draw(ex.message)
       }
     }
+    const ci=container.querySelector('[data-pc-ci]')
+    if(ci)ci.onclick=async()=>{
+      ci.disabled=true
+      const state=container.querySelector('[data-pc-result]')
+      delete state.dataset.outcome
+      state.textContent='正在运行当前仓库回归…'
+      try{
+        const {report}=await request('/api/ci-gate',{id:current.source_id,patch_uid:current.uid,confirm:true})
+        state.dataset.outcome=report.verdict.release
+        state.textContent=`${report.verdict.release==='allow'?'通过':report.verdict.release==='block'?'阻断':'暂缓'} · ${report.tested_commit?.slice(0,10)||'非 Git 目录'}${report.dirty?' · 含工作区修改':''} · 回归 ${report.repro_results.filter(r=>r.passed).length}/${report.repro_results.length}`
+      }catch(ex){state.textContent=ex.message}
+      finally{ci.disabled=false}
+    }
     const customForm=container.querySelector('.pc-custom-form')
     if(customForm){
       customForm.onsubmit=async e=>{
@@ -304,23 +355,34 @@ export async function mountPatchCompetePanel(container,c){
         const st=customForm.querySelector('.pc-custom-st')
         const fd=new FormData(customForm)
         let parsed
-        try{parsed=JSON.parse(String(fd.get('spec_json')||'{}'))}
+        if(invId){
+          const text=String(fd.get('expected')||'').trim()
+          const path=String(fd.get('patch_path')||'').trim()
+          if(!text||text===trial.stdout.trim()){st.textContent='请确认正确输出应与原版不同。';return}
+          if(!path||Object.hasOwn(trial.file_overrides||{},path)){st.textContent='修复文件不能与反例输入重叠。';return}
+          parsed={
+            candidates:[{name:'original',kind:'baseline'},{name:'fix',kind:'code_patch',file_overrides:{[path]:fd.get('patch')}}],
+            cases:[{name:'incident',gate:'repro',script_args:trial.script_args,file_overrides:trial.file_overrides,
+                    assertions:[{kind:'returncode',equals:0},{kind:'stdout_equals',text}]}]
+          }
+        }else try{parsed=JSON.parse(String(fd.get('spec_json')||'{}'))}
         catch{st.textContent='JSON 格式有误，请检查 candidates 与 cases';return}
         customForm.inert=true
         st.textContent='正在隔离副本运行自定义仓库对撞…'
         try{
           const created=await request('/api/patch-compete',{
             project:c.p,
-            source_id:String(fd.get('source_id')||''),
-            script_rel:String(fd.get('script_rel')||'').trim(),
+            ...(invId?{inv_id:invId,run_id:trial.run_id}:{}),
+            source_id:invId?source.id:String(fd.get('source_id')||''),
+            script_rel:invId?trial.script_rel:String(fd.get('script_rel')||'').trim(),
             candidates:parsed.candidates||[],
             cases:parsed.cases||[],
             repeat:repeatCount,
             export_pytest:true,
-            export_mode:fd.get("export_mode"),
+            export_mode:fd.get("export_mode")||"continuous_regression",
           })
           await loadRuns(created.uid)
-          draw(`已完成自定义仓库对撞（编号 ${created.uid}，赢家：${created.result?.winner||'无'}）`)
+          draw(invId?(created.result?.winner?'候选通过反例验证。进入第 4 步，对当前目录运行回归。':'反例仍未通过，请检查候选和期望输出。'):`已完成自定义仓库对撞（编号 ${created.uid}，赢家：${created.result?.winner||'无'}）`)
           c.say?.('自定义仓库 L4 补丁对撞完成')
         }catch(ex){
           customForm.inert=false
@@ -345,6 +407,6 @@ export async function mountPatchCompetePanel(container,c){
     }
   }
 
-  try{await loadRuns();draw()}
+  try{await loadRuns();draw();container.querySelector("[data-pc-export]")?.focus()}
   catch(ex){draw(ex.message)}
 }

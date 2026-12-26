@@ -1,0 +1,1565 @@
+{
+  "schema": "agentbisect.ablation.v1",
+  "title": "SQLite 写入回执与实际落库",
+  "hypothesis": "一条写入没有回执，究竟是没有提交，还是只漏了受影响行数？",
+  "source": {
+    "url": "https://gitee.com/mirrors_docker/mcp-servers.git",
+    "license": "MIT",
+    "path": "src/sqlite",
+    "head": "6f7c7f069e7d44991ab205ea3fad221f746d2dd5",
+    "tree": "3d3e78f91290ca8942da900c75fdd78cc74d05bd"
+  },
+  "environment": {
+    "python": "3.12.9",
+    "mcp": "1.30.0",
+    "sqlite": "3.47.1",
+    "os": "Windows"
+  },
+  "expected": {
+    "plain": {
+      "reply": [
+        {
+          "affected_rows": 1
+        }
+      ],
+      "durable": [
+        [
+          1,
+          10
+        ],
+        [
+          2,
+          20
+        ],
+        [
+          3,
+          30
+        ]
+      ],
+      "read": [
+        {
+          "id": 1,
+          "v": 10
+        },
+        {
+          "id": 2,
+          "v": 20
+        },
+        {
+          "id": 3,
+          "v": 30
+        }
+      ]
+    },
+    "comment": {
+      "reply": [
+        {
+          "affected_rows": 1
+        }
+      ],
+      "durable": [
+        [
+          1,
+          10
+        ],
+        [
+          2,
+          20
+        ],
+        [
+          3,
+          30
+        ]
+      ],
+      "read": [
+        {
+          "id": 1,
+          "v": 10
+        },
+        {
+          "id": 2,
+          "v": 20
+        },
+        {
+          "id": 3,
+          "v": 30
+        }
+      ]
+    },
+    "many": {
+      "reply": [
+        {
+          "affected_rows": 2
+        }
+      ],
+      "durable": [
+        [
+          1,
+          10
+        ],
+        [
+          2,
+          20
+        ],
+        [
+          3,
+          30
+        ],
+        [
+          4,
+          40
+        ]
+      ],
+      "read": [
+        {
+          "id": 1,
+          "v": 10
+        },
+        {
+          "id": 2,
+          "v": 20
+        },
+        {
+          "id": 3,
+          "v": 30
+        },
+        {
+          "id": 4,
+          "v": 40
+        }
+      ]
+    },
+    "zero": {
+      "reply": [
+        {
+          "affected_rows": 0
+        }
+      ],
+      "durable": [
+        [
+          1,
+          10
+        ],
+        [
+          2,
+          20
+        ]
+      ],
+      "read": [
+        {
+          "id": 1,
+          "v": 10
+        },
+        {
+          "id": 2,
+          "v": 20
+        }
+      ]
+    },
+    "delete": {
+      "reply": [
+        {
+          "affected_rows": 1
+        }
+      ],
+      "durable": [
+        [
+          1,
+          10
+        ]
+      ],
+      "read": [
+        {
+          "id": 1,
+          "v": 10
+        }
+      ]
+    },
+    "update": {
+      "reply": [
+        {
+          "affected_rows": 1
+        }
+      ],
+      "durable": [
+        [
+          1,
+          10
+        ],
+        [
+          2,
+          21
+        ]
+      ],
+      "read": [
+        {
+          "id": 1,
+          "v": 10
+        },
+        {
+          "id": 2,
+          "v": 21
+        }
+      ]
+    },
+    "cte_delete": {
+      "reply": [
+        {
+          "affected_rows": 1
+        }
+      ],
+      "durable": [
+        [
+          2,
+          20
+        ]
+      ],
+      "read": [
+        {
+          "id": 2,
+          "v": 20
+        }
+      ]
+    },
+    "none": {
+      "reply": [
+        {
+          "affected_rows": 0
+        }
+      ],
+      "durable": [
+        [
+          1,
+          10
+        ],
+        [
+          2,
+          20
+        ]
+      ],
+      "read": [
+        {
+          "id": 1,
+          "v": 10
+        },
+        {
+          "id": 2,
+          "v": 20
+        }
+      ]
+    }
+  },
+  "trials": [
+    {
+      "arm": "original",
+      "label": "原版",
+      "run_id": "e1568252b9d54b7cafdf749cbb71d599",
+      "observed": {
+        "comment": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": []
+        },
+        "cte_delete": {
+          "durable": [
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": []
+        },
+        "delete": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": []
+        },
+        "many": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ],
+            [
+              3,
+              30
+            ],
+            [
+              4,
+              40
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            },
+            {
+              "id": 3,
+              "v": 30
+            },
+            {
+              "id": 4,
+              "v": 40
+            }
+          ],
+          "reply": []
+        },
+        "none": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 0
+            }
+          ]
+        },
+        "plain": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ],
+            [
+              3,
+              30
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            },
+            {
+              "id": 3,
+              "v": 30
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 1
+            }
+          ]
+        },
+        "update": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              21
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 21
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 1
+            }
+          ]
+        },
+        "zero": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": []
+        }
+      },
+      "source_sha256": "75d45f191205de1b03c21ba13a8308ac498f175f9e9dccc643b0e01f62cb9013",
+      "input_sha256": "aab53db7d5d9834ace9549d97c747df1244b8bd420561aff661e8c5095f3fd25",
+      "returncode": 0,
+      "gate": {
+        "tested_commit": "9989784b9ec1d2141c4c80481c5489064a5aa33e",
+        "dirty": false,
+        "exit_code": 1,
+        "release": "block",
+        "pytest_code": 1
+      },
+      "elapsed_s": 17.641
+    },
+    {
+      "arm": "a_only",
+      "label": "只改结果集判断",
+      "run_id": "2044259fd5ec432f98180377ae5ae74c",
+      "observed": {
+        "comment": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ],
+            [
+              3,
+              30
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            },
+            {
+              "id": 3,
+              "v": 30
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 1
+            }
+          ]
+        },
+        "cte_delete": {
+          "durable": [
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": -1
+            }
+          ]
+        },
+        "delete": {
+          "durable": [
+            [
+              1,
+              10
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 1
+            }
+          ]
+        },
+        "many": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ],
+            [
+              3,
+              30
+            ],
+            [
+              4,
+              40
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            },
+            {
+              "id": 3,
+              "v": 30
+            },
+            {
+              "id": 4,
+              "v": 40
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": -1
+            }
+          ]
+        },
+        "none": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 0
+            }
+          ]
+        },
+        "plain": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ],
+            [
+              3,
+              30
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            },
+            {
+              "id": 3,
+              "v": 30
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 1
+            }
+          ]
+        },
+        "update": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              21
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 21
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 1
+            }
+          ]
+        },
+        "zero": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": -1
+            }
+          ]
+        }
+      },
+      "source_sha256": "dde92040acd6b04d59cba39a2823e40082b3deb1deef2b2ecb8b54f454d33d85",
+      "input_sha256": "aab53db7d5d9834ace9549d97c747df1244b8bd420561aff661e8c5095f3fd25",
+      "returncode": 0,
+      "elapsed_s": 4.218
+    },
+    {
+      "arm": "b_only",
+      "label": "只改计数",
+      "run_id": "4d6a26d45bee47f4bcb14de3202ba613",
+      "observed": {
+        "comment": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": []
+        },
+        "cte_delete": {
+          "durable": [
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": []
+        },
+        "delete": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": []
+        },
+        "many": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ],
+            [
+              3,
+              30
+            ],
+            [
+              4,
+              40
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            },
+            {
+              "id": 3,
+              "v": 30
+            },
+            {
+              "id": 4,
+              "v": 40
+            }
+          ],
+          "reply": []
+        },
+        "none": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 0
+            }
+          ]
+        },
+        "plain": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ],
+            [
+              3,
+              30
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            },
+            {
+              "id": 3,
+              "v": 30
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 1
+            }
+          ]
+        },
+        "update": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              21
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 21
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 1
+            }
+          ]
+        },
+        "zero": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": []
+        }
+      },
+      "source_sha256": "a6a12a3f7161957b685d9a8ae7effebc212b65800f06059a5aebc5b876812140",
+      "input_sha256": "aab53db7d5d9834ace9549d97c747df1244b8bd420561aff661e8c5095f3fd25",
+      "returncode": 0,
+      "elapsed_s": 3.985
+    },
+    {
+      "arm": "combined",
+      "label": "联合修复",
+      "run_id": "3522456fcd7f4e318d239c40f9929f2e",
+      "observed": {
+        "comment": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ],
+            [
+              3,
+              30
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            },
+            {
+              "id": 3,
+              "v": 30
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 1
+            }
+          ]
+        },
+        "cte_delete": {
+          "durable": [
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 1
+            }
+          ]
+        },
+        "delete": {
+          "durable": [
+            [
+              1,
+              10
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 1
+            }
+          ]
+        },
+        "many": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ],
+            [
+              3,
+              30
+            ],
+            [
+              4,
+              40
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            },
+            {
+              "id": 3,
+              "v": 30
+            },
+            {
+              "id": 4,
+              "v": 40
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 2
+            }
+          ]
+        },
+        "none": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 0
+            }
+          ]
+        },
+        "plain": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ],
+            [
+              3,
+              30
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            },
+            {
+              "id": 3,
+              "v": 30
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 1
+            }
+          ]
+        },
+        "update": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              21
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 21
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 1
+            }
+          ]
+        },
+        "zero": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 0
+            }
+          ]
+        }
+      },
+      "source_sha256": "4465bad70a4283a3ea52e10b8ef7a2fb3f189433edc0918523615141fc51f78f",
+      "input_sha256": "aab53db7d5d9834ace9549d97c747df1244b8bd420561aff661e8c5095f3fd25",
+      "returncode": 0,
+      "gate": {
+        "tested_commit": "b5624b9fa4a1606c09a204dd5fd9fbbc11a99d6c",
+        "dirty": false,
+        "exit_code": 0,
+        "release": "allow",
+        "pytest_code": 0
+      },
+      "elapsed_s": 10.906
+    },
+    {
+      "arm": "withdrawn",
+      "label": "撤销修复",
+      "run_id": "7fb2c0359d9e4f25a573a417a31fd03e",
+      "observed": {
+        "comment": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": []
+        },
+        "cte_delete": {
+          "durable": [
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": []
+        },
+        "delete": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": []
+        },
+        "many": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ],
+            [
+              3,
+              30
+            ],
+            [
+              4,
+              40
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            },
+            {
+              "id": 3,
+              "v": 30
+            },
+            {
+              "id": 4,
+              "v": 40
+            }
+          ],
+          "reply": []
+        },
+        "none": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 0
+            }
+          ]
+        },
+        "plain": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ],
+            [
+              3,
+              30
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            },
+            {
+              "id": 3,
+              "v": 30
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 1
+            }
+          ]
+        },
+        "update": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              21
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 21
+            }
+          ],
+          "reply": [
+            {
+              "affected_rows": 1
+            }
+          ]
+        },
+        "zero": {
+          "durable": [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              20
+            ]
+          ],
+          "read": [
+            {
+              "id": 1,
+              "v": 10
+            },
+            {
+              "id": 2,
+              "v": 20
+            }
+          ],
+          "reply": []
+        }
+      },
+      "source_sha256": "75d45f191205de1b03c21ba13a8308ac498f175f9e9dccc643b0e01f62cb9013",
+      "input_sha256": "aab53db7d5d9834ace9549d97c747df1244b8bd420561aff661e8c5095f3fd25",
+      "returncode": 0,
+      "gate": {
+        "tested_commit": "9989784b9ec1d2141c4c80481c5489064a5aa33e",
+        "dirty": false,
+        "exit_code": 1,
+        "release": "block",
+        "pytest_code": 1
+      },
+      "elapsed_s": 11.312
+    }
+  ],
+  "model_calls": 0,
+  "guard_sha256": "696ef675fdae476a71f78e3b4774dc7eabbf4905ef1003dceac0b515fb13aa05",
+  "fields": {
+    "reply": "写入回执",
+    "read": "MCP 回读",
+    "durable": "独立连接验库"
+  },
+  "scenarios": {
+    "plain": "普通插入",
+    "comment": "块注释后插入",
+    "many": "WITH 批量插入",
+    "zero": "WITH 更新零行",
+    "delete": "行注释后删除",
+    "update": "普通更新",
+    "cte_delete": "WITH 删除",
+    "none": "普通删除零行"
+  },
+  "historical_check": true,
+  "review": {
+    "rows": [
+      {
+        "arm": "original",
+        "passed": 3,
+        "failures": {
+          "comment": [
+            "reply",
+            "durable",
+            "read"
+          ],
+          "many": [
+            "reply"
+          ],
+          "zero": [
+            "reply"
+          ],
+          "delete": [
+            "reply",
+            "durable",
+            "read"
+          ],
+          "cte_delete": [
+            "reply"
+          ]
+        }
+      },
+      {
+        "arm": "a_only",
+        "passed": 5,
+        "failures": {
+          "many": [
+            "reply"
+          ],
+          "zero": [
+            "reply"
+          ],
+          "cte_delete": [
+            "reply"
+          ]
+        }
+      },
+      {
+        "arm": "b_only",
+        "passed": 3,
+        "failures": {
+          "comment": [
+            "reply",
+            "durable",
+            "read"
+          ],
+          "many": [
+            "reply"
+          ],
+          "zero": [
+            "reply"
+          ],
+          "delete": [
+            "reply",
+            "durable",
+            "read"
+          ],
+          "cte_delete": [
+            "reply"
+          ]
+        }
+      },
+      {
+        "arm": "combined",
+        "passed": 8,
+        "failures": {}
+      },
+      {
+        "arm": "withdrawn",
+        "passed": 3,
+        "failures": {
+          "comment": [
+            "reply",
+            "durable",
+            "read"
+          ],
+          "many": [
+            "reply"
+          ],
+          "zero": [
+            "reply"
+          ],
+          "delete": [
+            "reply",
+            "durable",
+            "read"
+          ],
+          "cte_delete": [
+            "reply"
+          ]
+        }
+      }
+    ],
+    "total": 8,
+    "reverse_checked": true,
+    "single_arm_remaining": [
+      [
+        "cte_delete",
+        "many",
+        "zero"
+      ],
+      [
+        "comment",
+        "cte_delete",
+        "delete",
+        "many",
+        "zero"
+      ]
+    ],
+    "both_needed_in_matrix": true,
+    "ci_verified": true
+  }
+}

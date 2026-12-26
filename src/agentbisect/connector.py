@@ -318,9 +318,9 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
             run_self_check: bool = False,
             confirm: bool = False,
             mode: str = "continuous_regression",
-            intent: str = "guard_fix",
+            intent: str = "reproduce_bug",
         ) -> str:
-            """Export a standalone zero-AgentBisect-import pytest reproduction package. Self-check execution requires both run_self_check=true and confirm=true."""
+            """Export a standalone pytest. Defaults to reproduction only. Set guard_fix only with independent expected results (stdout_equals or file_json_equals). Self-check execution requires both run_self_check=true and confirm=true."""
             target = _resolve_allowed(repo_path, allowed, expect_dir=True)
             if output_dir:
                 out_raw = Path(output_dir)
@@ -485,6 +485,7 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
         def run_ci_gate_check(
             repo_path: str,
             repro_tests: list[str] | None = None,
+            require_regression: bool = True,
             fail_on_high_drift: bool = True,
         ) -> str:
             """Run fail-closed AgentBisect CI Gate against an allowlisted repository and optional continuous regression pytest files."""
@@ -496,12 +497,15 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
             result = run_ci_gate(
                 target,
                 repro_tests=checked_tests or None,
+                require_regression=require_regression,
                 fail_on_high_drift=bool(fail_on_high_drift),
             )
             return json.dumps({
                 "repo_path": str(target),
                 "tested_commit": result.get("tested_commit"),
                 "dirty": result.get("dirty"),
+                "scope": result["scope"],
+                "exit_code": result["exit_code"],
                 "executed_probes": result.get("executed_probes", 0),
                 "release": (result.get("verdict") or {}).get("release"),
                 "verdict": result.get("verdict"),
@@ -682,10 +686,21 @@ def server(output, *, allow_roots=None, universal=False, include_demo_tools=Fals
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=Path.home() / ".agentbisect" / "runs")
+    parser.add_argument("--print-config", action="store_true", help="Print MCP client configuration for the authorized directories and exit")
     parser.add_argument("--allow-root", action="append", default=[], help="Allowlist directory for universal MCP tools (repeatable)")
     parser.add_argument("--universal", action="store_true", help="Enable universal repository/snapshot MCP tools")
     parser.add_argument("--include-demo-tools", action="store_true", help="Also register legacy synthetic demo tools")
     args = parser.parse_args()
+    if args.print_config:
+        if not args.allow_root or not all(Path(p).is_dir() for p in args.allow_root):
+            parser.error("Provide --allow-root with an existing project directory")
+        launch = ["--universal", "--output", str(args.output.resolve())]
+        for folder in args.allow_root:
+            launch.extend(["--allow-root", str(Path(folder).resolve())])
+        print(json.dumps({"mcpServers": {"agentbisect": {
+            "command": "agentbisect-mcp", "args": launch,
+        }}}, indent=2))
+        return
     server(
         args.output,
         allow_roots=args.allow_root,

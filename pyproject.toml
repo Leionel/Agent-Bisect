@@ -11,11 +11,12 @@ requires-python = ">=3.12,<3.13"
 dependencies = []
 
 [project.optional-dependencies]
-mcp = ["mcp==1.30.0", "pyyaml==6.0.5"]
-web = ["starlette==1.10.0", "uvicorn==0.58.0", "pyyaml==6.0.5", "python-dotenv==1.2.4"]
+mcp = ["pytest>=8,<10", "mcp==1.30.0", "pyyaml==6.0.5"]
+web = ["openjiuwen[observability]==0.1.22", "pytest>=8,<10", "starlette==1.10.0", "uvicorn==0.58.0", "pyyaml==6.0.5", "python-dotenv==1.2.4"]
 office = ["python-pptx==1.0.2", "openpyxl==3.1.5", "xlsxwriter==3.3.6", "lxml==6.2.1"]
 openjiuwen = ["openjiuwen[observability]==0.1.22", "pyyaml==6.0.5", "python-dotenv==1.2.4"]
 all = [
+    "pytest>=8,<10",
     "openjiuwen[observability]==0.1.22",
     "mcp==1.30.0",
     "python-pptx==1.0.2", "openpyxl==3.1.5", "xlsxwriter==3.3.6",
@@ -31,7 +32,7 @@ agentbisect-mcp = "agentbisect.connector:main"
 [tool.setuptools.package-data]
 agentbisect = [
     "skills/*/*.md", "skills/*/*.yaml", "skills/*/roles/*.md", "report.html", "review.html",
-    "web/*.html", "web/*.css", "web/*.js", "web/*.svg", "web/fonts/*.woff2", "web/fonts/*.txt",
+    "recordings/*.json", "web/*.html", "web/*.css", "web/*.js", "web/*.svg", "web/fonts/*.woff2", "web/fonts/*.txt",
 ]
 
 [tool.pytest.ini_options]

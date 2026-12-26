@@ -7,6 +7,7 @@ Algorithm-Generated and Hand-Crafted schemas).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -318,6 +319,16 @@ def normalize_whowhen_record(
             "role": role,
             "content": content,
         })
+
+        if isinstance(item, dict):
+            # Only opaque references are needed for matching. Never export these values.
+            for field in ("produces", "consumes"):
+                values = item.get(field)
+                if isinstance(values, list):
+                    steps[-1][field] = [
+                        hashlib.sha256(v.encode("utf-8")).hexdigest()
+                        for v in values if isinstance(v, str) and v.strip()
+                    ]
 
     gt_agent_raw = _first_present(raw, _GT_AGENT_KEYS)
     gt_agent, n_gt = _clean_optional_label(gt_agent_raw, redact=True)
@@ -700,6 +711,8 @@ def evaluate_whowhen_dataset(
             "step_within_1": p_w1_ok,
             "signal_score": pred.get("signal_score"),
             "evidence": pred.get("evidence", []),
+            **({k: pred[k] for k in ("status", "candidates", "next_test") if k in pred}
+               if pred.get("strategy") == "upstream_v1" else {}),
         })
 
     n = len(rows)
