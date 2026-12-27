@@ -17,8 +17,8 @@ REPO = Path(__file__).resolve().parents[1]
 FIXTURE_NOTE = Path(__file__).resolve().parent / "fixtures" / "dev_note_agent"
 
 
-def test_installed_metadata_matches_0_7_0():
-    assert importlib.metadata.version("agentbisect") == "0.7.0"
+def test_installed_metadata_matches_0_9_0():
+    assert importlib.metadata.version("agentbisect") == "0.9.0"
 
 
 def test_sdk_import_does_not_load_openjiuwen():

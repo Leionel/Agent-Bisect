@@ -1,22 +1,40 @@
-# AgentBisect
+# AgentBisect (`v0.9.0`)
 
 **当你的 Agent 做错了一件事，AgentBisect 能找到它为什么做错，验证怎样修好，并让它以后不再犯同样的错。**
 
-AgentBisect 帮助开发者排查 openJiuwen 项目的运行差异。从报告中的错数、交接时丢失的字段或实际收件记录开始，比较不同条件下的结果，再保存用例并复验。
+AgentBisect 面向 **openJiuwen** 与任意 Python Agent/MCP 生态，核心包采用**纯 Python 3.12 标准库**（`dependencies = []`，`0.0%` 第三方源码）。无需直接改动原仓库，在隔离副本中完成**反事实干预、L3 候选修改三态撤销验真与 L4 四关补丁对撞**，并把每一次真实故障沉淀为**零 `agentbisect` 依赖的持续回归测试**、**持续调查助手（Advisor）复发护航**与 **Fail-Closed CI 发布拦截**。
 
-[复查一次真实的 SQLite MCP 写入故障](docs/V09_DAY5C_CASE.md) · 在工作台「因果调试」中对照写入回执与实际数据，查看两项修改和撤销后的结果，也可导入自己的失败轨迹追查 Agent 交接。
+- **一页式总览与评委 3 分钟核验**：[docs/V09_RELEASE_SUMMARY.md](docs/V09_RELEASE_SUMMARY.md)
+- **核心能力规模**：`54` 个 CLI 子命令 · `12` 个通用 MCP 工具（`agentbisect-mcp --universal`）· 双模式本地工作台（安心模式 / 专业模式）· 无框架 `CustomCounterfactualLab` Python SDK · `plugins/flight-recorder` 插件与 5 文件 `SwarmSkill`（`validate_swarmskill.py` `0 warning / 0 error`）
+- **核心场景直达**：
+  - [复查一次真实的 SQLite MCP 写入故障](docs/V09_DAY5C_CASE.md) · 在「因果调试 → 外部实测」对照写入回执与独立数据库连接读回，查看 A/B 两项修改与撤销后的 `3/8 → 8/8 → 3/8` 消融及 `1 → 0 → 1` CI 拦截。
+  - [追查五个 Agent 为什么把 1,200 元报成了 900 元](docs/V09_DAY57_SWARM_INCIDENT.md) · JiuwenSwarm 五 Agent 四角色因果分解（25/25 原生 span 对齐，1 行治本 `4/4` vs 1 行止损 `2/4` vs 偷懒拒答 `0/4`，下载免安装复验 ZIP）。
+  - [用自己的项目零改动接入](docs/V09_DAY58_ADVISOR_SDK.md) · 三个同步或异步 Python 回调（`CustomCounterfactualLab`）完成 `fix`/`break` 干预与撤销，或用 12 工具 `agentbisect-mcp` 调查本地仓库；[4/4 独立 wheel 零改动接入复验（全项 7/7）](docs/V09_DAY510_ACCEPTANCE.md#独立安装)。
+  - [把一次错误留成保护规则并拦截复发](docs/V09_DAY510_ACCEPTANCE.md#从错误账单到发布拦截) · 通用失败最小化器（3 模态 `1-minimal` 可执行复现 ZIP）+ L3 三态验真与自动补桩（默认关闭、显式开启）+ `advise` 持续护航与独立 `ci-gate`（3 提交实跑 `allow/0 → block/1 → allow/0`）。
 
-[追查五个 Agent 为什么把 1,200 元报成了 900 元](docs/V09_DAY57_SWARM_INCIDENT.md) · 在「因果调试 → Swarm 四角色事故」切换采集修复、审核拦截和撤销，比较交付回执，并下载可独立运行的回归测试。
+## v0.9.0 实证数据与证据导航
 
-[用自己的项目接入](docs/V09_DAY58_ADVISOR_SDK.md) · 用三个同步或异步 Python 回调验证干预与撤销，也可用 `agentbisect-mcp` 调查本地仓库。[安装包接入和复验记录](docs/V09_DAY510_ACCEPTANCE.md)
+下表严格区分**离线零付费确定性实测**与 **Live 付费大模型实测**，并如实标注样本分母与工程边界：
 
-[把一次错误留成保护规则](docs/V09_DAY510_ACCEPTANCE.md#从错误账单到发布拦截) · 在「因果调试 → 最小复现缩减」下载可复验的 ZIP。在调查单或四关对撞台保存修复测试，文件改动后从项目首页复验。`agentbisect advise` 和 `ci-gate` 会标出同一条测试的复发。
+| 类别 | 主题与核心实证指标 | 运行口径与边界说明 | 证据文档 |
+| --- | --- | --- | --- |
+| **一页总览** | `v0.9.0` 架构亮点、核心实证总表、可复现命令与评委 3 分钟核验路线 | 汇总 Day 1–5.11 全部已验收能力与诚实边界声明 | [V09_RELEASE_SUMMARY.md](docs/V09_RELEASE_SUMMARY.md) |
+| **测试与门禁** | Day 5.10 全仓 pytest **`607/607`** + Day 5.11 新增离线测试 **`30`** 项 + Node **`22/22`**；Incident DNA **`0`** 命中；`validate_swarmskill.py` **`0 warning / 0 error`** | 全程 0 次付费模型调用；纯 Python 3.12 stdlib 核心（`dependencies=[]`、`0.0%` 第三方源码） | [V09_DAY510_ACCEPTANCE.md](docs/V09_DAY510_ACCEPTANCE.md) · [V09_DAY511_LIVE_EVAL.md](docs/V09_DAY511_LIVE_EVAL.md) |
+| **防火墙与四表基线** | `mini-mcptox-v2` 双运行时防火墙：Python 与 Node.js 均 **`31/31`** 拦截、**`0/8`** 误拦，中位额外延迟 **`0.015 ms` / `0.110 ms`**；Co-RSI 门禁开发集 `3/6 → 6/6`、留出集 `4/8 → 8/8` | **`mini-mcptox-v2` 为同一批 39 条夹具在 Python 与 Node 两套运行时分别复验，非 78 个独立样本**；另含 Day 5 外部仓盲测基线、单 Agent vs 三角色消融与 Who&When 公开日志对照 | [V09_DAY5_EVALUATION.md](docs/V09_DAY5_EVALUATION.md) |
+| **外部工具消融** | `mcp-servers/src/sqlite@6f7c7f06` 真实写入故障 8 场景五轮隔离消融：`3/8 → 5/8 → 3/8 → 8/8 → 3/8`；CI 门禁 `1 → 0 → 1` | 离线 0 付费确定性实测，原仓工作树零修改；不含自主发现回填 | [V09_DAY5C_CASE.md](docs/V09_DAY5C_CASE.md) |
+| **多 Agent 因果** | JiuwenSwarm 五 Agent 四角色分解：`RuntimeSessionCoordinator` 原生 span 与 `RunStore` **`25/25`** 对齐；只修采集 **`4/4`** vs 只修审核 **`2/4`** vs 偷懒拒答 **`0/4`** | 离线 0 付费本地确定性模型替身（50 次调用）；未测自主路由与 Live 模型质量 | [V09_DAY57_SWARM_INCIDENT.md](docs/V09_DAY57_SWARM_INCIDENT.md) |
+| **护航与无框架 SDK** | 持续调查助手（Advisor）按文件/模块/AST 匹配复发风险；`CustomCounterfactualLab` 支持同步/异步回调、`fix`/`break` 模式与重复稳定性校验 | 本地零模型执行；进程隔离不替代操作系统级沙箱 | [V09_DAY58_ADVISOR_SDK.md](docs/V09_DAY58_ADVISOR_SDK.md) |
+| **独立接入基线与复验** | 同一份 wheel **4/4** 零源码修改独立接入（A 运费 `6.526s` / B Time Server `28.174s` / C 双 Agent `151.305s` / D 12 工具 MCP stdio `24.287s`），全项 **`7/7`** | 自动化接入实测，独立仅装 pytest 环境复验通过；未招募外部开发者 | [V09_EXTERNAL_ONBOARDING_REPORT.md](docs/V09_EXTERNAL_ONBOARDING_REPORT.md) · [V09_DAY510_ACCEPTANCE.md](docs/V09_DAY510_ACCEPTANCE.md) |
+| **最小化器与分歧裁决** | 通用失败最小化器 3 模态合成压缩率 `90.00%` / `98.89%` / `95.83%`（平均 **`94.91%`**），Day 5.10 独立 ZIP 空目录复验空白 **`3/3`**、反删 **`7/7`**；多定位器分歧裁决 **`6/6`**（单因试跑减 **`84.21%`**）；缺失依赖自动补桩导入跨过 **`0/3 → 3/3`**（`1/1` 零误打桩） | 离线 0 付费实测；`auto_stub_missing` 默认关闭、显式开启；B1 仅测模块导入层 | [V09_DAY59_EVALUATION.md](docs/V09_DAY59_EVALUATION.md) |
+| **端到端发布拦截** | L3 候选修改 `115 → 100 → 115` 三态验真（3/6 试跑、0 模型调用）→ 一键沉淀保护规则 → 独立 Git 仓 3 提交实跑 `ci-gate`：**`602c18c allow/0 → 0f1b57c block/1 → 8ea791f allow/0`** | 离线 0 付费端到端验收；历史复现包与 `reproduce_bug` 断言不能授权放行 | [V09_DAY510_ACCEPTANCE.md](docs/V09_DAY510_ACCEPTANCE.md) |
+| **Live 付费实测（Before vs After）** | 冻结 3 个陌生外部仓（`tomato-reviewer` / `sqlite` / `finsight-agent`），DeepSeek 34/34 请求零丢包；隔离业务试跑通过 **`2/3 → 3/3`**；`finsight-agent` 完整收敛发现真实 `IndexError` 并导出通过空目录 pytest 的 `reproduce_bug` 测试；`sqlite` 首次实调 `inv_verify_candidate_fix` | **Live 付费实测诚实边界**：三态验真通过 / `guard_fix` / CI `1→0` 全验收仍为 **`0/3`**，并完整披露 `day5_common.clean()` 脱敏正则误伤 JSON 换行转义（`as e:` 后接换行）与已安装包子模块漂移两条工程边界 | [V09_DAY511_LIVE_EVAL.md](docs/V09_DAY511_LIVE_EVAL.md) |
+| **上游开源 PR 审稿核实** | 对 `agent-core#4210`、`agent-core#4211`（GitCode `#2880`）、`agent-plugin#26` 的只读审计与 `step_delta.py` 1 行最小修复纯内存验证 | **全部 3 项上游 PR/RFC 当前状态均为 `open`（未合并）**，不声称已合入 | [PR_REVIEW_RESPONSE_NOTES.md](docs/upstream/PR_REVIEW_RESPONSE_NOTES.md) |
 
-## openJiuwen Agentic Hub 公开资产（审核中）
+## openJiuwen Agentic Hub 公开资产与上游开源状态
 
-以下 6 项资产已公开提交至 [openJiuwen Agentic Hub](https://agentichub.openjiuwen.com/)（记录于 2026-12-22，当前审核中，无重复）：
+以下 6 项资产已公开提交至 [openJiuwen Agentic Hub](https://agentichub.openjiuwen.com/)（记录于 2026-12-22，当前审核中，无重复；下表保留**真实线上版本号**）：
 
-| 类型 | 名称 | 版本 | 链接 |
+| 类型 | 名称 | 线上版本 | 链接 |
 | --- | --- | --- | --- |
 | 连接器 | AgentBisect 调试与验证工具集 | `0.8.0` | [查看](https://agentichub.openjiuwen.com/assets/2d34497d24ea4367b63f72e1e7c9ffab?version=0.8.0) |
 | Agent 插件 | Agent 运行记录与护栏插件 | `0.1.0` | [查看](https://agentichub.openjiuwen.com/assets/f14faa53f6764e45becc8ed534707dad?version=0.1.0) |
@@ -25,7 +43,9 @@ AgentBisect 帮助开发者排查 openJiuwen 项目的运行差异。从报告�
 | Skill | 代码补丁验收与回归检查 | `0.8.0` | [查看](https://agentichub.openjiuwen.com/profile/plugins/6e29a379d5f54889881e1f0bc31fc902) |
 | Skill | Agent 运行记录与故障排查指南 | `0.1.0` | [查看](https://agentichub.openjiuwen.com/profile/plugins/f613bdae63894686a3cc0ebeb1906a22) |
 
-另见生态贡献说明：[docs/ECOSYSTEM_CONTRIBUTION.md](docs/ECOSYSTEM_CONTRIBUTION.md) 与上游插件 PR [openJiuwen-ai/agent-plugin#26](https://github.com/openJiuwen-ai/agent-plugin/pull/26)。
+> **诚实口径说明**：
+> - 本仓库内的 12 工具通用 MCP 连接器包（`hub/agentbisect`，`0.9.0`）已在本地完成 stdio 握手与 12 工具发现校验，**尚未上传更新至 Agentic Hub**（线上仍为 `0.8.0`）。
+> - 上游开源提交均如实标注为 **`open`（未合并）**：[openJiuwen-ai/agent-plugin#26](https://github.com/openJiuwen-ai/agent-plugin/pull/26)（`open`）、[openJiuwen-ai/agent-core#4210](https://github.com/openJiuwen-ai/agent-core/pull/4210)（`open`）、[openJiuwen-ai/agent-core#4211](https://github.com/openJiuwen-ai/agent-core/issues/4211)（同步至 GitCode `#2880`，`open`）。另见生态贡献说明 [docs/ECOSYSTEM_CONTRIBUTION.md](docs/ECOSYSTEM_CONTRIBUTION.md) 与审稿核实记录 [docs/upstream/PR_REVIEW_RESPONSE_NOTES.md](docs/upstream/PR_REVIEW_RESPONSE_NOTES.md)。
 
 ## 历史复现和当前版本回归
 
@@ -262,7 +282,7 @@ $run = "runs/festival"
 
 ## 在 JiuwenSwarm / MCP 宿主中接入（12 个通用工具）
 
-首次接入时，在已安装 `agentbisect[mcp]` 的环境中运行 `agentbisect-mcp --print-config --allow-root "D:/Projects/my-agent"`，把输出合并到 MCP 客户端配置，再调用 `scan_agent_repo` 检查授权目录。仅启用 `--universal` 不授予文件访问权限。
+首次接入时，在已安装 `agentbisect[mcp]` 的环境中运行 `agentbisect-mcp --print-config --allow-root "./my-agent"`（按需替换为实际本地项目目录），把输出合并到 MCP 客户端配置，再调用 `scan_agent_repo` 检查授权目录。仅启用 `--universal` 不授予文件访问权限。
 
 导出时，MCP 默认 `intent="reproduce_bug"` 仅用于复现。守护修复需显式传 `intent="guard_fix"` 与独立期望，例如 `{"kind":"stdout_equals","text":"100"}` 或 `{"kind":"file_json_equals","path":"receipt.json","field":"total","equals":100}`。纯数字的 `stdout_contains` 同样按完整标准输出比较，忽略首尾空白。CI 发布时使用 `agentbisect ci-gate <repo> --require-regression --repro <test.py>`，缺少回归时暂停。只做静态检查无法验证修复。MCP 默认要求回归。
 
@@ -275,19 +295,24 @@ mcp:
       enabled: true
       transport: stdio
       command: agentbisect-mcp
-      args: ["--universal", "--allow-root", "D:/Projects/my-agent"]
+      args: ["--universal", "--allow-root", "./my-agent"]
       timeout_s: 300
 ```
 
-| 通用工具（`--universal`） | 输入和输出 |
+| 通用工具（`--universal`，共 12 项） | 输入和输出 |
 | --- | --- |
-| `scan_agent_repo` | 静态扫描白名单目录的框架、工具副作用分级、Spec-vs-Code 漂移疑点与 `agentbisect.yaml` 草案（不执行代码、不读 `.env`） |
+| `scan_agent_repo` | 静态扫描白名单目录的框架、工具副作用分级、缺失依赖、Spec-vs-Code 漂移疑点与 `agentbisect.yaml` 草案（不执行代码、不读 `.env`） |
 | `snapshot_workspace` | 拍摄目录文件 SHA-256 与 SQLite 只读表快照 |
 | `diff_snapshots` | 对比两次快照的文件增删改与 SQLite 表行差分 |
 | `compare_runs` | 对比两次运行记录，返回首次行为分叉步与文件差异 |
 | `inspect_container_artifact` | 递归检查 `.pptx`/`.xlsx`/`.docx`/`.zip` 的隐藏表、批注、嵌套附件与敏感模式 |
-| `run_isolated_trial` | 默认 `confirm=false` 仅回显计划；`confirm=true` 在隔离副本应用干预并挂 `AgentBisectRail` 运行 |
-| `export_repro_test` | 导出零 `agentbisect` 导入的独立回归 `pytest`，默认在临时空目录自跑校验 |
+| `run_isolated_trial` | 默认 `confirm=false` 仅回显计划；`confirm=true` 在隔离副本应用干预并挂 `AgentBisectRail` 运行（支持 `auto_stub_missing` 显式开启） |
+| `verify_patch_candidate` | 默认 `confirm=false` 回显计划；`confirm=true` 在双隔离副本分别运行原仓与补丁并按确定性断言判定修复与回归 |
+| `export_repro_test` | 导出零 `agentbisect` 导入的独立回归 `pytest`（区分 `reproduce_bug` / `guard_fix`），默认在临时空目录自跑校验 |
+| `run_ci_gate_check` | 对目标仓库执行 Fail-Closed CI 门禁校验，返回当前提交 SHA、`allow`/`hold`/`block` 判定与持续回归结果 |
+| `audit_mcp_server_manifest` | 核对 MCP 工具清单指纹、隐藏字符投毒与 Rug-Pull 漂移 |
+| `verify_memory_forgetting` | 验证 Dreaming 睡眠记忆写入护栏与遗忘/清除的反向复现完整性 |
+| `attribute_failure_causes` | 基于 Who&When / ddmin 评估多步失败的责任归因与最小触发因素集 |
 
 *(如需兼容旧版 3 个工单演示工具 `inspect_receipts`、`replay_ticket`、`export_regression`，可不传 `--universal` 或显式追加 `--include-demo-tools`。)*
 
@@ -310,15 +335,20 @@ mcp:
 - **安心模式（面向非技术 / 日常 Agent 用户）**：提供「发前体检」（拖拽 `.pptx/.xlsx/.docx/.zip`/文本，本机递归查隐藏表/批注/嵌套附件/密钥并联动规则本核对，支持导出安全文本与 HTML 体检单）、「我的规则本」（大白话沉淀/替代/停用跨版本规则）以及「先演习、不真发」安全演习确认单（支持自定义动作或真实隔离预演）。
 - **专业模式（面向 Agent 工程师）**：除内置基准外，**独立接入的外部仓库同样支持完整「项目 / 调试 / 验证」三空间**——L1 静态读仓 → L2 隔离试跑 (`trace`) → L3 持久化调查单（含 Git 提交二分 + 步级二分 + 人工裁决同步规则本 + 离线 HTML 证据页导出）→ L4 四关补丁对撞矩阵与独立 `pytest` 导出、一键 Fail-Closed CI 门禁预检（支持下载 SARIF 2.1.0 与 PR Markdown）。
 
-以下零冷启动子命令基于纯 Python 3.12 标准库实现，启动时不导入 `openjiuwen`，可直接用于本地排障或 CI/CD 流水线：
+以下常用零冷启动子命令（全量共 **54** 个子命令）基于纯 Python 3.12 标准库实现，启动时不导入 `openjiuwen`，可直接用于本地排障或 CI/CD 流水线：
 
 ```powershell
 & $py -m agentbisect doctor                                                   # 检查环境、Git、端口与可选依赖
 & $py -m agentbisect quickstart --output runs/qs-demo                         # 一键生成离线演示调查与 HTML 证据页
+& $py -m agentbisect advise . --store-root runs/workbench --changed app.py    # 持续调查助手：识别受影响检查与复发风险
 & $py -m agentbisect ci-gate . --sarif out.sarif.json --pr-md pr.md           # Fail-Closed 门禁 + SARIF 2.1.0（--markdown 别名等价）
+& $py -m agentbisect causal-roles --recorded                                  # 查看 JiuwenSwarm 五 Agent 四角色因果分解（支持实跑）
+& $py -m agentbisect minimize --kind workspace_files --input ./sample --entry runner.py --expected-exit 7 --candidate a.txt --out-dir ./min # 通用 3 模态 1-minimal 失败最小化与复现 ZIP
+& $py -m agentbisect disagree --help                                          # 多定位器分歧主动干预裁决
 & $py -m agentbisect bisect . --good HEAD~3 --bad HEAD --pytest test_repro.py # O(log N) Git 提交二分
 & $py -m agentbisect step-bisect --steps 8 --culprit-demo 5                   # O(log K) 步级二分定位（或传入 --spec）
 & $py -m agentbisect patch-compete . --spec spec.json --repeat 2              # L4 四关补丁对撞 + pass^k
+& $py -m agentbisect audit-mcp --help                                         # MCP 工具清单投毒与 Rug-Pull 审计（另支持 proxy --firewall / mcptox-bench）
 & $py -m agentbisect memory list --store runs/workbench                       # 查看/召回跨版本行为记忆规则（--root 别名等价）
 & $py -m agentbisect bundle inv.json --output bundle.html                     # 导出单文件离线脱敏 HTML 证据页（--out 别名等价）
 & $py -m agentbisect sanitize runs/audit --output runs/clean                  # 脱敏并输出 redaction_receipt.json
@@ -341,13 +371,21 @@ mcp:
 生态集成明细、上游对齐记录与压测/盲测数据见 [docs/ECOSYSTEM_CONTRIBUTION.md](docs/ECOSYSTEM_CONTRIBUTION.md)。
 
 
-## Python SDK 轻量安装与快速快照差分（无需 openJiuwen）
+## Python SDK 轻量安装、快速快照差分与无框架反事实实验室（无需 openJiuwen）
 
-从 `0.7.0` 起，核心包（`snapshot_tree`、`diff_trees`、`snapshot_sqlite`、`diff_sqlite`、`scan_repo`、`draft_manifest`、`RunStore`、`RuleRef`、`build_verdict`）为纯 Python 3.12 标准库，可直接安装；按需追加可选依赖：`agentbisect[mcp]`、`agentbisect[web]`、`agentbisect[office]`、`agentbisect[openjiuwen]` 或完整版 `agentbisect[all]`。
+核心包（`snapshot_tree`、`diff_trees`、`snapshot_sqlite`、`diff_sqlite`、`scan_repo`、`draft_manifest`、`RunStore`、`RuleRef`、`build_verdict`、`advise_on_changes`、`CustomCounterfactualLab`）为纯 Python 3.12 标准库（`dependencies = []`），可直接安装；按需追加可选依赖：`agentbisect[mcp]`、`agentbisect[web]`、`agentbisect[office]`、`agentbisect[openjiuwen]` 或完整版 `agentbisect[all]`。
 
 ```python
 from pathlib import Path
-from agentbisect.sdk import diff_sqlite, diff_trees, scan_repo, snapshot_sqlite, snapshot_tree
+from agentbisect.sdk import (
+    CustomCounterfactualLab,
+    advise_on_changes,
+    diff_sqlite,
+    diff_trees,
+    scan_repo,
+    snapshot_sqlite,
+    snapshot_tree,
+)
 
 root = Path("path/to/your-agent")
 profile = scan_repo(root)  # 静态扫描框架/工具副作用/疑点（不执行代码、不读 .env）
@@ -360,6 +398,8 @@ print(diff_trees(before_files, snapshot_tree(root)))
 print(diff_sqlite(before_db, snapshot_sqlite(root / "library.db")))
 ```
 
+三个同步/异步回调接入任意项目的 `CustomCounterfactualLab`（支持 `fix`/`break` 模式、`repeats` 稳定性校验、四关对撞与零依赖 `pytest` 导出）详见 [docs/V09_DAY58_ADVISOR_SDK.md](docs/V09_DAY58_ADVISOR_SDK.md)。
+
 命令行也可直接零冷导入使用：
 
 ```powershell
@@ -367,11 +407,17 @@ agentbisect scan path/to/your-agent --draft-yaml
 agentbisect trace path/to/your-agent main.py --output runs/trace-01 --offline
 ```
 
-## 从安装包复验
+## 从安装包复验（`v0.9.0`）
 
 ```powershell
 uv build --wheel --python $py --no-build-isolation
-& $py tools/verify_wheel.py --wheel dist/agentbisect-0.7.0-py3-none-any.whl --output runs/clean-01
+& $py tools/verify_wheel.py --wheel dist/agentbisect-0.9.0-py3-none-any.whl --output runs/clean-01
 ```
 
 脚本把 wheel、版本清单和测试复制到源码目录外，在新虚拟环境中运行导出的测试及 CLI。支持追加 `--offline` 复用 uv 下载缓存。传入 `--office-run <合成事故目录>` 可额外验证历史事故的定位和改参重跑。同时追加 `--policy-case incident.bisect.json --worktree $drop --worktree $rebuild` 可复核真实 Git 工作树。运行记录保存在指定输出目录。
+
+### 测试与离线门禁基线
+
+- **Python 自动化测试**：Day 5.10 全仓回归 **`607/607`** 通过 + Day 5.11 新增离线单测 **`30`** 项（`tests/test_v09_d511_live_eval.py`）通过，全程 0 付费模型调用。
+- **Node.js 测试**：`tests/*.test.mjs` **`22/22`** 通过。
+- **静态与生态门禁**：Incident DNA 扫描 `scan_repo_with_dna(Path("."))["matched_count"] == 0`；官方 `validate_swarmskill.py` 校验 `src/agentbisect/skills/counterfactual-bug-hunt` 报告 **`0 warning / 0 error`**。

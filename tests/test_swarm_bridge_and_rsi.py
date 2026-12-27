@@ -389,7 +389,7 @@ def test_workbench_swarm_import_escalate_and_rsi_export_and_cli(tmp_path: Path) 
 def test_workbench_tomato_demo_and_evolution_gate_showcase_and_readonly_guard(tmp_path: Path) -> None:
     import agentbisect
 
-    assert agentbisect.__version__ == "0.7.0"
+    assert agentbisect.__version__ == "0.9.0"
     ev_dir = tmp_path / "readonly_ev"
     ev_dir.mkdir()
 
