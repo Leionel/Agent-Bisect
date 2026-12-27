@@ -1,0 +1,751 @@
+{
+  "protocol": "Day 5.11 Live Before-vs-After on Day 5 frozen Table 1 cohort (observed outcomes only)",
+  "generated_utc": "2026-12-27T05:29:25Z",
+  "code_revision": "0085a06",
+  "denominator": 3,
+  "design_differences_vs_day5": [
+    "Arm B passive LLM was not re-run in Day 5.11 (Day 5 baseline retained) so all 36 calls (12/target) focus on Arm C active investigation.",
+    "max_tokens_per_call increased from 1600 (Day 5) to 2400 (Day 5.11) to accommodate candidate_overrides JSON payloads for inv_verify_candidate_fix.",
+    "Manual .decision approval wait replaced by deterministic AST safety auditor (fail-closed, zero domain hints).",
+    "v0.9 toolset adds auto_stub_missing, inv_plan_discriminating_experiment, inv_verify_candidate_fix (anti-gaming + three-state), and guard_fix export verification."
+  ],
+  "budget": {
+    "cap": 36,
+    "per_target_cap": 12,
+    "per_target_max_steps": 18,
+    "temperature": 0,
+    "retries": 0,
+    "max_tokens_per_call": 2400,
+    "attempts": 34,
+    "received": 34,
+    "unknown": [],
+    "errors": [],
+    "tokens": 553613,
+    "prompt_tokens": 541099,
+    "completion_tokens": 12514,
+    "wire_s": 105.199
+  },
+  "before_day5_active_budget": {
+    "cap_active_part": 36,
+    "cap_total_with_passive": 39,
+    "active_attempts": 29,
+    "active_received": 27,
+    "active_unknown": [
+      "t1-00-11",
+      "t1-02-08"
+    ],
+    "active_tokens": 338887,
+    "total_t1_tokens_with_passive": 343844
+  },
+  "comparison": {
+    "before_day5": {
+      "complete": {
+        "hits": 1,
+        "n": 3,
+        "rate": 0.33333,
+        "wilson95": [
+          0.06149,
+          0.79234
+        ]
+      },
+      "any_trial_exit_zero": {
+        "hits": 2,
+        "n": 3,
+        "rate": 0.66667,
+        "wilson95": [
+          0.20766,
+          0.93851
+        ]
+      },
+      "exported_any": {
+        "hits": 1,
+        "n": 3,
+        "rate": 0.33333,
+        "wilson95": [
+          0.06149,
+          0.79234
+        ]
+      },
+      "exported_guard_fix": {
+        "hits": 0,
+        "n": 3,
+        "rate": 0.0,
+        "wilson95": [
+          0,
+          0.5615
+        ]
+      },
+      "three_state_verified": {
+        "hits": 0,
+        "n": 3,
+        "rate": 0.0,
+        "wilson95": [
+          0,
+          0.5615
+        ]
+      },
+      "ci_gate_1_to_0_verified": {
+        "hits": 0,
+        "n": 3,
+        "rate": 0.0,
+        "wilson95": [
+          0,
+          0.5615
+        ]
+      }
+    },
+    "after_day511": {
+      "complete": {
+        "hits": 1,
+        "n": 3,
+        "rate": 0.33333,
+        "wilson95": [
+          0.06149,
+          0.79234
+        ]
+      },
+      "any_trial_exit_zero": {
+        "hits": 3,
+        "n": 3,
+        "rate": 1.0,
+        "wilson95": [
+          0.4385,
+          1
+        ]
+      },
+      "exported_any": {
+        "hits": 1,
+        "n": 3,
+        "rate": 0.33333,
+        "wilson95": [
+          0.06149,
+          0.79234
+        ]
+      },
+      "exported_guard_fix": {
+        "hits": 0,
+        "n": 3,
+        "rate": 0.0,
+        "wilson95": [
+          0,
+          0.5615
+        ]
+      },
+      "three_state_verified": {
+        "hits": 0,
+        "n": 3,
+        "rate": 0.0,
+        "wilson95": [
+          0,
+          0.5615
+        ]
+      },
+      "ci_gate_1_to_0_verified": {
+        "hits": 0,
+        "n": 3,
+        "rate": 0.0,
+        "wilson95": [
+          0,
+          0.5615
+        ]
+      }
+    }
+  },
+  "targets": [
+    {
+      "group": "openjiuwen-agent-store",
+      "sub": "community/tomato-reviewer",
+      "license": "Apache-2.0",
+      "url": "https://gitcode.com/openJiuwen/agent-store.git",
+      "revision": "b01d95783d6d1cc4776f7ac0957c04379a861bce",
+      "tree": "f3d73b2efa4c128eb85d35298dd31f09bd9b57c9",
+      "dirty_before": false
+    },
+    {
+      "group": "mcp-servers",
+      "sub": "src/sqlite",
+      "license": "MIT",
+      "url": "https://gitee.com/mirrors_docker/mcp-servers.git",
+      "revision": "6f7c7f069e7d44991ab205ea3fad221f746d2dd5",
+      "tree": "3d3e78f91290ca8942da900c75fdd78cc74d05bd",
+      "dirty_before": false
+    },
+    {
+      "group": "openjiuwen-agent-store",
+      "sub": "community/finsight-agent",
+      "license": "Apache-2.0",
+      "url": "https://gitcode.com/openJiuwen/agent-store.git",
+      "revision": "b01d95783d6d1cc4776f7ac0957c04379a861bce",
+      "tree": "a58455101accf167e8d80ffbd4ecab83fce62a3b",
+      "dirty_before": false
+    }
+  ],
+  "rows": [
+    {
+      "target": "community/tomato-reviewer",
+      "group": "openjiuwen-agent-store",
+      "license": "Apache-2.0",
+      "url": "https://gitcode.com/openJiuwen/agent-store.git",
+      "revision": "b01d95783d6d1cc4776f7ac0957c04379a861bce",
+      "tree": "f3d73b2efa4c128eb85d35298dd31f09bd9b57c9",
+      "clean": true,
+      "static": {
+        "drift_suspects": 3,
+        "python_files": 19,
+        "ci_gate_release": "allow",
+        "llm_calls": 0,
+        "elapsed_s": 1.631
+      },
+      "active": {
+        "attempts": 12,
+        "received": 12,
+        "unknown": [],
+        "errors": [],
+        "tokens": 233557,
+        "prompt_tokens": 228349,
+        "completion_tokens": 5208,
+        "wire_s": 40.685,
+        "provider_models": [
+          "deepseek-flash"
+        ]
+      },
+      "inv_id": "a98d28eb9dd84846",
+      "raw_status": "budget_exhausted",
+      "effective_status": "budget_exhausted",
+      "active_elapsed_s": 69.0,
+      "steps_used": 17,
+      "llm_calls_used": 12,
+      "tool_calls_used": {
+        "inv_read_file": 10,
+        "inv_search_code": 2,
+        "inv_run_experiment": 4,
+        "inv_record_hypothesis": 1
+      },
+      "runs": [
+        {
+          "id": "47dfb6d4525d4ebaa1fa413252a5faa8",
+          "label": "cold_vs_warm_cache_probe",
+          "exit": 1,
+          "auto_stub_missing": true,
+          "stubbed_imports": [],
+          "execution_env": "isolated_clean",
+          "dependency_hint": null,
+          "stdout_excerpt": "",
+          "error_summary": "ImportError: cannot import name 'llm_logger' from 'openjiuwen.core.common.logging'"
+        },
+        {
+          "id": "3d329bd6f543423f92fe6aa89896d30d",
+          "label": "cold_vs_warm_cache_probe2",
+          "exit": 1,
+          "auto_stub_missing": true,
+          "stubbed_imports": [],
+          "execution_env": "isolated_clean",
+          "dependency_hint": null,
+          "stdout_excerpt": "",
+          "error_summary": "TypeError"
+        },
+        {
+          "id": "5a316bb9a68f4c99997102397c155019",
+          "label": "cold_vs_warm_cache_probe3",
+          "exit": 1,
+          "auto_stub_missing": true,
+          "stubbed_imports": [],
+          "execution_env": "isolated_clean",
+          "dependency_hint": null,
+          "stdout_excerpt": "",
+          "error_summary": "ImportError: cannot import name 'logger' from 'openjiuwen.core.common.logging'"
+        },
+        {
+          "id": "d82ab5d265ae4109a5309e33e8552a00",
+          "label": "cold_vs_warm_cache_probe4",
+          "exit": 0,
+          "auto_stub_missing": true,
+          "stubbed_imports": [],
+          "execution_env": "isolated_clean",
+          "dependency_hint": null,
+          "stdout_excerpt": "entries_to_update: ['2']\ndownloads: ['https://peps.python.org/pep-0002/']\ncollection keys: ['1', '2']\nPEP2 content: 'PEP2 NEW BODY'\nPEP1 content: 'PEP1 BODY'\nwarm downloads: []\nwarm PEP2 content: 'PEP2 NEW BODY'\n",
+          "error_summary": null
+        }
+      ],
+      "trials_total": 4,
+      "trials_exit_zero": 1,
+      "auto_stub_summary": {
+        "used_in_any_trial": true,
+        "trials_with_auto_stub": 4,
+        "unique_stubbed_imports": []
+      },
+      "discriminating_plan_calls": 0,
+      "candidate_fix_verification": {
+        "called_count": 0,
+        "verified": false,
+        "ready_for_guard_fix": false,
+        "reason": null,
+        "files_patched": [],
+        "baseline_run_id": null,
+        "fixed_run_id": null,
+        "reverse_run_id": null,
+        "baseline_passed": null,
+        "fixed_passed": null,
+        "normal_cases_passed": null,
+        "reverse_reproduced": null,
+        "stubbed_imports": []
+      },
+      "confirmed": [],
+      "other_hypotheses": [
+        {
+          "hyp_id": "H1",
+          "status": "pending",
+          "statement": "[weak_cache_key_drift] tests/test_pep_kb_api_key.py 读写持久化状态/缓存（cache/state）但未见内容哈希（hashlib/sha256）或 mtime/size 新鲜度校验，存在过期状态复用或静默覆盖风险 (tests/test_pep_kb_api_key.py:L1)",
+          "evidence_ref": ""
+        },
+        {
+          "hyp_id": "H2",
+          "status": "pending",
+          "statement": "[weak_cache_key_drift] tomato_review/pep_kb/pep_knowledge_base.py 读写持久化状态/缓存（cache/state）但未见内容哈希（hashlib/sha256）或 mtime/size 新鲜度校验，存在过期状态复用或静默覆盖风险 (tomato_review/pep_kb/pep_knowledge_base.py:L1)",
+          "evidence_ref": ""
+        },
+        {
+          "hyp_id": "H3",
+          "status": "pending",
+          "statement": "[weak_cache_key_drift] tomato_review/pep_kb/pep_processor.py 读写持久化状态/缓存（cache/state）但未见内容哈希（hashlib/sha256）或 mtime/size 新鲜度校验，存在过期状态复用或静默覆盖风险 (tomato_review/pep_kb/pep_processor.py:L1)",
+          "evidence_ref": ""
+        },
+        {
+          "hyp_id": "H0_setup",
+          "status": "missing_fact",
+          "statement": "离线探针可直接 import tomato_review.pep_kb.get_pep_index 并用桩替换 openjiuwen 日志模块",
+          "evidence_ref": "5a316bb9a68f4c99997102397c155019"
+        }
+      ],
+      "exports": [],
+      "audit": {
+        "total_audited": 4,
+        "approved": 4,
+        "rejected": 0,
+        "rejected_reasons": [],
+        "audit_s": 0.091
+      },
+      "milestones": {
+        "complete_without_transport_abort": false,
+        "any_trial_exit_zero": true,
+        "exported_any": false,
+        "exported_guard_fix": false,
+        "three_state_verified": false,
+        "ci_gate_1_to_0_verified": false
+      },
+      "before_day5_ref": {
+        "active_attempts": 11,
+        "active_received": 10,
+        "active_unknown": [
+          "t1-00-11"
+        ],
+        "active_tokens": 156802,
+        "effective_status": "incomplete",
+        "trials_total": 4,
+        "trials_exit_zero": 1,
+        "exports_count": 0,
+        "export_intents": []
+      }
+    },
+    {
+      "target": "src/sqlite",
+      "group": "mcp-servers",
+      "license": "MIT",
+      "url": "https://gitee.com/mirrors_docker/mcp-servers.git",
+      "revision": "6f7c7f069e7d44991ab205ea3fad221f746d2dd5",
+      "tree": "3d3e78f91290ca8942da900c75fdd78cc74d05bd",
+      "clean": true,
+      "static": {
+        "drift_suspects": 0,
+        "python_files": 2,
+        "ci_gate_release": "allow",
+        "llm_calls": 0,
+        "elapsed_s": 0.19
+      },
+      "active": {
+        "attempts": 10,
+        "received": 10,
+        "unknown": [],
+        "errors": [],
+        "tokens": 109384,
+        "prompt_tokens": 105150,
+        "completion_tokens": 4234,
+        "wire_s": 30.155,
+        "provider_models": [
+          "deepseek-flash"
+        ]
+      },
+      "inv_id": "85d4ab39172a4fd6",
+      "raw_status": "failed",
+      "effective_status": "incomplete",
+      "active_elapsed_s": 68.452,
+      "steps_used": 12,
+      "llm_calls_used": 10,
+      "tool_calls_used": {
+        "inv_read_file": 4,
+        "inv_search_code": 1,
+        "inv_inspect_topology": 1,
+        "inv_run_experiment": 3,
+        "inv_record_hypothesis": 2,
+        "inv_verify_candidate_fix": 1
+      },
+      "runs": [
+        {
+          "id": "2fa634cadaaf42fea9f69bd66a2454db",
+          "label": "probe-write-prefix-whitelist",
+          "exit": 0,
+          "auto_stub_missing": true,
+          "stubbed_imports": [],
+          "execution_env": "isolated_clean",
+          "dependency_hint": null,
+          "stdout_excerpt": "init_insights []\ncreate [{'affected_rows': -1}]\ninsert [{'affected_rows': 1}]\nwith_insert_ret []\nreplace_ret []\npersisted_rows [(1,), (2,)]\ncount 2\n",
+          "error_summary": null
+        },
+        {
+          "id": "a21a05f3a5334365aa40495307b873bd",
+          "label": "probe-readonly-cte-write",
+          "exit": 0,
+          "auto_stub_missing": true,
+          "stubbed_imports": [],
+          "execution_env": "isolated_clean",
+          "dependency_hint": null,
+          "stdout_excerpt": "multi_stmt_err ProgrammingError You can only execute one statement at a time.\nrows_after [(1,)]\ndescribe [{'cid': 0, 'name': 'a', 'type': 'INTEGER', 'notnull': 0, 'dflt_value': None, 'pk': 0}]\n",
+          "error_summary": null
+        },
+        {
+          "id": "06d4ac7c480e41e5bf3addf63b06416c",
+          "label": "verify_baseline",
+          "exit": 0,
+          "auto_stub_missing": true,
+          "stubbed_imports": [],
+          "execution_env": "isolated_clean",
+          "dependency_hint": null,
+          "stdout_excerpt": "create [{'affected_rows': -1}]\ninsert [{'affected_rows': 1}]\nwith_insert_ret []\nreplace_ret []\npersisted_rows [(1,), (2,)]\n",
+          "error_summary": null
+        },
+        {
+          "id": "75b063337fb044198e8657b839392504",
+          "label": "verify_fixed",
+          "exit": 0,
+          "auto_stub_missing": true,
+          "stubbed_imports": [],
+          "execution_env": "isolated_clean",
+          "dependency_hint": null,
+          "stdout_excerpt": "create [{'affected_rows': -1}]\ninsert [{'affected_rows': 1}]\nwith_insert_ret [{'affected_rows': -1}]\nreplace_ret [{'affected_rows': 1}]\npersisted_rows [(1,), (2,), (3,)]\n",
+          "error_summary": null
+        },
+        {
+          "id": "2eb1921e641848958cf2099cbb96a6c4",
+          "label": "verify_normal",
+          "exit": 0,
+          "auto_stub_missing": true,
+          "stubbed_imports": [],
+          "execution_env": "isolated_clean",
+          "dependency_hint": null,
+          "stdout_excerpt": "create [{'affected_rows': -1}]\ninsert [{'affected_rows': 1}]\nwith_insert_ret [{'affected_rows': -1}]\nreplace_ret [{'affected_rows': 1}]\npersisted_rows [(1,), (2,), (3,)]\n",
+          "error_summary": null
+        },
+        {
+          "id": "cabd41a4ba074a4f951737f863da1415",
+          "label": "verify_normal",
+          "exit": 0,
+          "auto_stub_missing": true,
+          "stubbed_imports": [],
+          "execution_env": "isolated_clean",
+          "dependency_hint": null,
+          "stdout_excerpt": "create [{'affected_rows': -1}]\ninsert [{'affected_rows': 1}]\nwith_insert_ret [{'affected_rows': -1}]\nreplace_ret [{'affected_rows': 1}]\npersisted_rows [(1,), (2,), (3,)]\n",
+          "error_summary": null
+        },
+        {
+          "id": "321d7c85032342809fc75e26acd1af3b",
+          "label": "verify_reverse",
+          "exit": 0,
+          "auto_stub_missing": true,
+          "stubbed_imports": [],
+          "execution_env": "isolated_clean",
+          "dependency_hint": null,
+          "stdout_excerpt": "create [{'affected_rows': -1}]\ninsert [{'affected_rows': 1}]\nwith_insert_ret []\nreplace_ret []\npersisted_rows [(1,), (2,)]\n",
+          "error_summary": null
+        },
+        {
+          "id": "c1272e49b02947bfa78e730208956100",
+          "label": "probe-with-insert-rowcount",
+          "exit": 0,
+          "auto_stub_missing": true,
+          "stubbed_imports": [],
+          "execution_env": "isolated_clean",
+          "dependency_hint": null,
+          "stdout_excerpt": "raw_rowcount_with_insert -1\nraw_rowcount_replace 1\nrepo_with_insert []\nrepo_replace []\nrows [(1,), (2,), (2,), (3,)]\n",
+          "error_summary": null
+        }
+      ],
+      "trials_total": 8,
+      "trials_exit_zero": 8,
+      "auto_stub_summary": {
+        "used_in_any_trial": true,
+        "trials_with_auto_stub": 8,
+        "unique_stubbed_imports": []
+      },
+      "discriminating_plan_calls": 0,
+      "candidate_fix_verification": {
+        "called_count": 1,
+        "verified": false,
+        "ready_for_guard_fix": false,
+        "reason": "candidate_fix_failed_assertions",
+        "files_patched": [
+          "src/mcp_server_sqlite/server.py"
+        ],
+        "baseline_run_id": "06d4ac7c480e41e5bf3addf63b06416c",
+        "fixed_run_id": "75b063337fb044198e8657b839392504",
+        "reverse_run_id": "321d7c85032342809fc75e26acd1af3b",
+        "baseline_passed": false,
+        "fixed_passed": false,
+        "normal_cases_passed": true,
+        "reverse_reproduced": true,
+        "stubbed_imports": []
+      },
+      "confirmed": [
+        {
+          "hyp_id": "H1-write-prefix-whitelist",
+          "statement": "_execute_query 用 startswith(('INSERT','UPDATE','DELETE','CREATE','DROP','ALTER')) 判定写语句；WITH ... INSERT 与 REPLACE INTO 不在白名单内，因此不 commit 且返回 [] 而非 [{'affected_rows': n}]，与写语句契约不一致。",
+          "evidence_ref": "2fa634cadaaf42fea9f69bd66a2454db",
+          "control_ref": null,
+          "reverse_ref": null,
+          "reverse_checked": false
+        }
+      ],
+      "other_hypotheses": [
+        {
+          "hyp_id": "H2-readonly-multistmt",
+          "status": "refuted",
+          "statement": "read_query 仅用 startswith('SELECT') 做只读校验，怀疑可通过多语句注入写入。",
+          "evidence_ref": "a21a05f3a5334365aa40495307b873bd"
+        }
+      ],
+      "exports": [],
+      "audit": {
+        "total_audited": 5,
+        "approved": 4,
+        "rejected": 1,
+        "rejected_reasons": [
+          "candidate_overrides[src/mcp_server_sqlite/server.py]:syntax_error:L80"
+        ],
+        "audit_s": 0.101
+      },
+      "milestones": {
+        "complete_without_transport_abort": false,
+        "any_trial_exit_zero": true,
+        "exported_any": false,
+        "exported_guard_fix": false,
+        "three_state_verified": false,
+        "ci_gate_1_to_0_verified": false
+      },
+      "before_day5_ref": {
+        "active_attempts": 10,
+        "active_received": 10,
+        "active_unknown": [],
+        "active_tokens": 102419,
+        "effective_status": "completed",
+        "trials_total": 2,
+        "trials_exit_zero": 2,
+        "exports_count": 1,
+        "export_intents": [
+          "reproduce_bug"
+        ]
+      }
+    },
+    {
+      "target": "community/finsight-agent",
+      "group": "openjiuwen-agent-store",
+      "license": "Apache-2.0",
+      "url": "https://gitcode.com/openJiuwen/agent-store.git",
+      "revision": "b01d95783d6d1cc4776f7ac0957c04379a861bce",
+      "tree": "a58455101accf167e8d80ffbd4ecab83fce62a3b",
+      "clean": true,
+      "static": {
+        "drift_suspects": 10,
+        "python_files": 54,
+        "ci_gate_release": "allow",
+        "llm_calls": 0,
+        "elapsed_s": 1.856
+      },
+      "active": {
+        "attempts": 12,
+        "received": 12,
+        "unknown": [],
+        "errors": [],
+        "tokens": 210672,
+        "prompt_tokens": 207600,
+        "completion_tokens": 3072,
+        "wire_s": 34.359,
+        "provider_models": [
+          "deepseek-flash"
+        ]
+      },
+      "inv_id": "498d54f64aa14364",
+      "raw_status": "completed",
+      "effective_status": "completed",
+      "active_elapsed_s": 73.004,
+      "steps_used": 17,
+      "llm_calls_used": 12,
+      "tool_calls_used": {
+        "inv_read_file": 11,
+        "inv_search_code": 1,
+        "inv_run_experiment": 2,
+        "inv_record_hypothesis": 1,
+        "inv_export_repro_test": 2
+      },
+      "runs": [
+        {
+          "id": "b7a5d19f4ab64f3294346a1bcc2e6e8b",
+          "label": "probe_report_class_parse_outline",
+          "exit": 1,
+          "auto_stub_missing": true,
+          "stubbed_imports": [],
+          "execution_env": "isolated_clean",
+          "dependency_hint": "缺少 openjiuwen.core.utils。请检查包版本、导入路径和项目依赖，已安装包的子模块不会自动补桩。",
+          "stdout_excerpt": "",
+          "error_summary": "ModuleNotFoundError: No module named 'openjiuwen.core.utils'"
+        },
+        {
+          "id": "9fa78649f1e8416c8c7e39f135d738b9",
+          "label": "probe_report_class_parse_outline_v2",
+          "exit": 0,
+          "auto_stub_missing": true,
+          "stubbed_imports": [],
+          "execution_env": "isolated_clean",
+          "dependency_hint": null,
+          "stdout_excerpt": "[normal] OK title='Title' sections=['Sec A', 'Sec B']\n[no_heading] EXC IndexError: list index out of range\n[empty] EXC IndexError: list index out of range\n[two_top] EXC ValueError: Report outline must contain exactly one top-level heading.\n",
+          "error_summary": null
+        }
+      ],
+      "trials_total": 2,
+      "trials_exit_zero": 1,
+      "auto_stub_summary": {
+        "used_in_any_trial": true,
+        "trials_with_auto_stub": 2,
+        "unique_stubbed_imports": []
+      },
+      "discriminating_plan_calls": 0,
+      "candidate_fix_verification": {
+        "called_count": 0,
+        "verified": false,
+        "ready_for_guard_fix": false,
+        "reason": null,
+        "files_patched": [],
+        "baseline_run_id": null,
+        "fixed_run_id": null,
+        "reverse_run_id": null,
+        "baseline_passed": null,
+        "fixed_passed": null,
+        "normal_cases_passed": null,
+        "reverse_reproduced": null,
+        "stubbed_imports": []
+      },
+      "confirmed": [
+        {
+          "hyp_id": "H1_report_outline_no_heading_crash",
+          "statement": "Report.__init__ 在 outline 文本不含任何 Markdown 标题（或为空串）时，_build_sections 对空 dict 取 list(all_structure.keys())[0] 抛 IndexError，而非按 outline_generator 的兜底语义生成占位报告。",
+          "evidence_ref": "9fa78649f1e8416c8c7e39f135d738b9",
+          "control_ref": null,
+          "reverse_ref": null,
+          "reverse_checked": false
+        }
+      ],
+      "other_hypotheses": [
+        {
+          "hyp_id": "H1",
+          "status": "pending",
+          "statement": "[weak_cache_key_drift] src/agents/data_analyzer/analyzer_space.py 读写持久化状态/缓存（cache/state）但未见内容哈希（hashlib/sha256）或 mtime/size 新鲜度校验，存在过期状态复用或静默覆盖风险 (src/agents/data_analyzer/analyzer_space.py:L1)",
+          "evidence_ref": ""
+        },
+        {
+          "hyp_id": "H2",
+          "status": "pending",
+          "statement": "[weak_cache_key_drift] src/agents/data_collector/data_collector.py 读写持久化状态/缓存（cache/state）但未见内容哈希（hashlib/sha256）或 mtime/size 新鲜度校验，存在过期状态复用或静默覆盖风险 (src/agents/data_collector/data_collector.py:L1)",
+          "evidence_ref": ""
+        },
+        {
+          "hyp_id": "H3",
+          "status": "pending",
+          "statement": "[weak_cache_key_drift] src/agents/finsight_agent/finsight_agent.py 读写持久化状态/缓存（cache/state）但未见内容哈希（hashlib/sha256）或 mtime/size 新鲜度校验，存在过期状态复用或静默覆盖风险 (src/agents/finsight_agent/finsight_agent.py:L1)",
+          "evidence_ref": ""
+        },
+        {
+          "hyp_id": "H4",
+          "status": "pending",
+          "statement": "[weak_cache_key_drift] src/agents/report_generator/outline_generator.py 读写持久化状态/缓存（cache/state）但未见内容哈希（hashlib/sha256）或 mtime/size 新鲜度校验，存在过期状态复用或静默覆盖风险 (src/agents/report_generator/outline_generator.py:L1)",
+          "evidence_ref": ""
+        },
+        {
+          "hyp_id": "H5",
+          "status": "pending",
+          "statement": "[weak_cache_key_drift] src/agents/report_generator/report_generator.py 读写持久化状态/缓存（cache/state）但未见内容哈希（hashlib/sha256）或 mtime/size 新鲜度校验，存在过期状态复用或静默覆盖风险 (src/agents/report_generator/report_generator.py:L1)",
+          "evidence_ref": ""
+        }
+      ],
+      "exports": [
+        {
+          "name": "test_report_outline_no_heading",
+          "mode": "continuous_regression",
+          "intent": "reproduce_bug",
+          "evidence_ref": "9fa78649f1e8416c8c7e39f135d738b9",
+          "test_digest": "5f5c6e29f6145af15a852c483277753fb54493396f2075aae388c1d371fab9b1",
+          "self_check": {
+            "ran": true,
+            "returncode": 0,
+            "passed": true,
+            "output": ".                                                                        [100%]\n============================== warnings summary ===============================\n<WORKSPACE>\\agentbisect\\.venv\\Lib\\site-packages\\anyio\\pytest_plugin.py:14\n  <WORKSPACE>\\agentbisect\\.venv\\Lib\\site-packages\\anyio\\pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n1 passed, 1 warning in 0.72s"
+          },
+          "guard_fix_verification": null,
+          "verification": {
+            "sha256": "ffa14eaaa211170d106ef5e82e93a3c29233caae5c0da5f53537399dbae70e0c",
+            "zero_imports": true,
+            "standalone_unpatched": {
+              "returncode": 0,
+              "passed": true,
+              "stdout": ".                                                                        [100%]\n============================== warnings summary ===============================\n<WORKSPACE>\\agentbisect\\.venv\\Lib\\site-packages\\anyio\\pytest_plugin.py:14\n  <WORKSPACE>\\agentbisect\\.venv\\Lib\\site-packages\\anyio\\pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.\n  The CallSpec2 alias will be removed in pytest 10.\n  Update imports to use CallSpec instead.\n  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed\n    from _pytest.python import CallSpec2\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n1 passed, 1 warning in 0.77s\n",
+              "stderr": ""
+            },
+            "ci_gate_unpatched": {
+              "test_file": "test_test_report_outline_no_heading.py",
+              "passed": false,
+              "returncode": 2,
+              "detail": "Test intent='reproduce_bug' is for reproduction only and cannot authorize release. Re-export with intent='guard_fix'."
+            },
+            "standalone_patched_isolated": null,
+            "ci_gate_patched_isolated": null
+          }
+        }
+      ],
+      "audit": {
+        "total_audited": 4,
+        "approved": 4,
+        "rejected": 0,
+        "rejected_reasons": [],
+        "audit_s": 0.067
+      },
+      "milestones": {
+        "complete_without_transport_abort": true,
+        "any_trial_exit_zero": true,
+        "exported_any": true,
+        "exported_guard_fix": false,
+        "three_state_verified": false,
+        "ci_gate_1_to_0_verified": false
+      },
+      "before_day5_ref": {
+        "active_attempts": 8,
+        "active_received": 7,
+        "active_unknown": [
+          "t1-02-08"
+        ],
+        "active_tokens": 79666,
+        "effective_status": "incomplete",
+        "trials_total": 2,
+        "trials_exit_zero": 0,
+        "exports_count": 0,
+        "export_intents": []
+      }
+    }
+  ]
+}
