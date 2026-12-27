@@ -247,3 +247,15 @@
 .ab-fork-result { overflow-x:auto; max-width:100% }
 .ab-fork-result table { margin-top:12px; width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
 .ab-fork-result :is(th,td) { text-align:left; white-space:nowrap; padding:7px; border-bottom:1px solid #dde5f0 }
+
+/* Current-source risk summary and verified export actions */
+.wb-risk:not([hidden]){display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:16px 20px;margin:0 0 20px;background:#f1f6ff;color:#163d90;border:1px solid #cadbff;border-radius:14px}
+.wb-risk[data-risk=high]{color:#992421;border-color:#f2c2bd;background:#fff4f2}
+.wb-risk[data-risk=incomplete]{color:#85500c;border-color:#f2d6aa;background:#fff9ed}
+.wb-risk div{flex:1 1 260px;min-width:0}
+.wb-risk strong{font-size:16px}
+.wb-risk p{margin:4px 0 0;font-size:14px;line-height:1.55;color:inherit}
+.wb-risk a{background:white;white-space:nowrap}
+.wb-protect{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0;max-width:100%}
+.wb-protect [role=status]{font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.wb-protect [role=status]:empty{display:none}

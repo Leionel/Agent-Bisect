@@ -17,11 +17,13 @@ import io
 import json
 import re
 import zipfile
+from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .sanitize import sanitize_text
+from .runs import RunStore, _local_path
 
 TRAJECTORY_ARCHIVE_FORMAT = "openjiuwen.trajectory.archive"
 SUPPORTED_ARCHIVE_VERSIONS = frozenset({3})
@@ -633,6 +635,207 @@ def import_swarm_trajectory_archive(
         result["seed_hypotheses"] = linked["seed_hypotheses"]
 
     return result
+
+
+def _run_record(store: RunStore, run_id: str) -> dict[str, Any]:
+    # A local store can be supplied by a third party. Do not follow a link
+    # outside it, or consult the original live workspace named in run.json.
+    if not isinstance(run_id, str) or not re.fullmatch(r"[0-9a-f]{32}", run_id):
+        raise ValueError("Expected a RunStore run ID")
+    base = _local_path(store.root) / "runs"
+    folder = base / run_id
+    for part in (base, folder, folder / "run.json", folder / "events.jsonl"):
+        if part.is_symlink() or getattr(part, "is_junction", lambda: False)():
+            raise ValueError("RunStore links are unsupported")
+    run = store.load_run(run_id)
+    if run["meta"]["run_id"] != run_id:
+        raise ValueError("RunStore identity mismatch")
+    return run
+
+
+def read_rail_checkpoints(store: RunStore, run_ids: Sequence[str]) -> list[dict[str, Any]]:
+    """Read the initial state + verified JSON handoffs. Never expose these in reports.
+
+    The supported Rail contract is one state-transforming tool per agent.
+    The parent link, event receipt and both sides of each file transfer must
+    agree. A Swarm retention checkpoint alone cannot satisfy this contract.
+    """
+    if not run_ids or len(run_ids) != len(set(run_ids)):
+        raise ValueError("Expected distinct ordered RunStore IDs")
+    states = []
+    previous = thread = prior_file = prior_hash = None
+    for run_id in run_ids:
+        run = _run_record(store, run_id)
+        meta, events = run["meta"], run["events"]
+        if (meta.get("status") != "completed" or meta.get("error_count") or
+                meta.get("parent_run_id") != previous or not meta.get("thread_id") or
+                (previous and meta["thread_id"] != thread) or len(events) != meta.get("event_count")
+                or any(e.get("seq") != i or e.get("thread_id") != meta["thread_id"]
+                       or e.get("agent_id") != meta["agent_id"] for i, e in enumerate(events, 1))):
+            raise ValueError("Incomplete or unrelated Rail runs")
+        tools = [e for e in events if e["kind"] == "tool"]
+        if (len(tools) != 1 or len(tools[0].get("reads", [])) != 1
+                or len(tools[0].get("writes", [])) != 1 or tools[0]["agent_id"] != meta["agent_id"]):
+            raise ValueError("Expected one state-transforming tool per run")
+        tool = tools[0]
+        source, target = tool["reads"][0], tool["writes"][0]
+        for stage, name in (("before", source), ("after", target)):
+            root = store._run_dir(run_id) / ("artifacts_" + stage)
+            path = store.artifact_path(run_id, stage, name)
+            if (not path.is_relative_to(root) or path.stat().st_size > DEFAULT_MAX_UNCOMPRESSED_BYTES
+                    or not path.is_file()):
+                raise ValueError("Invalid Rail snapshot path or size")
+            body = path.read_bytes()
+            digest = hashlib.sha256(body).hexdigest()
+            if digest != meta["files_" + stage].get(name):
+                raise ValueError("Rail snapshot checksum mismatch")
+            state = json.loads(body)
+            if not isinstance(state, dict):
+                raise ValueError("Expected a JSON state object")
+            if stage == "before" and previous:
+                handoffs = [e["payload"] for e in events if e["kind"] == "handoff"]
+                if (len(handoffs) != 1 or handoffs[0].get("source_run_id") != previous
+                        or handoffs[0].get("target_agent_id") != meta["agent_id"]
+                        or handoffs[0]["fields"].get("artifact") != source or source != prior_file
+                        or handoffs[0]["fields"].get("sha256") != digest or digest != prior_hash):
+                    raise ValueError("Rail handoff does not match previous checkpoint")
+            else:
+                states.append(state)
+        receipt = tool["payload"]["result"]
+        if isinstance(receipt, str):
+            receipt = json.loads(receipt)
+        if not isinstance(receipt, dict) or receipt.get("artifact") != target or receipt.get("state") != states[-1]:
+            raise ValueError("Tool receipt does not match Rail checkpoint")
+        previous, thread, prior_file, prior_hash = run_id, meta["thread_id"], target, digest
+    return states
+
+
+def _observed_roles(nodes, spans, reason, provenance):
+    from .causal_dag import build_causal_dag_from_spans, render_causal_dag_svg
+
+    dag = build_causal_dag_from_spans(spans, infer_sequence=False)
+    return {"status": "missing_fact", "reason": reason, "reverse_checked": False,
+            "nodes": nodes, "dag": dag, "svg": render_causal_dag_svg(dag),
+            "checkpoint_count": 0, "trajectory": provenance}
+
+
+def analyze_swarm_trajectory_roles(
+    source: Path | str | bytes | dict[str, Any] | RunStore,
+    *,
+    steps: Sequence[dict[str, Any]] | None = None,
+    evaluator: Callable[[dict], str] | None = None,
+    normal_states: Sequence[dict[str, Any]] = (),
+    equivalent: Callable[[dict, dict], bool] | None = None,
+    run_ids: Sequence[str] | None = None,
+    executions: Sequence[dict[str, Any]] = (),
+    run_store: RunStore | None = None,
+) -> dict[str, Any]:
+    """Inspect v3 archive bytes/path, an imported trajectory, or a RunStore.
+
+    Archives supply observed topology, never executable callbacks. To verify
+    a repair, supply trusted steps and evaluator and a store with Rail JSON
+    snapshots. For a v3 archive also supply the explicit trace/span/run join
+    in executions. A bare store accepts an optional ordered run_ids subset.
+    """
+    from .causal_roles import analyze_causal_roles
+
+    if isinstance(source, (str, Path)) and Path(source).is_dir():
+        source = RunStore(source, create=False)
+    provenance = {"source": "run_store", "matched_spans": 0}
+    if isinstance(source, RunStore):
+        if run_store is not None:
+            raise ValueError("Specify only one RunStore")
+        run_store = source
+    else:
+        archive = source if isinstance(source, dict) else import_swarm_trajectory_archive(source)
+        if not archive.get("version_supported") or not archive.get("records"):
+            raise ValueError("Expected a JiuwenSwarm v3 trajectory with finished records")
+        records = archive["records"]
+        integrity = archive["integrity"]
+        clean = bool(archive.get("causal_evidence_eligible") and not integrity["warnings"])
+        provenance.update(source="swarm_archive", archive_sha256=archive["archive_sha256"],
+                          integrity_ok=clean, retention_checkpoints=len(archive["checkpoints"]),
+                          excluded_running=integrity["excluded_running_count"], finished=len(records))
+        nodes, spans, by_ref = [], [], {}
+        for i, row in enumerate(records, 1):
+            ref = row["trace_id"], row["span_id"]
+            parent = (row["trace_id"], str(row.get("parent_span_id") or "").lower())
+            by_ref[ref] = row
+            label = _clean_text(row["span_name"] or row["tool_name"] or row["subject_id"],
+                                redact=True, limit=160)
+            nodes.append({"step": i, "name": label, "role": "unresolved",
+                          "span_id": _clean_text(ref[1], redact=True, limit=64),
+                          "evidence": {"has_error": bool(row["has_error"])}})
+            spans.append({"span_id": f"s{i}", "name": label, "parent_ref": parent,
+                          "agent": _clean_text(row["subject_id"], redact=True, limit=80),
+                          "causal_role": "unresolved", "is_error": bool(row["has_error"])})
+        ids = {ref: f"s{i}" for i, ref in enumerate(by_ref, 1)}
+        for span in spans:
+            parent = span.pop("parent_ref")
+            if parent[1]:
+                span["parent_span_id"] = ids.get(parent)
+        if not clean or not run_store or not executions:
+            reason = "archive_integrity_unverified" if not clean else "missing_rail_checkpoints_or_join"
+            return _observed_roles(nodes, spans, reason, provenance)
+        for link in executions:
+            record = by_ref.get((link["trace_id"], link["span_id"]))
+            if (not record or record["span_name"] != link["name"] or not record.get("raw_valid")
+                    or record["attributes"].get("agentbisect.run_id", link["run_id"]) != link["run_id"]):
+                raise ValueError("Swarm archive span does not match the execution")
+        provenance["source"] = "swarm_archive+run_store"
+
+    if run_ids is None:
+        if executions:
+            run_ids = [e["run_id"] for e in executions]
+        else:
+            # Parent links determine order, even on a coarse timestamp clock.
+            entries = run_store.list_runs(limit=DEFAULT_MAX_LINES + 1)
+            if len(entries) > DEFAULT_MAX_LINES:
+                raise ValueError("Select a specific trajectory with run_ids")
+            children = {}
+            for row in reversed(entries):
+                children.setdefault(row["parent_run_id"], []).append(row["run_id"])
+            run_ids = list(children.get(None, []))
+            for run_id in run_ids:
+                run_ids.extend(children.get(run_id, []))
+                if len(run_ids) > len(entries):
+                    raise ValueError("Duplicate or cyclic RunStore links")
+            if len(run_ids) != len(entries):
+                raise ValueError("Broken RunStore parent links")
+    if not run_ids or len(set(run_ids)) != len(run_ids):
+        raise ValueError("Expected a non-empty trajectory with unique run IDs")
+    if executions:
+        if ([e["run_id"] for e in executions] != list(run_ids)
+                or len({(e["trace_id"], e["span_id"]) for e in executions}) != len(run_ids)
+                or any(not e["trace_id"] or not e["span_id"] for e in executions)):
+            raise ValueError("Swarm execution identities do not match RunStore")
+        provenance["matched_spans"] = len(executions)
+
+    rows = [_run_record(run_store, rid)["meta"] for rid in run_ids]
+    names = [r["agent_id"] for r in rows]
+    if executions:
+        for link, agent in zip(executions, names, strict=True):
+            if link.get("agent_id", link["name"].rsplit(".", 1)[-1]) != agent:
+                raise ValueError("Swarm span and Rail agent identity disagree")
+    if steps is None or evaluator is None:
+        nodes = [{"step": i, "name": _clean_text(r["agent_id"], redact=True), "role": "unresolved",
+                  "run_id": r["run_id"], "evidence": {"has_error": bool(r.get("error_count"))}}
+                 for i, r in enumerate(rows, 1)]
+        spans = [{"span_id": n["run_id"], "parent_span_id": r.get("parent_run_id"), "name": n["name"],
+                  "is_error": n["evidence"]["has_error"], "causal_role": "unresolved"}
+                 for n, r in zip(nodes, rows)]
+        return _observed_roles(nodes, spans, "missing_replay_contract", provenance)
+    if names != [s["name"] for s in steps]:
+        raise ValueError("Replay steps do not match recorded agent identities")
+    states = read_rail_checkpoints(run_store, run_ids)
+    analysis = analyze_causal_roles(steps, states[0], evaluator, checkpoints=states,
+                                    normal_states=normal_states, equivalent=equivalent)
+    for i, node in enumerate(analysis["nodes"]):
+        node["run_id"] = run_ids[i]
+        if executions:
+            node["span_id"] = executions[i]["span_id"]
+            node["trace_id"] = executions[i]["trace_id"]
+    return {**analysis, "trajectory": provenance}
 
 
 def _sanitize_case_id(raw: str, fallback: str = "case-1") -> str:

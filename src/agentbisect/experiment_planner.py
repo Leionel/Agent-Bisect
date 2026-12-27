@@ -147,6 +147,10 @@ def verify_claim_vs_artifact(
         summary = (
             "Operation claimed success with expected write, but no file or SQLite artifact changed."
         )
+    elif not expect_write and artifact_changed:
+        verdict = "unexpected_write"
+        mismatch = True
+        summary = "A read-only operation mutated file or SQLite artifacts."
     elif (not claimed) and artifact_changed:
         verdict = "unreported_side_effect"
         mismatch = True

@@ -6,6 +6,7 @@ report binds the workspace and deliverables by digest, never by raw contents.
 """
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from .lab_callbacks import call, callback_source, complete, export_callbacks
 from .patch_compete import GATE_SET, GateCase, PatchCandidate, compete_patches
 from .provenance import build_provenance_receipt, sha256_canonical_json
 from .repro_export import export_repro_test_package
@@ -50,22 +52,31 @@ class CustomCounterfactualLab:
             raise ValueError("repo_root must be a directory")
         object.__setattr__(self, "repo_root", root)
 
-    def _trial(self, source, changes):
+    async def _trial_async(self, source, changes, overrides=None):
         with TemporaryDirectory(prefix="ab_trial_") as scratch:
             ws = Path(scratch) / "workspace"
             _copy_isolated(source, ws)
-            self.apply_intervention(ws, deepcopy(changes))
-            value = self.read_deliverable(ws)
+            for rel, content in (overrides or {}).items():
+                path = ws / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+            await call(self.apply_intervention, ws, deepcopy(changes))
+            value = await call(self.read_deliverable, ws)
             digest = _digest(value)
-            verdict = self.check_rule(value)
+            verdict = await call(self.check_rule, value)
             if (not isinstance(verdict, tuple) or len(verdict) != 2
                     or not isinstance(verdict[0], bool) or not isinstance(verdict[1], str)):
                 raise TypeError("check_rule must return (bool, str)")
             detail = sanitize_text(verdict[1], workspace_root=ws)[0]
             return {"passed": verdict[0], "detail": detail, "deliverable_sha256": digest}
 
-    def run(self, intervention: dict, *, max_trials: int = 64) -> dict[str, Any]:
-        """Validate failure → success → same failure and reduce successful changes.
+    async def run_async(self, intervention: dict, **options) -> dict[str, Any]:
+        """Keep the caller's event loop responsive during filesystem and ddmin work."""
+        return await asyncio.to_thread(self.run, intervention, **options)
+
+    def run(self, intervention: dict, *, max_trials: int = 64, mode: str = "fix",
+            repeats: int = 1) -> dict[str, Any]:
+        """Verify failure → success → same failure, or the inverse for break mode.
 
         max_trials limits the ddmin probes in addition to the three state checks.
         Verify the unsigned receipt against the returned report minus 'receipt'.
@@ -73,36 +84,55 @@ class CustomCounterfactualLab:
         if not isinstance(intervention, dict) or not intervention or not all(
                 isinstance(k, str) and k.strip() for k in intervention):
             raise ValueError("Provide a nonempty dict with named factors")
-        if type(max_trials) is not int or max_trials < 1:
-            raise ValueError("max_trials must be a positive integer")
+        if mode not in ("fix", "break"):
+            raise ValueError("mode must be fix or break")
+        if type(repeats) is not int or repeats < 1 or repeats > 100:
+            raise ValueError("repeats must be an integer in [1, 100]")
+        if type(max_trials) is not int or max_trials < repeats:
+            raise ValueError("max_trials must allow at least one complete repeat group")
         with TemporaryDirectory(prefix="ab_lab_") as scratch:
             src = Path(scratch) / "pristine"
             _copy_isolated(self.repo_root, src)
             files = snapshot_tree(src)
-            baseline = self._trial(src, {})
-            intervened = self._trial(src, intervention)
             stable = True
+            observed = []
+            target = mode == "fix"
+
+            def measure(changes, phase):
+                nonlocal stable
+                samples = [complete(self._trial_async(src, changes)) for _ in range(repeats)]
+                consistent = all(sample == samples[0] for sample in samples)
+                stable &= consistent
+                observed.append(dict(phase=phase, factors=sorted(changes), consistent=consistent,
+                                     passed=sum(row["passed"] for row in samples),
+                                     digests=[row["deliverable_sha256"] for row in samples]))
+                return samples[0]
+
+            baseline = measure({}, "baseline")
+            intervened = measure(intervention, "intervention")
 
             def probe(keys):
                 nonlocal stable
-                trial = self._trial(src, {key: intervention[key] for key in keys})
+                trial = measure({key: intervention[key] for key in keys}, "ddmin")
                 if not keys:
                     stable &= trial == baseline
                 elif len(keys) == len(intervention):
                     stable &= trial == intervened
-                return trial["passed"]
+                return trial["passed"] is target
 
-            reduction = ddmin_factors(list(intervention), probe, max_trials=max_trials)
-            withdrawn = self._trial(src, {})
+            reduction = ddmin_factors(list(intervention), probe, max_trials=max_trials // repeats)
+            withdrawn = measure({}, "withdrawal")
             after = Path(scratch) / "after"
             _copy_isolated(self.repo_root, after)
             if snapshot_tree(after) != files or snapshot_tree(src) != files:
                 raise RuntimeError("Workspace changed outside the trial")
 
-        if baseline["passed"]:
-            reason = "baseline_already_passed"
-        elif not intervened["passed"]:
-            reason = "intervention_failed"
+        if any(not group["consistent"] for group in observed):
+            reason = "unstable_repeats"
+        elif baseline["passed"] is target:
+            reason = "baseline_already_passed" if target else "baseline_already_failed"
+        elif intervened["passed"] is not target:
+            reason = "intervention_failed" if target else "intervention_did_not_break"
         elif baseline["deliverable_sha256"] == intervened["deliverable_sha256"]:
             reason = "inconsistent_rule"
         elif baseline != withdrawn:
@@ -116,6 +146,8 @@ class CustomCounterfactualLab:
         report = {
             "status": "confirmed" if not reason else "missing_fact", "confirmed": not reason,
             "reason": reason, "baseline": baseline, "intervened": intervened, "withdrawn": withdrawn,
+            "mode": mode, "repeats": repeats, "trials_executed": len(observed) * repeats,
+            "observations": observed,
             "minimal_factors": reduction["minimal_factors"] if not reason else [], "ddmin": reduction,
             "source_sha256": sha256_canonical_json(files), "intervention_sha256": _digest(intervention),
         }
@@ -128,7 +160,7 @@ class CustomCounterfactualLab:
             ws = Path(scratch) / "workspace"
             _copy_isolated(self.repo_root, ws)
             before = snapshot_tree(ws)
-            self.apply_intervention(ws, deepcopy(intervention))
+            complete(call(self.apply_intervention, ws, deepcopy(intervention)))
             after = snapshot_tree(ws)
             if before.keys() - after.keys():
                 raise ValueError("Patch candidates cannot represent file deletions")
@@ -144,21 +176,34 @@ class CustomCounterfactualLab:
         """Check executable patches against normal, incident, anti-lazy and mutation controls."""
         if {case.gate for case in cases} != GATE_SET:
             raise ValueError("Supply all four gates: regression, repro, anti_lazy and mutation")
-        return compete_patches(self.repo_root, script_rel, candidates, cases, **options)
+        def verify(overrides):
+            return complete(self._trial_async(self.repo_root, {}, overrides))
 
-    def export_pytest(self, output_dir: Path | str, *, script_rel: str, assertions: list[dict],
+        source = callback_source(self) if options.get("export_dir") else ""
+        return compete_patches(self.repo_root, script_rel, candidates, cases, _candidate_check=verify,
+                               _callback_source=source, **options)
+
+    def export_pytest(self, output_dir: Path | str, *, script_rel: str | None = None,
+                      assertions: list[dict] | None = None,
                       name: str = "counterfactual", **options):
-        """Export an independent guard for the current project using explicit script assertions.
+        """Embed trusted callbacks and optionally run explicit script assertions first.
 
-        The guard does not embed the intervention. Set AGENTBISECT_TARGET_REPO
-        to a corrected checkout when running it. For an unpatched source, set
-        run_self_check=False or expect the self-check to report the defect.
+        Use public Python functions only. The guard applies no repair and checks
+        a fresh copy of the current checkout using the original rule.
         """
         out = Path(output_dir).resolve()
         if out.is_relative_to(self.repo_root) or self.repo_root.is_relative_to(out):
             raise ValueError("Choose an output directory separate from the project")
-        result = export_repro_test_package(name=name, repo_path=self.repo_root, output_dir=out,
-                                           script_rel=script_rel, assertions=assertions, **options)
+        source = callback_source(self)
+        if script_rel is None and assertions is None:
+            result = export_callbacks(self, out, name, source, **options)
+        elif script_rel and assertions:
+            result = export_repro_test_package(name=name, repo_path=self.repo_root, output_dir=out,
+                                               script_rel=script_rel, assertions=assertions,
+                                               _callback_source=source, **options)
+        else:
+            raise ValueError("Supply both script_rel and assertions or neither")
+        result["callbacks_preserved"] = True
         result["receipt"] = build_provenance_receipt(
             subject_name="regression.json", report_payload=result, repro_test_files=[result["test_file"]])
         return result

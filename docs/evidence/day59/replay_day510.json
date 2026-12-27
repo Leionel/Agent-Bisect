@@ -1,0 +1,174 @@
+{
+  "scenarios": [
+    {
+      "scenario_id": "A1_workspace_20_files",
+      "kind": "workspace_files",
+      "status": "found",
+      "original_count": 20,
+      "minimized_count": 2,
+      "reduction_ratio": 0.9,
+      "minimal_files": [
+        "configs/tax_rules.json",
+        "modules/invoice_calc.py"
+      ],
+      "expected_minimal_files": [
+        "configs/tax_rules.json",
+        "modules/invoice_calc.py"
+      ],
+      "exact_match": true,
+      "trials": 28,
+      "cache_hits": 33,
+      "verified_1_minimal": true,
+      "reverse_drop_verified": true,
+      "budget_exhausted": false,
+      "writes_original_repo": false,
+      "original_repo_unchanged": true,
+      "elapsed_s": 1.1933,
+      "bundle_verification": {
+        "zip_created": true,
+        "zip_size_bytes": 9053,
+        "zip_entry_count": 7,
+        "zip_entries": [
+          "README.md",
+          "artifacts/configs/tax_rules.json",
+          "artifacts/modules/invoice_calc.py",
+          "artifacts/runner.py",
+          "provenance_receipt.json",
+          "repro_verify.py",
+          "summary.json"
+        ],
+        "provenance_valid": true,
+        "repro_verify_exit": 0,
+        "replay": {
+          "status": "ok",
+          "scope": "trusted_python_exit",
+          "reproduced": true,
+          "negative_control_passed": true,
+          "reverse_drop_count": 2,
+          "expected_exit": 17,
+          "kind": "workspace_files",
+          "artifact_count": 3,
+          "statement_digest": "464b4f408fe552d0bc7788d7ba8773132828c09eb047c2ecfc1c9d6b835badd7"
+        },
+        "repro_verify_stdout": "{\"status\": \"ok\", \"scope\": \"trusted_python_exit\", \"reproduced\": true, \"negative_control_passed\": true, \"reverse_drop_count\": 2, \"expected_exit\": 17, \"kind\": \"workspace_files\", \"artifact_count\": 3, \"statement_digest\": \"464b4f408fe552d0bc7788d"
+      }
+    },
+    {
+      "scenario_id": "A2_large_context_32k_chars",
+      "kind": "text_context",
+      "granularity": "paragraph",
+      "status": "found",
+      "original_units": 52,
+      "minimized_units": 2,
+      "unit_reduction_ratio": 0.9615,
+      "original_chars": 32511,
+      "minimized_chars": 361,
+      "char_reduction_ratio": 0.9889,
+      "original_approx_tokens": 8127,
+      "minimized_approx_tokens": 90,
+      "token_reduction_ratio": 0.9889,
+      "token_estimate_method": "chars_div_4_approx",
+      "kept_indices": [
+        10,
+        38
+      ],
+      "expected_kept_indices": [
+        10,
+        38
+      ],
+      "exact_match": true,
+      "trials": 35,
+      "cache_hits": 41,
+      "verified_1_minimal": true,
+      "reverse_drop_verified": true,
+      "budget_exhausted": false,
+      "elapsed_s": 0.0016,
+      "bundle_verification": {
+        "zip_created": true,
+        "zip_size_bytes": 8202,
+        "zip_entry_count": 5,
+        "zip_entries": [
+          "README.md",
+          "artifacts/minimized_context.txt",
+          "provenance_receipt.json",
+          "repro_verify.py",
+          "summary.json"
+        ],
+        "provenance_valid": true,
+        "repro_verify_exit": 0,
+        "replay": {
+          "status": "ok",
+          "scope": "ordered_text",
+          "reproduced": true,
+          "negative_control_passed": true,
+          "reverse_drop_count": 2,
+          "expected_exit": null,
+          "kind": "text_context",
+          "artifact_count": 1,
+          "statement_digest": "22aa5cd0bee54ae6dbb4f02c9ed80255965c0aee095c9dac1bad6b70aef1a9ea"
+        },
+        "repro_verify_stdout": "{\"status\": \"ok\", \"scope\": \"ordered_text\", \"reproduced\": true, \"negative_control_passed\": true, \"reverse_drop_count\": 2, \"expected_exit\": null, \"kind\": \"text_context\", \"artifact_count\": 1, \"statement_digest\": \"22aa5cd0bee54ae6dbb4f02c9ed8025"
+      }
+    },
+    {
+      "scenario_id": "A3_step_sequence_72_steps",
+      "kind": "step_sequence",
+      "status": "found",
+      "original_count": 72,
+      "minimized_count": 3,
+      "reduction_ratio": 0.9583,
+      "kept_step_indices": [
+        9,
+        37,
+        65
+      ],
+      "expected_step_indices": [
+        9,
+        37,
+        65
+      ],
+      "exact_match": true,
+      "trials": 59,
+      "cache_hits": 51,
+      "verified_1_minimal": true,
+      "reverse_drop_verified": true,
+      "budget_exhausted": false,
+      "elapsed_s": 0.0008,
+      "bundle_verification": {
+        "zip_created": true,
+        "zip_size_bytes": 8271,
+        "zip_entry_count": 5,
+        "zip_entries": [
+          "README.md",
+          "artifacts/minimized_steps.json",
+          "provenance_receipt.json",
+          "repro_verify.py",
+          "summary.json"
+        ],
+        "provenance_valid": true,
+        "repro_verify_exit": 0,
+        "replay": {
+          "status": "ok",
+          "scope": "ordered_actions",
+          "reproduced": true,
+          "negative_control_passed": true,
+          "reverse_drop_count": 3,
+          "expected_exit": null,
+          "kind": "step_sequence",
+          "artifact_count": 1,
+          "statement_digest": "d927773123fc29d04d37f8035a510daf3619a1aa08c69581d72c6301e6094d0d"
+        },
+        "repro_verify_stdout": "{\"status\": \"ok\", \"scope\": \"ordered_actions\", \"reproduced\": true, \"negative_control_passed\": true, \"reverse_drop_count\": 3, \"expected_exit\": null, \"kind\": \"step_sequence\", \"artifact_count\": 1, \"statement_digest\": \"d927773123fc29d04d37f8035a5"
+      }
+    }
+  ],
+  "summary": {
+    "total_scenarios": 3,
+    "all_exact_match": true,
+    "all_verified_1_minimal": true,
+    "all_reverse_drop_verified": true,
+    "all_repro_verify_exit_zero": true,
+    "all_provenance_valid": true,
+    "mean_reduction_ratio": 0.9491
+  }
+}

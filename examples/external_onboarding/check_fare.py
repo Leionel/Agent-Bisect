@@ -40,7 +40,7 @@ async def investigate():
         async def stream(self, messages, **kwargs):
             yield await self.invoke(messages, **kwargs)
 
-    fixed = Path(shutil.copytree("buggy", "fixed")) / "fare.py"
+    fixed = Path(shutil.copytree("buggy", "fixed")) / "handoff.py"
     fixed.write_text(fixed.read_text("utf8").replace('{"units": request["units"]}', 'dict(request)'),
                      encoding="utf8")
     store = RunStore(Path("records"))
@@ -48,8 +48,11 @@ async def investigate():
     for variant in ("buggy", "fixed"):
         ws = Path("receipts") / variant
         ws.mkdir(parents=True)
-        (ws / "request.json").write_text('{"age": 11, "units": 3}', encoding="utf8")
-        handlers = runpy.run_path(str(Path(variant) / "fare.py"))
+        project = Path(variant)
+        child = json.loads((project / "requests.json").read_bytes())[0]
+        (ws / "request.json").write_text(json.dumps(child), encoding="utf8")
+        handlers = {name: runpy.run_path(str(project / file))[name]
+                    for name, file in (("collect", "handoff.py"), ("bill", "billing.py"))}
         thread = uuid4().hex
         parent = None
         runs = []

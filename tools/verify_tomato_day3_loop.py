@@ -28,10 +28,9 @@ from typing import Any
 from agentbisect.behavior_memory import BehaviorMemoryStore, BehaviorRule
 from agentbisect.ci_gate import run_ci_gate
 from agentbisect.evolution_gate import EvolutionVerificationGate, PendingSkillChange
-from agentbisect.investigator import InvestigationStore
+from agentbisect.investigator import InvestigationStore, verify_candidate_fix
 from agentbisect.patch_compete import GateCase, PatchCandidate, compete_patches
 from agentbisect.repro_export import export_repro_test_package
-from agentbisect.runs import RunStore
 from agentbisect.shadow_replay import ShadowDryRunLedger
 from agentbisect.swarm_bridge import import_swarm_trajectory_archive
 
@@ -384,20 +383,22 @@ def run_tomato_day3_loop(
             "复核 tomato-reviewer 截断缓存故障：比较原版、强制重下与校验按需刷新，保护正常缓存复用并导出回归与 RSI 评测题。",
             repo_root=repo,
             script_rel="run_cases.py",
+            script_args=["truncated"],
             auto_intake=True,
             swarm_context=parsed,
         )
         inv_id = created["inv_id"]
 
-        # Record real RunStore trial evidence for counterfactual confirmation
-        rs = RunStore(out / "inv_store")
-        run_id = rs.start_run(
-            project="tomato-reviewer",
-            session_id="sess-tomato-day3",
-            origin="counterfactual",
-            metadata={"verified_by": "isolated_patch_compete", "bug_commit": bug_commit},
-        )
-        rs.finish_run(run_id, output={"truncated_fixed": True, "healthy_reused": True, "reverse_reproduced": True})
+        # The investigation owns all three executions. A code replacement is
+        # evidence for this counterfactual, not a minimal single-input proof.
+        expected = "MODE=truncated\nDOWNLOADS=1\nEMPTY=False\nBODY=RST body for PEP 0002 (fetched-v2)"
+        verification = verify_candidate_fix(inv_store, inv_id, {
+            "candidate_overrides": {"pep_cache.py": _PEP_CACHE_VALIDATE},
+            "assertions": [{"kind": "returncode", "equals": 0}, {"kind": "stdout_equals", "text": expected}],
+        })["verification"]
+        assert verification["verified"] and verification["reverse_reproduced"], verification
+        evidence = {phase: verification[f"{phase}_run_id"] for phase in ("baseline", "fixed", "reverse")}
+        assert len(set(evidence.values())) == 3
 
         # Host downloader attribution refuted; cache validity root cause confirmed with reversal
         inv_store.upsert_hypothesis(
@@ -407,7 +408,7 @@ def run_tomato_day3_loop(
                 "statement": "[JiuwenSwarm 初诊 · completeness] 下载工具异常导致 PEP 0002 报告数据缺失。",
                 "prediction": "更换下载工具即可恢复",
                 "status": "refuted",
-                "evidence_ref": run_id,
+                "evidence_ref": evidence["fixed"],
                 "reverse_checked": False,
                 "claim_minimal": False,
             },
@@ -419,9 +420,11 @@ def run_tomato_day3_loop(
                 "statement": "缓存有效性检查缺失导致空/截断与过期缓存被直接返回；原下载工具正常无需修改。",
                 "prediction": "校验缓存非空与 TTL 后缺失/截断/过期自动刷新，完好缓存复用（0 次下载）；撤回补丁后故障复发。",
                 "status": "confirmed",
-                "evidence_ref": run_id,
-                "reverse_checked": True,
-                "claim_minimal": True,
+                "evidence_ref": evidence["fixed"],
+                "control_ref": evidence["baseline"],
+                "reverse_ref": evidence["reverse"],
+                "expected_stdout": expected,
+                "claim_minimal": False,
             },
         )
 
@@ -652,6 +655,7 @@ def run_tomato_day3_loop(
 
     report = {
         "passed": True,
+        "verification_runs": evidence,
         "scenario": "openJiuwen/agent-store -> community/tomato-reviewer (offline local mirror of b01d9578)",
         "shadow_guard": shadow_summary,
         "evidence_card": {

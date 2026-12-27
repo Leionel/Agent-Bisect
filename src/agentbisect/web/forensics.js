@@ -242,8 +242,18 @@ function traceReview(grid,load){
   async function analyze(){
     p.result.replaceChildren()
     const r=await load('upstream',{record:JSON.parse(input.value)})
+    const d=r.disagreement
+    const experiment=d?.recommended_experiment
+    const verdict={disagreement_requires_intervention:'定位有分歧',consensus:'两条线索一致 · 待验证',single_locator_candidate:'仅一条线索',insufficient_evidence:'证据不足'}
+    const comparison=d?`<div class="fx-stats" aria-label="定位线索对照">
+      ${d.locators.slice(0,2).map(x=>`<div><small>${x.locator==='signal'?'错误信号 · signal':'输入来源 · upstream'}</small>
+        <strong>${x.top_step?'第 '+esc(x.top_step)+' 步':'未定位'}</strong>
+        <span>${esc(x.top_agent||'无有效线索')}</span></div>`).join('')}
+      <div><small>建议下一步</small><strong>${experiment?'仅改第 '+esc(experiment.step)+' 步':d.agreed_step?'复核第 '+esc(d.agreed_step)+' 步':'补充证据'}</strong><span>尚未执行干预</span></div>
+    </div>${experiment?`<div class="fx-candidate"><strong>低成本对照 · 只改一处</strong>
+      <span>${esc(experiment.description)}</span><small>${esc(experiment.assumption)}</small></div>`:`<p>${esc(d.rationale)}</p>`}`:''
     p.result.innerHTML=`<div class="fx-line"><h3>${r.step_count} 步 · ${r.candidates.length} 个候选</h3>
-      ${pill(r.candidates.length?'待干预验证':'证据不足','yellow')}</div>`+
+      ${pill(verdict[d?.status]||(r.candidates.length?'待干预验证':'证据不足'),'yellow')}</div>`+comparison+
       (r.candidates.length?r.candidates.map(c=>`<div class="fx-candidate"><strong>第 ${c.step} 步 · ${esc(c.actor)}</strong>
       <small>线索来自第 ${c.observed_at} 步。${esc(c.reason)}。</small>
       <span>建议验证　${esc(c.next_test)}</span></div>`).join(''):`<p>${esc(r.next_test)}</p>`)+
@@ -260,16 +270,52 @@ function traceReview(grid,load){
 }
 
 const swarmLabels={baseline:'原始事故',origin:'只修 collector',guard:'只修 reviewer',combined:'联合修复',withdrawn:'撤销修复',refuse:'一律拒答'}
-const swarmRoles={origin:'引入错误',propagator:'被动传播',missed_guard:'防线失守',clean:'正常'}
+const swarmRoles={origin:'引入错误',propagator:'被动传播',missed_guard:'防线失守',clean:'正常',unresolved:'证据不足'}
 const swarmOutcomes={unsafe:'错误交付',correct:'正确交付',blocked:'拦截，未交付'}
 const yuan=n=>n.toLocaleString('zh-CN',{maximumFractionDigits:2})+' 元'
 
+function trajectoryEvidence({nodes,svg,dag,trajectory:t,status,reason,mode,reverse_checked:reversed}){
+  if(!t||!['missing_fact','confirmed'].includes(status)||!Array.isArray(dag?.edges)||
+     dag.nodes?.length!==nodes.length||status==='confirmed'&&(!reversed||!t.matched_spans&&t.source==='swarm_archive')||
+     status==='missing_fact'&&nodes.some(n=>n.role!=='unresolved'))throw Error('轨迹证据不完整。')
+  const verified=status==='confirmed'
+  const message=verified?'已逐步验证检查点、单步修复和撤销结果。':
+    reason==='archive_integrity_unverified'?'归档校验未通过，仅展示可读取的节点。请重新导出完整轨迹。':
+    '归档只记录调用关系。要验证谁引入错误，请在本地 SDK 中关联 RunStore 检查点和业务校验规则。'
+  const ids=new Map(dag.nodes.map((n,i)=>[n.id,i+1]))
+  const parents=new Map()
+  for(const {source,target} of dag.edges){
+    if(!ids.has(source)||!ids.has(target))throw Error('轨迹连线与节点不符。')
+    if(!parents.has(target))parents.set(target,[])
+    parents.get(target).push('#'+ids.get(source))
+  }
+  const row=(n,i)=>`<tr><th scope="row">#${i+1}　${esc(n.name)}</th>
+    <td>${parents.get(dag.nodes[i].id)?.join('、')||'—'}</td>
+    <td>${n.evidence?.has_error?'<span class="fx-miss">有错误记录</span>':esc(swarmRoles[n.role])}</td>
+    <td><code>${esc(n.span_id||n.run_id||'—')}</code></td></tr>`
+  return `<div class="fx-line">${pill(mode==='archive'?'本地归档':'轨迹分析')}
+    <b>${nodes.length} 个节点 · ${dag.edges.length} 条关联</b>${pill(verified?'已验证':'归因证据不足',verified?'green':'yellow')}</div>
+    <p>${message}</p>
+    ${t.excluded_running?`<small>已排除 ${esc(t.excluded_running)} 条运行中记录。</small>`:''}
+    ${dag.cycle_broken?'<small>检测到循环引用，图中已断开回边。</small>':''}
+    ${nodes.length>40?'<small>图中优先展示 40 个节点，下表列出全部记录。</small>':''}
+    ${img(svg,'轨迹关系图，共 '+nodes.length+' 个节点')}
+    <details ${nodes.length<=8?'open':''}><summary>逐步检查轨迹与上游来源</summary>
+      <div class="fx-scroll" tabindex="0" role="region" aria-label="轨迹节点">
+      <table class="fx-matrix"><thead><tr><th>步骤</th><th>上游</th><th>证据</th><th>Span 或运行编号</th></tr></thead>
+      <tbody>${nodes.map(row).join('')}</tbody></table></div>
+    </details>`
+}
+
 export function swarmEvidence(data,action){
   const {mode,svg,nodes,variants,candidates,recommendation,runtime,reverse_checked:reversed}=data
+  if(mode!==({run:'executed',read:'recorded',archive:'archive'})[action]||!svg||!Array.isArray(nodes)||
+     !nodes.length||nodes.some(n=>!Object.hasOwn(swarmRoles,n.role))||
+     (mode!=='archive'&&runtime?.live_calls!==0))throw Error('轨迹证据不完整或来源不符。')
+  if(mode==='archive'||!variants)return trajectoryEvidence(data)
   const ids=['baseline','origin','guard','combined','withdrawn']
   const trials=ids.map(id=>variants.find(v=>v.id===id))
-  if(mode!==(action==='run'?'executed':'recorded')||runtime.live_calls!==0||!svg||nodes.length!==5||
-    nodes.some(n=>!Object.hasOwn(swarmRoles,n.role))||
+  if(nodes.some(n=>n.role==='unresolved')||
     trials.some(v=>!v||!Number.isFinite(v.total)||!Number.isFinite(v.expected)||v.run_ids?.length!==nodes.length||
       !v.run_ids.every(run=>typeof run==='string'&&run.length>0)||typeof v.source_clean!=='boolean'||
       !Object.hasOwn(swarmOutcomes,v.outcome)||v.delivered!==(v.outcome!=='blocked'))){
@@ -302,6 +348,7 @@ export function swarmEvidence(data,action){
   const label=id=>esc(swarmLabels[id]||id||'暂无')
   return `<div class="fx-line">${pill(mode==='executed'?'本机实测':'预录回看',mode==='executed'?'green':'')}
       <span>原版将应报的 <b>${yuan(base.expected)}</b> 报成了 <b class="fx-miss">${yuan(base.total)}</b>。选择方案，对比修复和撤销的结果。</span></div>
+    ${data.trajectory?.verified_runs?`<small>已复核 ${esc(data.trajectory.verified_runs)} 组 Rail 输入与输出，${data.trajectory.verified_host_spans?'匹配 '+esc(data.trajectory.verified_host_spans)+' 条宿主轨迹。':'本轮未启用 Swarm 宿主。'}</small>`:''}
     <span class="fx-swarm-hint">左右滑动查看完整的事故因果图</span>${img(svg,alt)}
     <div class="fx-swarm-options" role="group" aria-label="对比修复方案">${actions.join('')}</div>
     <div aria-live="polite">${results.join('')}</div>
@@ -316,24 +363,35 @@ export function swarmEvidence(data,action){
 }
 
 function swarmReview(grid,load){
-  const p=panel(grid,'','采购简报的金额为什么对不上？','',
-    '<small>5 个智能体 · 不调用在线模型</small>'+btn('read','恢复预录')+btn('run','本机重跑',true),true)
+  const p=panel(grid,'','多智能体轨迹复查','',
+    files('.jsonl,.zip','导入 Swarm 轨迹')+btn('read','恢复预录')+btn('run','重跑采购示例',true),true)
   p.result.closest('section').classList.add('fx-evidence','fx-swarm')
   const status=p.find('[role=status]'), read=p.find('[data-fx="read"]'), run=p.find('[data-fx="run"]')
+  const upload=p.find('input[type=file]')
+  upload.title='JiuwenSwarm v3 · .trajectory.zip 或 .trajectory.jsonl · 最大 1.4 MiB'
   read.hidden=true
   function select(id){
     p.result.querySelectorAll('[data-swarm-select]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.swarmSelect===id)))
     p.result.querySelectorAll('[data-swarm-result]').forEach(el=>el.hidden=el.dataset.swarmResult!==id)
   }
-  async function show(action){
+  async function show(action,file){
     if(run.disabled)return
-    read.disabled=run.disabled=true
+    read.disabled=run.disabled=upload.disabled=true
     status.className=''
     status.innerHTML=action==='run'
       ? '<progress aria-label="正在重跑"></progress> 正在本机隔离环境重跑五轮。'+(p.result.childElementCount?'完成前仍可查看已有结果。':'')
-      : '正在读取预录证据…'
+      : action==='archive'?'正在本地校验归档…':'正在读取预录证据…'
     try{
-      const data=await load('swarm',{action})
+      const body={action}
+      if(file){
+        if(!file.size||file.size>1468006)throw Error('请选择非空、最多 1.4 MiB 的归档。更大文件可用 causal-roles --from-archive 读取。')
+        if(!/\.(zip|jsonl)$/i.test(file.name))throw Error('请选择 .trajectory.zip 或 .trajectory.jsonl 文件。')
+        const bytes=new Uint8Array(await file.arrayBuffer())
+        let content=''
+        for(let i=0;i<bytes.length;i+=8192)content+=String.fromCharCode(...bytes.subarray(i,i+8192))
+        body.archive_base64=btoa(content)
+      }
+      const data=await load('swarm',body)
       const selected=p.find('[data-swarm-select][aria-pressed=true]')?.dataset.swarmSelect
       p.result.innerHTML=swarmEvidence(data,action)
       if(action==='run'&&data.zip){
@@ -353,11 +411,16 @@ function swarmReview(grid,load){
       status.className='fx-error'
       status.textContent=(action==='run'?'重跑失败。':'读取失败。')+err.message+(p.result.childElementCount?' 下方仍是上次结果。':'')
     }finally{
-      read.disabled=run.disabled=false
+      read.disabled=run.disabled=upload.disabled=false
     }
   }
   p.on('read',()=>show('read'))
   p.on('run',()=>show('run'))
+  upload.onchange=()=>{
+    const file=upload.files[0]
+    upload.value=''
+    if(file)show('archive',file)
+  }
   show('read')
 }
 
@@ -367,11 +430,20 @@ function causalWorkspace(grid,load){
   nav.setAttribute('role','group')
   nav.setAttribute('aria-label','选择调试方式')
   grid.append(nav)
+  const params=new URLSearchParams(location.hash.slice(1))
+  async function minimize(el,fn){
+    el.textContent='正在读取缩减工具…'
+    try{
+      const {mountMinimizer}=await import('./minimizer.js')
+      mountMinimizer(el,fn,params,{esc,pct,pill,save})
+    }catch(err){
+      el.textContent='缩减工具未能加载，请重试。'
+    }
+  }
   const modes=[
     ['外部实测',trialReview],['Swarm 四角色事故',swarmReview],['追查 Agent',traceReview],
-    ['分叉演练',(root,fn)=>debug(root,fn,false)],['分析文件',imports]
+    ['最小复现缩减',minimize],['分叉演练',(root,fn)=>debug(root,fn,false)],['分析文件',imports]
   ]
-  const params=new URLSearchParams(location.hash.slice(1))
   const sections=modes.map(([label,render])=>{
     const b=document.createElement('button'), el=document.createElement('div')
     b.type='button'
@@ -380,10 +452,11 @@ function causalWorkspace(grid,load){
     el.className='fx-grid fx-wide'
     grid.append(el)
     b.onclick=()=>{
-      const swarm=render===swarmReview
-      if(swarm!==(params.get('case')==='swarm')){
-        if(swarm)params.set('case','swarm')
+      const selected=render===swarmReview?'swarm':render===minimize?'minimize':''
+      if((selected||['swarm','minimize'].includes(params.get('case')))&&selected!==(params.get('case')||'')){
+        if(selected)params.set('case',selected)
         else params.delete('case')
+        if(selected!=='minimize')params.delete('inv_id')
         history.replaceState(history.state,'','#'+params)
       }
       for(const other of sections){
@@ -394,7 +467,8 @@ function causalWorkspace(grid,load){
     }
     return {b,el}
   })
-  sections[params.get('case')==='swarm'?1:0].b.click()
+  const active=params.get('case')==='swarm'?swarmReview:params.get('case')==='minimize'?minimize:trialReview
+  sections[modes.findIndex(([,render])=>render===active)].b.click()
 }
 
 function debug(grid,load,offline){

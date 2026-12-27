@@ -8,10 +8,8 @@ from __future__ import annotations
 
 import difflib
 import hashlib
-import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -396,6 +394,7 @@ def export_compete_pytest(
     suite_name: str = "l4_winner_gates",
     run_self_check: bool = True,
     mode: str = "continuous_regression",
+    _callback_source: str = "",
 ) -> dict[str, Any]:
     """Export standalone zero-AgentBisect-import 4-gate pytest + unified diff for a winner."""
     if mode not in EXPORT_MODES:
@@ -429,6 +428,9 @@ def export_compete_pytest(
 
     test_file = target_dir / f"test_{suite_name}.py"
     code = render_compete_pytest(suite_name=suite_name, script_rel=norm_script, cases=cases, mode=mode)
+    if _callback_source:
+        code += "\n    _verify_callbacks(tmp_path)\n\n" + _callback_source
+        compile(code, test_file.name, "exec")
     test_file.write_text(code, encoding="utf-8")
 
     self_check: dict[str, Any] = {"ran": False, "returncode": None, "passed": False, "output": ""}
@@ -469,10 +471,13 @@ def export_compete_pytest(
             "output": ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()[-1000:],
         }
 
-    check_tmp.cleanup()
-    return {
+    result = {
         "mode": mode,
         "winner": winner_name,
+        "verified_hashes": {
+            rel: hashlib.sha256((winner / rel).read_bytes()).hexdigest()
+            for rel in sorted(set(winner_overrides) | {norm_script})
+        } if self_check.get("passed") else {},
         "suite_name": suite_name,
         "export_dir": str(target_dir),
         "test_file": str(test_file),
@@ -480,6 +485,8 @@ def export_compete_pytest(
         "zero_agentbisect_import": "agentbisect" not in code,
         "self_check": self_check,
     }
+    check_tmp.cleanup()
+    return result
 
 
 def compete_patches(
@@ -494,6 +501,8 @@ def compete_patches(
     suite_name: str = "l4_winner_gates",
     run_self_check: bool = True,
     check_anti_gaming: bool = True,
+    _candidate_check=None,
+    _callback_source: str = "",
 ) -> dict[str, Any]:
     """Run all patch candidates through the 4 adversarial gates in isolated copies."""
     if repeat < 1 or repeat > 10:
@@ -625,6 +634,15 @@ def compete_patches(
             ag_msg = f"anti_gaming_blocked: {', '.join(ag_rules)}"
             rejection_reason = f"{ag_msg} | {rejection_reason}" if rejection_reason else ag_msg
 
+        callback_checks = []
+        if _candidate_check:
+            callback_checks = [_candidate_check(overrides) for _ in range(repeat)]
+            ok = all(c["passed"] and c == callback_checks[0] for c in callback_checks)
+            checks_map["custom_rule"] = "pass" if ok else "fail"
+            if not ok:
+                passed_all_present = passed_all_four = False
+                rejection_reason = "custom_rule_failed" + (f" | {rejection_reason}" if rejection_reason else "")
+                verdict_findings.append({"kind": "custom_rule_failed"})
         verdict = build_verdict(
             checks=checks_map,
             findings=verdict_findings,
@@ -636,6 +654,7 @@ def compete_patches(
             "name": cand.name,
             "kind": cand.kind,
             "description": cand.description,
+            **({"callback_checks": callback_checks} if callback_checks else {}),
             "modified_files": sorted(overrides.keys()),
             "patch_sha256": patch_sha,
             "diff": diff_text,
@@ -698,7 +717,7 @@ def compete_patches(
             norm_cases,
             export_dir,
             suite_name=suite_name,
-            mode=export_mode,
+            mode=export_mode, _callback_source=_callback_source,
             run_self_check=run_self_check,
         )
 

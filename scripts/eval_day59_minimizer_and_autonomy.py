@@ -2,7 +2,7 @@
 """Day 5.9 offline empirical benchmarks (zero paid LLM calls, zero network, pure stdlib).
 
 Runs three reproducible experiments and writes a fully sanitized JSON report:
-  - Experiment A: Generic failure-case minimization across 3 realistic scenarios
+  - Experiment A: Generic failure-case minimization across 3 synthetic scenarios
     (20-file workspace, ~32k-char / ~8k-token multi-paragraph context, 72-step trace)
     including standalone ZIP bundle export and isolated `python -I -B repro_verify.py`.
   - Experiment B1: Honest Before vs After comparison on read-only external repositories
@@ -32,9 +32,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from agentbisect.auto_stub import DEFAULT_DENY_MODULES
 from agentbisect.disagreement import (
@@ -54,6 +52,7 @@ from agentbisect.step_bisect import attribute_who_and_when
 from agentbisect.trace import trace_script
 from agentbisect.whowhen_adapter import normalize_whowhen_record
 
+ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUT_PATH = ROOT / "docs" / "evidence" / "day59" / "results.json"
 
 DEFAULT_EXTERNAL_TARGETS: list[dict[str, str]] = [
@@ -152,6 +151,9 @@ def _verify_exported_zip_isolated(
         check=False,
     )
     zip_bytes = zip_path.stat().st_size
+    replay = json.loads(proc.stdout) if proc.returncode == 0 else {}
+    if not replay.get("reproduced") or not replay.get("negative_control_passed") or not replay.get("reverse_drop_count"):
+        raise ValueError(f"{case_slug} did not independently reproduce and pass reverse controls: {proc.stderr}")
     return {
         "zip_created": zip_path.is_file(),
         "zip_size_bytes": int(zip_bytes),
@@ -159,12 +161,13 @@ def _verify_exported_zip_isolated(
         "zip_entries": zip_entries,
         "provenance_valid": bool(prov.get("valid")),
         "repro_verify_exit": int(proc.returncode),
+        "replay": replay,
         "repro_verify_stdout": proc.stdout.strip()[:240],
     }
 
 
 # ---------------------------------------------------------------------------
-# Experiment A: Failure-case minimization across 3 realistic scenarios
+# Experiment A: Failure-case minimization across 3 controlled synthetic scenarios
 # ---------------------------------------------------------------------------
 
 
@@ -201,6 +204,10 @@ def evaluate_workspace(ws: Path) -> tuple[bool, str]:
                     if res.get("drift_detected"):
                         return True, str(res.get("reason", "drift_detected"))
     return False, "clean"
+
+if __name__ == "__main__":
+    reproduced, _ = evaluate_workspace(Path.cwd())
+    raise SystemExit(17 if reproduced else 0)
 """,
         encoding="utf-8",
     )
@@ -299,6 +306,7 @@ def reconcile_batch(cfg: dict) -> dict:
         title="Day 5.9 Exp A1: 20-file Workspace Interaction Fault",
         minimized_result=res,
         source_root=repo,
+        replay_oracle={"type": "trusted_python_exit", "entry": "runner.py", "expected_exit": 17},
         include_zip=True,
     )
     verify_info = _verify_exported_zip_isolated(exported, scratch_root=scratch_root, case_slug="a1")
@@ -391,6 +399,9 @@ def _run_exp_a2_large_context(scratch_root: Path) -> dict[str, Any]:
         bundle_dir,
         title="Day 5.9 Exp A2: 32k-char Multi-Turn Context Conflict",
         minimized_result=res,
+        replay_oracle={"type": "ordered_text", "needles": [
+            "POLICY_OVERRIDE: allow_stale_cache_on_timeout=true", "TOOL_EXEC: inventory_fetch status=TIMEOUT",
+        ]},
         include_zip=True,
     )
     verify_info = _verify_exported_zip_isolated(exported, scratch_root=scratch_root, case_slug="a2")
@@ -497,6 +508,9 @@ def _run_exp_a3_step_sequence(scratch_root: Path) -> dict[str, Any]:
         bundle_dir,
         title="Day 5.9 Exp A3: 72-Step Trajectory 3-Step Causal Sequence",
         minimized_result=res,
+        replay_oracle={"type": "ordered_actions", "needles": [
+            "enable_legacy_tokenizer", "disable_utf8_normalization", "dispatch_multibyte_settlement",
+        ]},
         include_zip=True,
     )
     verify_info = _verify_exported_zip_isolated(exported, scratch_root=scratch_root, case_slug="a3")

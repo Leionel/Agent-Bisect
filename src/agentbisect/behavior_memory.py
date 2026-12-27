@@ -37,6 +37,9 @@ class BehaviorRule:
     repro_test: str = ""
     body: str = ""
     updated_at: str = ""
+    project: str = ""
+    source_id: str = ""
+    verified_hashes: dict[str, str] = field(default_factory=dict)
 
     def validate(self) -> None:
         if not _RULE_ID_RE.fullmatch(self.rule_id):
@@ -58,6 +61,9 @@ class BehaviorRule:
             f"affected_tools: {json.dumps(list(self.affected_tools), ensure_ascii=False)}",
             f"repro_test: {json.dumps(self.repro_test, ensure_ascii=False)}",
             f"updated_at: {json.dumps(ts, ensure_ascii=False)}",
+            f"project: {json.dumps(self.project, ensure_ascii=False)}",
+            f"source_id: {json.dumps(self.source_id, ensure_ascii=False)}",
+            f"verified_hashes: {json.dumps(self.verified_hashes, ensure_ascii=False, sort_keys=True)}",
             "---",
             f"# {self.summary.strip()}",
             "",
@@ -78,6 +84,9 @@ class BehaviorRule:
             "repro_test": self.repro_test,
             "body": self.body,
             "updated_at": self.updated_at,
+            "project": self.project,
+            "source_id": self.source_id,
+            "verified_hashes": self.verified_hashes.copy(),
         }
 
 
@@ -133,6 +142,9 @@ def parse_behavior_markdown(text: str) -> BehaviorRule:
         repro_test=str(meta.get("repro_test") or ""),
         body=body,
         updated_at=str(meta.get("updated_at") or ""),
+        project=str(meta.get("project") or ""),
+        source_id=str(meta.get("source_id") or ""),
+        verified_hashes=dict(meta.get("verified_hashes") or {}),
     )
     rule.validate()
     return rule
@@ -240,6 +252,14 @@ class BehaviorMemoryStore:
     def supersede(self, old_rule_id: str, new_rule: BehaviorRule) -> dict[str, Any]:
         """Mark old_rule_id as superseded by new_rule without deleting historical evidence."""
         old_rule = self.load(old_rule_id)
+        if old_rule.rule_id == new_rule.rule_id:
+            raise ValueError("A replacement requires a new rule ID")
+        for key in ("project", "source_id"):
+            previous = getattr(old_rule, key)
+            if previous and getattr(new_rule, key) not in ("", previous):
+                raise ValueError("Cannot transfer a rule to another project or source")
+            if previous:
+                setattr(new_rule, key, previous)
         new_rule.status = "active"
         new_rule.superseded_by = None
         saved_new = self.save(new_rule)
@@ -272,10 +292,15 @@ class BehaviorMemoryStore:
         query: str = "",
         include_superseded: bool = False,
         limit: int = 10,
+        project: str | None = None,
+        source_id: str | None = None,
     ) -> list[dict[str, Any]]:
         """Recall impacted active rules by changed file overlap and/or FTS5 BM25 query."""
         norm_changed = {Path(p).as_posix().lstrip("./") for p in (changed_files or []) if str(p).strip()}
         all_rules = self.list_rules(include_superseded=include_superseded)
+        if project is not None or source_id is not None:
+            all_rules = [r for r in all_rules if r.get("project") in ("", project)
+                         and r.get("source_id") in ("", source_id)]
         by_id = {r["rule_id"]: r for r in all_rules}
 
         fts_scores: dict[str, float] = {}

@@ -161,6 +161,7 @@ from .step_bisect import (
     diagnose_stateful_pipeline,
     time_travel_intervene,
 )
+from .swarm_bridge import analyze_swarm_trajectory_roles
 from .whowhen_adapter import (
     evaluate_whowhen_dataset,
     import_whowhen_record_to_runstore,
@@ -194,6 +195,7 @@ __all__ = [
     "ShadowDryRunLedger",
     "advise_on_changes",
     "analyze_causal_roles",
+    "analyze_swarm_trajectory_roles",
     "analyze_locator_disagreement",
     "attribute_who_and_when",
     "audit_a2a_agent_card",

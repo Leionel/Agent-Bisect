@@ -114,8 +114,14 @@ def main():
 
     gate_cmd = commands.add_parser("ci-gate", help="Run Fail-Closed AgentBisect CI Gate (SARIF 2.1.0 + PR Markdown)")
     gate_cmd.add_argument("repo", type=Path)
-    gate_cmd.add_argument("--memory-root", type=Path)
-    gate_cmd.add_argument("--changed", nargs="*")
+    advise_cmd = commands.add_parser("advise", help="Read release risks without executing project code")
+    advise_cmd.add_argument("repo", type=Path)
+    for cmd in (gate_cmd, advise_cmd):
+        cmd.add_argument("--memory-root", type=Path)
+        cmd.add_argument("--store-root", type=Path, help="Workbench root with tracking and guard history")
+        cmd.add_argument("--project")
+        cmd.add_argument("--source-id")
+        cmd.add_argument("--changed", nargs="*")
     gate_cmd.add_argument("--require-regression", action="store_true", help="Hold when no business regression was supplied")
     gate_cmd.add_argument("--repro", type=Path, action="append", default=[])
     gate_cmd.add_argument("--sarif", type=Path)
@@ -292,14 +298,18 @@ def main():
 
     min_cmd = commands.add_parser(
         "minimize",
-        help="Minimize a text context or JSON step sequence to a 1-minimal failing repro",
+        help="Minimize text, JSON steps, or a read-only workspace check",
     )
-    min_cmd.add_argument("--kind", choices=("text", "steps"), default="text")
-    min_cmd.add_argument("--input", type=Path, required=True, help="Text file or JSON step list file")
+    min_cmd.add_argument("--kind", choices=("text", "steps", "workspace_files"), default="text")
+    min_cmd.add_argument("--input", type=Path, required=True, help="Text, JSON step list, or workspace directory")
+    min_cmd.add_argument("--entry", help="Read-only Python check (relative path, always kept)")
+    min_cmd.add_argument("--candidate", action="append", help="Relative candidate file (repeatable)")
+    min_cmd.add_argument("--keep-file", action="append", help="Additional fixed input (repeatable)")
+    min_cmd.add_argument("--expected-exit", type=int, help="Failure exit code 1-125, clean control must exit 0")
+    min_cmd.add_argument("--assertion", help="Exact AssertionError message (requires --expected-exit 1)")
     min_cmd.add_argument(
         "--needle",
         action="append",
-        required=True,
         help="Failure-trigger substring (repeat for conjunctive AND matching)",
     )
     min_cmd.add_argument("--granularity", choices=("paragraph", "line", "turn"), default="paragraph")
@@ -308,7 +318,7 @@ def main():
     min_cmd.add_argument("--title", default="Minimal Repro")
 
     from .swarm_incident import arguments as swarm_arguments
-    swarm_arguments(commands.add_parser("causal-roles", help="Review or run the five-agent incident offline"))
+    swarm_arguments(commands.add_parser("causal-roles", help="Analyze a Swarm archive or run the offline incident"))
 
     args = parser.parse_args()
     if args.command == "causal-roles":
@@ -317,50 +327,43 @@ def main():
     if args.command == "minimize":
         from .minimizer import (
             export_minimal_repro_bundle,
+            minimize_exit_check,
             minimize_step_sequence,
             minimize_text_context,
         )
+        from .minimizer_replay import matches_assertion
         from .sanitize import sanitize_payload, sanitize_text
-
-        def _flatten_step_strings(obj: object) -> list[str]:
-            if isinstance(obj, str):
-                return [obj]
-            if isinstance(obj, dict):
-                parts: list[str] = []
-                for k, v in obj.items():
-                    parts.append(str(k))
-                    parts.extend(_flatten_step_strings(v))
-                return parts
-            if isinstance(obj, (list, tuple)):
-                parts: list[str] = []
-                for item in obj:
-                    parts.extend(_flatten_step_strings(item))
-                return parts
-            if obj is None:
-                return []
-            return [str(obj)]
 
         try:
             needles = list(args.needle or [])
-            if not needles or any(not isinstance(n, str) or not n for n in needles):
+            workspace = args.kind == "workspace_files"
+            if workspace and (needles or not args.entry or not args.candidate or args.expected_exit is None):
+                raise ValueError("workspace_files requires --entry --candidate --expected-exit, without --needle")
+            if not workspace and any(x is not None for x in (
+                    args.entry, args.candidate, args.keep_file, args.expected_exit, args.assertion)):
+                raise ValueError("The Python exit check only applies to workspace_files")
+            if not workspace and (not needles or not all(needles)):
                 raise ValueError("Each --needle must be a non-empty string")
             if args.max_trials < 1:
                 raise ValueError("--max-trials must be >= 1")
-            if not args.input.is_file():
+            if not workspace and not args.input.is_file():
                 raise ValueError(f"Input file does not exist: {args.input}")
-            if args.input.stat().st_size > 10_000_000:
+            if not workspace and args.input.stat().st_size > 10_000_000:
                 raise ValueError("Input file exceeds 10 MB safety limit")
 
-            if args.kind == "text":
-                raw_text = args.input.read_text(encoding="utf-8")
-
-                def _text_oracle(candidate: str) -> dict:
-                    hit = all(n in candidate for n in needles)
-                    return {"reproduced": hit, "detail": "matched" if hit else "not_matched"}
-
+            spec = {"type": "contains_all", "needles": needles}
+            if workspace:
+                if args.out_dir is not None and args.out_dir.resolve().is_relative_to(args.input.resolve()):
+                    raise ValueError("Choose an --out-dir outside the source workspace")
+                res = minimize_exit_check(
+                    args.input, args.candidate, args.entry, args.expected_exit,
+                    keep_files=args.keep_file, assertion=args.assertion or "", max_trials=args.max_trials,
+                )
+                spec = res["replay_oracle"]
+            elif args.kind == "text":
                 res = minimize_text_context(
-                    raw_text,
-                    _text_oracle,
+                    args.input.read_text(encoding="utf-8"),
+                    lambda candidate: matches_assertion(candidate, spec),
                     granularity=args.granularity,
                     max_trials=args.max_trials,
                     verify_minimality=True,
@@ -374,18 +377,9 @@ def main():
                 else:
                     raise ValueError("Steps JSON input must be a list of objects or an object with a 'steps' list")
 
-                def _steps_oracle(candidate_steps: list[dict]) -> dict:
-                    if not candidate_steps:
-                        return {"reproduced": False, "detail": "empty"}
-                    blob = "\n".join(
-                        "\n".join(_flatten_step_strings(step)) for step in candidate_steps
-                    )
-                    hit = all(n in blob for n in needles)
-                    return {"reproduced": hit, "detail": "matched" if hit else "not_matched"}
-
                 res = minimize_step_sequence(
                     raw_steps,
-                    _steps_oracle,
+                    lambda candidate: matches_assertion(candidate, spec),
                     max_trials=args.max_trials,
                     verify_minimality=True,
                 )
@@ -400,6 +394,8 @@ def main():
                     args.out_dir,
                     title=args.title,
                     minimized_result=res,
+                    source_root=args.input if workspace else None,
+                    replay_oracle=spec,
                     include_zip=True,
                 )
                 bundle_info, _ = sanitize_payload(
@@ -412,6 +408,7 @@ def main():
                         "zip_path": bundle["zip_path"],
                         "zip_sha256": bundle["zip_sha256"],
                         "artifact_files": bundle["artifact_files"],
+                        "verification": bundle["summary"]["verification"],
                     }
                 )
                 output["bundle"] = bundle_info
@@ -976,13 +973,24 @@ def main():
         except (OSError, ValueError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
+    if args.command == "advise":
+        from .ci_gate import release_advice
+        try:
+            report = release_advice(args.repo, args.changed, memory_root=args.memory_root,
+                                    store_root=args.store_root, project=args.project, source_id=args.source_id)
+        except (OSError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return int(report["release"] == "block")
     if args.command == "ci-gate":
         import os as _os
         from .ci_gate import render_github_step_summary, run_ci_gate
         try:
             res = run_ci_gate(
                 args.repo,
-                memory_root=args.memory_root,
+                memory_root=args.memory_root, store_root=args.store_root,
+                project=args.project, source_id=args.source_id,
                 changed_files=args.changed,
                 repro_tests=args.repro,
                 require_regression=args.require_regression,

@@ -24,7 +24,7 @@ from typing import Any
 from .mcp_audit import scan_dlp_payload
 from .sanitize import scan_for_secrets
 from .security_utils import (
-    HIDDEN_CHAR_RE,
+    HIDDEN_CHAR_RE as HIDDEN_CHAR_RE,
     POISON_PATTERNS,
     atomic_write_text,
     has_hidden_chars,
@@ -148,6 +148,7 @@ class DreamingMemoryRecord:
     expires_at: str = ""
     tombstone: bool = False
     purged_content_sha256: str = ""
+    project: str = ""
 
     def __post_init__(self) -> None:
         if not self.content_sha256:
@@ -200,6 +201,7 @@ class DreamingMemoryRecord:
             "---",
             f"memory_id: {self.memory_id}",
             f"scope: {json.dumps(self.scope, ensure_ascii=False)}",
+            f"project: {json.dumps(self.project, ensure_ascii=False)}",
             f"op: {self.op}",
             f"status: {self.status}",
             f"source_session_id: {json.dumps(self.source_session_id, ensure_ascii=False)}",
@@ -228,6 +230,7 @@ class DreamingMemoryRecord:
             "summary": self.summary,
             "content": self.content,
             "scope": self.scope,
+            "project": self.project,
             "op": self.op,
             "status": self.status,
             "source_session_id": self.source_session_id,
@@ -294,6 +297,7 @@ def parse_dreaming_markdown(text: str) -> DreamingMemoryRecord:
         summary=summary or str(meta.get("memory_id") or "memory"),
         content=content,
         scope=str(meta.get("scope") or "project"),
+        project=str(meta.get("project") or meta.get("project_id") or ""),
         op=str(meta.get("op") or "ADD"),
         status=str(meta.get("status") or "active"),
         source_session_id=str(meta.get("source_session_id") or ""),

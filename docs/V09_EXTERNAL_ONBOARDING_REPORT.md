@@ -1,5 +1,7 @@
 # Day 5.8 · 三类项目从安装到首次调查
 
+以下保留 Day 5.8 当时的三项结果。当前脚本另测已安装的 MCP 入口，票价项目也已拆成独立目录，见 [Day 5.10 复验](V09_DAY510_ACCEPTANCE.md)。
+
 本次测量的是开发者按示例接入已构建 wheel 的自动化路径。A、C 是为这次接入编写的独立小项目，B 是第三方 Time Server。未招募外部开发者，计时不包含阅读文档、编写业务适配、构建 wheel 或首次下载依赖。三类项目都不需要模型密钥。
 
 ## 验收口径
@@ -42,7 +44,7 @@
 
 ### C · 交接漏字段
 
-[接入脚本](../examples/external_onboarding/check_fare.py)把 [票价处理函数](../examples/external_onboarding/fare.py)挂到两个 openJiuwen 0.1.22 ReActAgent 的本地工具上。基础安装缺少运行时，导入 `AgentBisectRail` 会提示 `python -m pip install "agentbisect[openjiuwen]"`。实测安装同一份 wheel 的 `[openjiuwen]` 扩展。
+[接入脚本](../examples/external_onboarding/check_fare.py)把 [票价处理函数的现行多文件版本](../examples/external_onboarding/fare_project/)挂到两个 openJiuwen 0.1.22 ReActAgent 的本地工具上。基础安装缺少运行时，导入 `AgentBisectRail` 会提示 `python -m pip install "agentbisect[openjiuwen]"`。实测安装同一份 wheel 的 `[openjiuwen]` 扩展。
 
 请求中是 11 岁儿童、3 个计费单位。第一步漏传年龄，第二步按成人收费 12 元。保留年龄后同样输入收费 6 元。四次 Agent 执行产生四个不同的 RunStore 编号，均核对了父运行、输入文件、工具完成事件和输出文件。模型为本地确定性桩，共 8 次调用，未调用在线模型。独立 pytest 复算 11、12、40 岁三种业务结果，期望为 `[6, 12, 12]`，不启动 openJiuwen。
 

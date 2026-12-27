@@ -52,7 +52,7 @@ def _git_changed_files(repo: Path) -> list[str]:
         return []
     try:
         proc = subprocess.run(
-            ["git", "-C", str(repo), "diff", "--name-only", "HEAD~1", "HEAD"],
+            ["git", "-C", str(repo), "diff", "--name-only", "-z", "HEAD~1", "HEAD"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -61,7 +61,7 @@ def _git_changed_files(repo: Path) -> list[str]:
             check=False,
         )
         if proc.returncode == 0 and proc.stdout.strip():
-            return [line.strip().replace("\\", "/") for line in proc.stdout.splitlines() if line.strip()]
+            return [path for path in proc.stdout.split("\0") if path]
     except (OSError, subprocess.SubprocessError):
         pass
     return []
@@ -480,6 +480,7 @@ def render_github_step_summary(report: dict[str, Any]) -> str:
         f"- **release**: `{v['release']}` · **delivery**: `{v['delivery']}` · **probes**: `{report.get('executed_probes', 0)}`",
         f"- **repro**: `{sum(1 for r in repro_list if r.get('passed'))}/{len(repro_list)}` · **drift**: `{len(report.get('drift_suspects') or [])}`",
     ]
+    lines.append("- " + _advice_line(report))
     checks = report.get("checks") or {}
     if checks:
         lines.extend(["", "| 门禁项 | 状态 |", "| --- | --- |"])
@@ -514,6 +515,7 @@ def render_pr_markdown(report: dict[str, Any]) -> str:
         f"| 独立回归测试 | `{sum(1 for r in report['repro_results'] if r['passed'])}/{len(report['repro_results'])}` 通过 |",
         "",
     ]
+    lines.extend([_advice_line(report), ""])
     if report.get("contract_diff"):
         cd = report["contract_diff"]
         if cd.get("breaking") or cd.get("behavioral"):
@@ -550,10 +552,37 @@ def render_pr_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines).strip() + "\n"
 
 
+def release_advice(repo, changed_files=None, *, store_root=None, memory_root=None, project=None, source_id=None):
+    """Read only. The last completed failure of the exact guard stays open until a passing recheck."""
+    from .advisor import _source_rows, advise_on_changes, resolve_scope
+    from .tracking import _diff
+    repo = Path(repo).resolve()
+    folder = Path(store_root or memory_root or repo / ".agentbisect").resolve()
+    owner, bound = resolve_scope(repo, folder, project, source_id)
+    changes = list(changed_files) if changed_files is not None else _git_changed_files(repo)
+    if changed_files is None and bound:
+        row = next(r for r in _source_rows(repo, folder) if r["id"] == bound)
+        changes = sorted(set(changes) | {c["path"] for c in _diff(row, limit=None)["changes"]})
+    advice = advise_on_changes(repo, changes, store_root=folder, memory_root=memory_root,
+                               project=project, source_id=bound)
+    return dict(advice, project=owner, source_id=bound, changed_files=changes,
+                release="block" if advice["reemerged"] else "review" if advice["risk"] == "review" else "unknown")
+
+
+def _advice_line(report):
+    advice = report.get("advisor_summary") or {}
+    return (f"发布前复核 · {len(advice.get('reemerged', []))} 项复发 · "
+            f"{len(advice.get('stale_rules', []))} 条规则待复核 · "
+            f"{len(advice.get('recommended_checks', []))} 项建议检查")
+
+
 def run_ci_gate(
     repo_path: Path | str,
     *,
     memory_root: Path | str | None = None,
+    store_root: Path | str | None = None,
+    project: str | None = None,
+    source_id: str | None = None,
     changed_files: list[str] | None = None,
     repro_tests: list[Path | str] | None = None,
     require_regression: bool = False,
@@ -602,13 +631,21 @@ def run_ci_gate(
     else:
         checks["static_spec_drift"] = "pass"
 
-    changes = list(changed_files) if changed_files is not None else _git_changed_files(repo)
+    advice = release_advice(repo, changed_files, store_root=store_root, memory_root=memory_root,
+                            project=project, source_id=source_id)
+    changes = advice["changed_files"]
+    if advice["reemerged"]:
+        checks["advisor_reemerged"] = "fail"
+        findings.append({"kind": "regression_reemerged", "checks": advice["reemerged"]})
+    elif advice["stale_rules"]:
+        checks["advisor_stale_rules"] = "needs_rule_decision"
     impacted_rules: list[dict[str, Any]] = []
     if memory_root is not None:
         mem_dir = Path(memory_root).resolve()
         if mem_dir.exists():
             store = BehaviorMemoryStore(mem_dir)
-            impacted_rules = store.recall(changed_files=changes, include_superseded=False, limit=20)
+            impacted_rules = store.recall(changed_files=changes, include_superseded=False, limit=20,
+                                          project=advice["project"], source_id=advice["source_id"])
             executed_probes += 1
             checks["behavior_memory_recall"] = "needs_rule_decision" if impacted_rules else "pass"
 
@@ -716,7 +753,16 @@ def run_ci_gate(
     )
     scope = "with_regression" if repro_results else "no_business_regression"
     sarif["runs"][0]["properties"] = {"tested_commit": tested_commit, "dirty": dirty, "scope": scope}
+    sarif["runs"][0]["properties"]["advisor"] = {
+        "risk": advice["risk"], "reemerged": advice["reemerged"], "stale_count": len(advice["stale_rules"])
+    }
+    if advice["reemerged"]:
+        sarif["runs"][0]["results"].append({
+            "ruleId": "AgentBisect/RegressionReemerged", "level": "error",
+            "message": {"text": advice["summary"]}, "properties": {"check_ids": advice["reemerged"]},
+        })
     report: dict[str, Any] = {
+        "advisor_summary": advice,
         "tested_commit": tested_commit,
         "dirty": dirty,
         "repo": repo.name,

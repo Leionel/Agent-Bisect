@@ -6,15 +6,15 @@
 
 ## 摘要结论
 
-- **实验 A（失败案例最小化，3 类场景实测）**：20 文件工作区、32,511 字符（8,127 近似 tokens）多轮上下文、72 步执行轨迹三类场景压缩比实测分别为 **90.00%**、**98.89%**（字符与近似 token）、**95.83%**（平均 **94.91%**）。三组均满足精确命中、`verified_1_minimal = True`、`reverse_drop_verified = True`；导出的独立 ZIP 复现包在隔离空目录解压执行 `python -I -B repro_verify.py` 全部退出 **0** 且 `provenance_receipt.json` 校验通过。
+- 实验 A 在 **3 类可控合成场景**中缩减失败样本。20 个候选文件、32,511 字符的上下文和 72 步轨迹分别缩减 **90.00%**、**98.89%** 和 **95.83%**，平均 **94.91%**。三组均在搜索阶段通过逐项删除验证。Day 5.9 原始 ZIP 只校验摘要完整性。下文另列 Day 5.10 的独立复跑结果。
 - **实验 B1（外部只读仓缺失依赖导入 Before vs After）**：在 `openjiuwen-agent-store`（提交 `b01d9578`）4 个社区仓的隔离副本上运行通用 `intake.scan_repo()` + `trace_script` 对照（零仓名特化补丁）。对 3 个存在未安装第三方依赖的仓（`finsight-agent`、`deepcode`、`deepagent`），模块导入跨过率由 Before（`auto_stub_missing=False`）的 **0/3 [0.0, 56.2]** 提升至 After（`auto_stub_missing=True`）的 **3/3 [43.9, 100.0]**；对当前环境依赖已满足的 `tomato-reviewer`，保持 `isolated_clean` 且 `stubbed_imports = []`（**1/1** 零误打桩）。全部 4 个外部仓执行后 `git status --porcelain` 均为空。
 - **实验 B2（多定位器分歧主动裁决消融，6 组多步流水线）**：`resolve_disagreement_by_intervention` 精准裁决率 **6/6 [61.0, 100.0]**、反向撤销验证通过率 **6/6 [61.0, 100.0]**、`who_when_ddmin` 回退恢复率 **3/3 [43.9, 100.0]**；对比纯静态 `signal` 单定位器（0/6）与 `upstream` 单定位器（3/6）无单因误判，且在 3 组单因分歧场景中仅需 **3.0 次干预**（对比无引导全量 `attribute_who_and_when` 平均 19.0 次，评估次数减少 **84.21%**）。
 
 ---
 
-## 实验 A · 失败案例最小化 3 类真实场景实测
+## 实验 A · 失败案例最小化的 3 类可控合成场景实测（另见 B1 的 4 个真实外部仓）
 
-以下均为本次离线实跑的真实测量值（非示意数字）。每组均先验证原始故障复现，再经 ddmin 缩减并逐一执行 1-minimal 与反向删除验证（`reverse_drop_verified`），最后调用 `export_minimal_repro_bundle(..., include_zip=True)` 导出自包含复现包，在全新隔离临时目录解压后以 `python -I -B repro_verify.py` 独立验真。
+原始实验用 ddmin 缩减可控输入，在搜索进程中复验触发条件并逐一反向删除。下表末列保留 Day 5.9 的历史记录。当时 `repro_verify.py` 只校验制品哈希和回执，A1 的 ZIP 还缺少固定入口 `runner.py`。该列退出 0 只能证明完整性检查成功。
 
 | 场景 | 粒度 / 原始规模 | 最小化规模 | 实测压缩比 | Trials / Cache Hits | `verified_1_minimal` | `reverse_drop_verified` | 独立 ZIP `repro_verify` 退出码 |
 |---|---|---|---:|---:|:---:|:---:|:---:|
@@ -26,6 +26,31 @@
 - A1 实测前后对源工作区全部文件做 SHA-256 树快照校验，`writes_original_repo = False` 且 `original_repo_unchanged = True`。
 - A2 近似 token 采用 `minimizer.py` 内置 `chars_div_4_approx`（纯标准库，无外部 tokenizer 依赖）；保留段落索引精确为 `[10, 38]`，且保持原始先后顺序约束。
 - 三个复现包的 `provenance_receipt.json` 均通过 `verify_provenance_receipt` 校验，且 `repro_verify.py` 零 `agentbisect` 导入。
+
+### Day 5.10 独立复验
+
+[新增的复跑记录](./evidence/day59/replay_day510.json) 单独保存了三组验证结果。每组均将 ZIP 解压到新目录，执行 `python -I -B repro_verify.py`。三组全部复现所声明的判据，空白对照通过 3/3，逐项反删对照通过 7/7。原始 Day 5.9 数据未被覆盖。
+
+| 场景 | ZIP 中复验的判据 | 删减对照 |
+|---|---|---|
+| A1 | 固定的合成检查脚本读取税率配置并加载发票计算模块，检测到舍入冲突后退出 17。包内共 7 项，含入口及两个候选文件。 | 仅留入口或删除任一个候选均退出 0 |
+| A2 | 缓存策略覆盖标记先于库存超时标记出现 | 任删一段，顺序条件即不成立 |
+| A3 | 依次启用旧分词器、关闭归一化、分派多字节结算 | 任删一步，动作序列即不完整 |
+
+A2、A3 只复验声明的文本或动作顺序。工作台的调查单模式只读事件类型、角色与证据引用，按指定片段缩减。两者均不重跑模型。SDK 传入普通 Python 回调且没有另行指定可移植判据时，默认验证器会显示 `scope=integrity_only` 和 `reproduced=null`。
+
+在工作台选择「因果调试 → 最小复现缩减 → 追踪文件」，可从本地或同步目录勾选已追踪的 UTF-8 文件。入口与固定输入始终保留，比例只统计候选文件。以下命令与该模式使用同一个受限 Python 入口。设 `sample/runner.py`、`sample/stale.txt`、`sample/noise.txt` 已存在，入口示例如下。
+
+```python
+from pathlib import Path
+raise SystemExit(7 if Path("stale.txt").is_file() else 0)
+```
+
+```powershell
+.venv\Scripts\python.exe -B -m agentbisect minimize --kind workspace_files --input ./sample --entry runner.py --candidate stale.txt --candidate noise.txt --expected-exit 7 --out-dir ./minimal-output
+```
+
+可重复传入 `--keep-file`。具名断言使用 `--expected-exit 1 --assertion "wrong amount"`，消息须完全匹配。入口仅支持相对路径只读检查、JSON、条件和退出，异常崩溃、超时或非预期退出码都会中止。A1 使用评测脚本内置的受信任入口，通过 SDK 显式指定，网页和命令行均不接受该扩展权限。下载后应先审阅脚本再运行，哈希回执不验证发送方身份。
 
 ---
 
@@ -84,10 +109,10 @@
 
 ```powershell
 # 1. 复跑全部离线实证（若本地存在 ../Agentbisect-expo 将自动探测，也可通过 --expo-root 指定）
-.venv\Scripts\python.exe scripts/eval_day59_minimizer_and_autonomy.py --out docs/evidence/day59/results.json
+.venv\Scripts\python.exe scripts/eval_day59_minimizer_and_autonomy.py --out "$env:TEMP\agentbisect-day59-rerun.json"
 
 # 2. 运行 Day 5.9 实证资产校验与无外部仓依赖的快速离线回归单测
-.venv\Scripts\python.exe -m pytest -q tests/test_v09_d59_benchmarks.py
+.venv\Scripts\python.exe -B -m pytest -q tests/test_v09_d59_benchmarks.py tests/test_day510_minimizer.py
 
 # 3. 核验仓库 Incident DNA 零命中
 .venv\Scripts\python.exe -c "from pathlib import Path; from agentbisect.incident_dna import scan_repo_with_dna; assert scan_repo_with_dna(Path('.'))['matched_count'] == 0; print('DNA_MATCHED_COUNT=0')"

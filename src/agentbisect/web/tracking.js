@@ -3,6 +3,7 @@ import {esc,link,url,mark} from './shared.js'
 import {conversation} from './conversation.js'
 import {intent} from './agent-plan.js'
 import {openConfirmModal} from './command_palette.js'
+import {environment,stubOption} from './trial_evidence.js'
 
 function renderTopologySvg(profile){
   const entries=(profile.agents?.length?profile.agents:(profile.entrypoints||[])).slice(0,4).map(x=>({
@@ -102,7 +103,7 @@ export function advisorPanel(r){
         <small>${esc(t.matched_files.join('、'))} · ${t.current_error?'本次未完成':t.current_passed===true?'本次通过':t.reemerged?'上次复发':t.previous_passed==null?'首次运行':t.previous_passed?'上次通过':'上次失败'}</small></span></label>`).join('')}
         ${issues.map(t=>`<div class="tr-a-ref">${link({p:r.project,t:'debug',inv:t.inv_id},t.question,'branch')}
           <small>${reason[t.match]}关联 · ${esc(t.files.join('、'))} · 指纹 ${esc(t.fingerprint)}${t.occurrences>1?' · 同类调查 '+t.occurrences+' 份':''}</small></div>`).join('')}
-        ${rules.map(t=>`<div class="tr-a-ref">${esc(t.rule_id)} · ${t.reason==='expired'?'记忆已过期':'绑定文件已移除或改名 · '+esc(t.files.join('、'))}</div>`).join('')}
+        ${rules.map(t=>`<div class="tr-a-ref">${esc(t.rule_id)} · ${t.reason==='expired'?'记忆已过期':(t.reason==='modified_since_verified'?'关联文件有改动，请复核规则':'绑定文件已移除或改名')+' · '+esc(t.files.join('、'))}</div>`).join('')}
       </details>`:''}
       ${data.excluded_count?`<small>有 ${data.excluded_count} 份记录缺少可核验的测试或摘要，未纳入执行。可重新导出持续回归。</small>`:''}
       <div class="tr-a-results" role="status" aria-live="polite"></div>
@@ -193,7 +194,7 @@ export async function mountTracking(c){
     }catch(ex){status.textContent=ex.message}
     finally{form.inert=false;picker.focus({preventScroll:true})}
   }
-  let rows=await api('list')
+  let rows=await api(stand?'preflight':'list')
   if(!page.isConnected)return
   const draw=()=>{list.innerHTML=rows.map(r=>source(c,r)).join('')}
   const sync=()=>{
@@ -387,6 +388,7 @@ export async function mountTracking(c){
           </div>
           <div class="wb-flex">
             <label class="inv-check"><input type="checkbox" name="offline" checked> 默认离线隔离（阻止外部网络）</label>
+            ${stubOption()}
             <button type="submit" class="primary">${ic('play',14)}在隔离副本运行</button>
           </div>
         </form>
@@ -405,15 +407,34 @@ export async function mountTracking(c){
         tf.inert=true
         out.innerHTML='<p class="inv-note">正在复制隔离工作区并挂载 AgentBisectRail 试跑…</p>'
         try{
-          const {trace}=await c.post('trace',{source_id:id,script_rel,script_args,offline})
+          const auto_stub_missing=fd.has('auto_stub_missing')
+          const {trace}=await c.post('trace',{source_id:id,script_rel,script_args,offline,auto_stub_missing})
           const fdiff=trace.file_diff||{}
           const sdiff=trace.sqlite_diff||{}
           const changedFiles=[...(fdiff.added||[]).map(x=>'+ '+x),...(fdiff.modified||[]).map(x=>'~ '+x),...(fdiff.removed||[]).map(x=>'- '+x)]
-          out.innerHTML=`<p><strong>试跑完成</strong> · <code>run ${esc(String(trace.run_id||'').slice(0,8))}</code> · 退出码 <code>${esc(trace.returncode)}</code> · 耗时 ${esc(trace.elapsed_ms??'-')} ms</p>
+          out.innerHTML=`<p><strong>${trace.returncode===0?'试跑完成':'试跑未通过'}</strong> · <code>run ${esc(String(trace.run_id||'').slice(0,8))}</code> · 退出码 <code>${esc(trace.returncode)}</code> · 耗时 ${esc(trace.elapsed_ms??'-')} ms</p>
+            <div class="wb-flex">${environment(trace)}</div>
             <p>文件差分：${changedFiles.length?changedFiles.slice(0,12).map(x=>`<code>${esc(x)}</code>`).join(' '):'无文件变动'} · SQLite 差分：${Object.keys(sdiff).length?Object.keys(sdiff).map(k=>`<code>${esc(k)}</code>`).join(' '):'无'}</p>
             ${trace.stdout_tail?`<details open><summary>标准输出尾部</summary><pre>${esc(trace.stdout_tail)}</pre></details>`:''}
-            ${trace.stderr_tail?`<details><summary>标准错误尾部</summary><pre>${esc(trace.stderr_tail)}</pre></details>`:''}`
-          c.say?.('L2 隔离试跑已完成')
+            ${trace.stderr_tail?`<details><summary>标准错误尾部</summary><pre>${esc(trace.stderr_tail)}</pre></details>`:''}
+            <button type="button" class="border" data-trace-investigate>用此入口发起离线调查（L3）</button>`
+          const investigate=out.querySelector('[data-trace-investigate]')
+          if(investigate)investigate.onclick=async()=>{
+            investigate.disabled=true
+            investigate.textContent='正在离线复跑并生成调查单…'
+            try{
+              const opened=await c.post('investigator/start',{
+                project:c.p,source_id:id,script_rel,script_args,mode:'stub',auto_stub_missing,
+                question:`核验 ${script_rel} 的输出与交付结果，检查候选修改能否修复问题。`,
+              })
+              location.hash=url({p:c.p,t:'debug',inv:opened.meta.inv_id})
+            }catch(ex){
+              investigate.disabled=false
+              investigate.textContent='重新发起离线调查（L3）'
+              c.say?.(ex.message)
+            }
+          }
+          c.say?.(trace.returncode===0?'L2 隔离试跑已完成':'试跑未通过，请检查提示与错误输出')
         }catch(ex){out.innerHTML=`<p class="inv-err">${esc(ex.message)}</p>`}
         finally{tf.inert=false}
       }
@@ -618,7 +639,7 @@ export async function mountTracking(c){
   page.querySelector('.tr-page')?.append(memPanel)
   async function loadMemoryPanel(){
     try{
-      const data=await c.get('memory?include_superseded=1')
+      const data=await c.get('memory?include_superseded=1&project='+encodeURIComponent(c.p))
       if(!page.isConnected)return
       const rules=Array.isArray(data?.rules)?data.rules:[]
       const activeCount=rules.filter(x=>(x.status||'active')==='active').length

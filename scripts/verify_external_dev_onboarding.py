@@ -1,4 +1,4 @@
-"""Offline installed-wheel acceptance of three independent developer integrations.
+"""Offline installed-wheel acceptance of four independent developer integrations.
 
 Run with Python 3.12, uv and a populated wheel cache. Each row gets a new venv.
 Only a pinned, clean Time Server checkout is accepted; no remote is fetched.
@@ -14,7 +14,7 @@ import platform
 import shutil
 import subprocess
 import sys
-from time import perf_counter
+from time import perf_counter, sleep
 import venv
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,7 +58,7 @@ def isolated_env(work, cache):
     home.mkdir()
     env.update(HOME=str(home), USERPROFILE=str(home), TMP=str(home), TEMP=str(home), TMPDIR=str(home),
                PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
-               UV_CACHE_DIR=cache, UV_OFFLINE="1", UV_LINK_MODE="copy", OTEL_TRACES_EXPORTER="none")
+               UV_CACHE_DIR=cache, UV_OFFLINE="1", UV_CONCURRENT_INSTALLS="1", UV_LINK_MODE="copy", OTEL_TRACES_EXPORTER="none")
     return env
 
 
@@ -77,7 +77,20 @@ def new_python(path):
 
 
 def install(work, env, python, name, *packages):
-    run(name, ["uv", "pip", "install", "--offline", "--python", python, *packages], work, env)
+    # Windows may briefly lock freshly copied wheels. Keep the initial installer log.
+    command = ["uv", "pip", "install", "--offline", "--python", python, *packages]
+    delays = (0, 1, 2, 4)
+    for attempt, delay in enumerate(delays):
+        label = f"{name}-unlock-{attempt}" if attempt else name
+        if delay:
+            sleep(delay)
+        try:
+            run(label, command, work, env)
+            return
+        except ValueError:
+            log = (work / f"{label}.log").read_text("utf8")
+            if attempt == len(delays) - 1 or os.name != "nt" or "(os error 32)" not in log:
+                raise
 
 
 def build(work, env):
@@ -141,6 +154,14 @@ def validate_result(case, result):
         return (result["confirmed"] and result["minimal_factors"] == ["round_up"]
                 and not result["baseline"]["passed"],
                 result["intervened"]["passed"] and result["baseline"] == result["withdrawn"])
+    if case == "D":
+        rows = result["runs"]
+        valid = (result["pending"] == "plan_only" and len(rows) == len({r["run_id"] for r in rows}) == 3
+                 and all(r["run_id"] and r["returncode"] == 0 and r["record_kind"] == "process" for r in rows))
+        return (valid and json.loads(rows[0]["stdout"]) == [0, 5, 5, 10] and result["changed"] is True,
+                valid and json.loads(rows[1]["stdout"]) == [0, 5, 10, 15]
+                and rows[0]["stdout"] == rows[2]["stdout"] and result["withdrawn"] is False
+                and result["intent"] == "guard_fix" and result["mode"] == "continuous_regression")
     buggy, fixed = result["buggy"], result["fixed"]
     rows = [run for trial in (buggy, fixed) for run in trial["runs"]]
     traced = (len(rows) == len({row["run_id"] for row in rows}) == 4
@@ -180,8 +201,12 @@ def evaluate(case, work, wheel, cache, upstream):
         (buggy / "timezone.txt").write_text("Asia/Tokyo", encoding="utf8")
         shutil.copytree(buggy, work / "fixed")
         (work / "fixed/timezone.txt").write_text("UTC", encoding="utf8")
+    elif case == "C":
+        source = EXAMPLES / "fare_project"
+        before = digest(source)
+        shutil.copytree(source, buggy, dirs_exist_ok=True)
     else:
-        file = "freight.py" if case == "A" else "fare.py"
+        file = "freight.py"
         source = EXAMPLES / file
         before = sha256(source.read_bytes()).hexdigest()
         shutil.copyfile(source, buggy / file)
@@ -209,6 +234,11 @@ def evaluate(case, work, wheel, cache, upstream):
             run("server-imports", [server, "-I", "-B", "-c",
                 "import mcp, tzdata; from importlib.util import find_spec; assert not find_spec('agentbisect')"],
                 work, env)
+        if case == "D":
+            missing = run("missing", [*py, "-c", "import mcp"], work, env, code=1)
+            recovery = "No module named 'mcp'" in missing
+            row["recovery"] = 'python -m pip install "agentbisect[mcp]"'
+            install(work, env, python, "install-mcp", str(wheel) + "[mcp]")
         if case == "C":
             missing = run("missing", [*py, "-c", "from agentbisect.sdk import AgentBisectRail"],
                           work, env, code=1)
@@ -222,7 +252,7 @@ def evaluate(case, work, wheel, cache, upstream):
         if case == "B":
             detect, control = mcp_checks(work, env, py, server)
         else:
-            worker = EXAMPLES / ("check_freight.py" if case == "A" else "check_fare.py")
+            worker = EXAMPLES / {"A": "check_freight.py", "C": "check_fare.py", "D": "check_mcp.py"}[case]
             run("investigate", [*py, worker], work, env)
             detect, control = validate_result(case, json.loads((work / "result.json").read_bytes()))
         elapsed = perf_counter() - started
@@ -234,10 +264,13 @@ def evaluate(case, work, wheel, cache, upstream):
         row["error"] = str(exc)[-400:]
     if case == "B":
         unchanged = before == digest(checkout(upstream)) == digest(buggy / "src") == digest(work / "fixed/src")
+    elif case == "C":
+        unchanged = before == digest(source) == snapshot
     else:
         unchanged = before == sha256(source.read_bytes()).hexdigest()
     checks["source_unchanged"] = unchanged and digest(buggy) == snapshot
-    row.update(passed=all(checks.values()), total_seconds=round(perf_counter() - started, 3))
+    row.update(passed=all(checks.values()), total_seconds=round(perf_counter() - started, 3),
+               installer_retries=sorted(p.stem for p in work.glob("install-*-unlock-*.log")))
     write(work / "acceptance.json", row)
     return row
 
@@ -247,10 +280,10 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="New directory outside the source trees")
     parser.add_argument("--mcp-repo", type=Path, help="Existing mcp-servers checkout for B")
     parser.add_argument("--wheel", type=Path, help="Optional prebuilt trusted AgentBisect wheel")
-    parser.add_argument("--only", choices=list("ABC"), help="Diagnostic run of just one case")
+    parser.add_argument("--only", choices=list("ABCD"), help="Diagnostic run of just one case")
     args = parser.parse_args()
     require(sys.version_info[:2] == (3, 12), "Use Python 3.12")
-    cases = args.only or "ABC"
+    cases = args.only or "ABCD"
     out = args.output.resolve()
     require(not out.is_relative_to(ROOT), "Choose an output outside the project")
     repo = args.mcp_repo.resolve() if args.mcp_repo else None

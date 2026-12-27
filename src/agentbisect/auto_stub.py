@@ -396,19 +396,10 @@ class MissingDepStubFinder(importlib.abc.MetaPathFinder):
         if "." in fullname:
             parent_name = fullname.rpartition(".")[0]
             parent_mod = sys.modules.get(parent_name)
-            if parent_mod is not None and not isinstance(parent_mod, AutoStubModule):
-                parent_file = getattr(parent_mod, "__file__", None)
-                if isinstance(parent_file, str) and parent_file:
-                    try:
-                        resolved_parent = Path(parent_file).resolve()
-                    except (OSError, ValueError):
-                        resolved_parent = None
-                    if (
-                        resolved_parent is not None
-                        and _is_path_within(resolved_parent, self.workspace_root)
-                        and not _has_site_packages_part(resolved_parent)
-                    ):
-                        return True
+            # A real parent can be an installed or namespace package (__file__ may
+            # be absent). Stubbing one missing member would hide version drift.
+            if not isinstance(parent_mod, AutoStubModule):
+                return True
         return False
 
     def _is_caller_in_scope(self) -> bool:

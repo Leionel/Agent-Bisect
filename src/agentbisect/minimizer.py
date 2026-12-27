@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from .artifacts import inspect_container
+from .minimizer_replay import _relative, exit_matches, replay_bundle
 from .provenance import build_provenance_receipt, sha256_file
 from .sanitize import sanitize_payload, sanitize_text
 from .security_utils import atomic_write_text, is_link, is_secret_name
@@ -63,7 +64,7 @@ def _ratio(original: int, minimized: int) -> float:
 
 def _validate_repo_root(repo_root: Path | str) -> tuple[Path, Path]:
     root = Path(repo_root)
-    if is_link(root):
+    if is_link(root) or any(is_link(p) for p in root.parents):
         raise ValueError(f"Repository root must not be a symlink or junction: {repo_root}")
     resolved = root.resolve()
     if not resolved.exists() or not resolved.is_dir():
@@ -81,6 +82,8 @@ def _validate_relative_repo_file(root: Path, root_resolved: Path, raw_rel: str) 
     cleaned = raw_rel.strip()
     if cleaned.startswith(("/", "\\")) or _DRIVE_PREFIX_RE.match(cleaned):
         raise ValueError(f"Absolute or drive-prefixed path is not permitted: {raw_rel}")
+    if ":" in cleaned:
+        raise ValueError("Invalid relative path")
 
     raw_segments = re.split(r"[\\/]+", cleaned)
     if any(seg == ".." for seg in raw_segments):
@@ -112,7 +115,7 @@ def _validate_relative_repo_file(root: Path, root_resolved: Path, raw_rel: str) 
     if not resolved.exists() or not resolved.is_file():
         raise ValueError(f"File does not exist or is not a regular file: {raw_rel}")
 
-    return "/".join(rel_path.parts)
+    return _relative("/".join(rel_path.parts))
 
 
 def _dedup_preserve_order(items: Sequence[str]) -> list[str]:
@@ -255,6 +258,31 @@ def minimize_workspace_files(
         "cache_hits": int(dd["cache_hits"]),
         "writes_original_repo": False,
     }
+
+
+def minimize_exit_check(
+    root: Path, candidates: list[str], entry: str, expected_exit: int, *,
+    keep_files: list[str] | None = None, assertion: str = "", max_trials: int = 64,
+) -> dict[str, Any]:
+    """Run an explicit read-only Python check, never a shell fragment or arbitrary argv."""
+    src, resolved = _validate_repo_root(root)
+    entry = _validate_relative_repo_file(src, resolved, entry)
+    spec = {"type": "python_exit", "entry": entry, "expected_exit": expected_exit, "assertion": assertion}
+    if not candidates or not 1 <= max_trials <= 64 or len(candidates) + len(keep_files or []) > 64:
+        raise ValueError("请选择候选文件，候选与固定文件共不超过 64 个，试验预算 1–64。")
+    size = 0
+    for name in [entry, *(keep_files or []), *candidates]:
+        path = resolved / _validate_relative_repo_file(src, resolved, name)
+        size += path.stat().st_size
+        if size > 2 * 1024 * 1024 or (name == entry and path.stat().st_size > 16_384):
+            raise ValueError("入口脚本上限 16 KiB，选中文件合计上限 2 MiB。")
+        if "\0" in path.read_text(encoding="utf-8"):
+            raise ValueError("仅支持 UTF-8 文本文件。")
+    result = minimize_workspace_files(
+        root, candidates, lambda ws: exit_matches(ws, spec), keep_files=[entry, *(keep_files or [])],
+        max_trials=max_trials,
+    )
+    return {**result, "replay_oracle": spec}
 
 
 def _split_paragraphs(text: str) -> tuple[list[str], str]:
@@ -411,6 +439,8 @@ def minimize_text_context(
         "reduction_ratio": reduction_ratio,
         "unit_reduction_ratio": unit_reduction_ratio,
         "minimized_text": minimized_text,
+        "joiner": joiner,
+        "unit_lengths": [len(units[i]) for i in kept_indices],
         "kept_indices": kept_indices,
         "verified_1_minimal": bool(dd["verified_1_minimal"]),
         "reverse_drop_verified": reverse_drop_verified,
@@ -552,14 +582,9 @@ def _atomic_write_bytes(path: Path, data: bytes) -> None:
 
 def _build_default_verify_script() -> str:
     """Return a zero-dependency standalone verification script (no agentbisect import)."""
-    return '''#!/usr/bin/env python3
-"""Standalone minimal reproduction bundle verifier (pure Python stdlib only)."""
-from __future__ import annotations
-
+    replay = Path(__file__).with_name("minimizer_replay.py").read_text(encoding="utf-8")
+    return "#!/usr/bin/env python3\n" + replay + '''
 import hashlib
-import json
-import sys
-from pathlib import Path
 
 EXPECTED_STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
 EXPECTED_SCOPE = "hash_chain_only_no_sigstore_private_key"
@@ -651,7 +676,9 @@ def main() -> int:
             errors.append(f"Invalid provenance_receipt.json: {exc}")
             receipt = {}
 
-    if isinstance(receipt, dict) and receipt:
+    if not isinstance(receipt, dict) or not receipt:
+        errors.append("Empty or invalid provenance receipt")
+    else:
         if receipt.get("_type") != EXPECTED_STATEMENT_TYPE:
             errors.append(f"Unexpected receipt _type: {receipt.get('_type')!r}")
         predicate = receipt.get("predicate") if isinstance(receipt.get("predicate"), dict) else {}
@@ -692,10 +719,16 @@ def main() -> int:
             print(f"[FAIL] {err}", file=sys.stderr)
         return 1
 
+    try:
+        replay_result = replay_bundle(summary, bundle_dir / "artifacts")
+    except (ValueError, OSError, KeyError, TypeError, RecursionError) as exc:
+        print(f"[FAIL] Replay failed: {exc}", file=sys.stderr)
+        return 1
     print(
         json.dumps(
             {
                 "status": "ok",
+                **replay_result,
                 "kind": summary.get("kind"),
                 "artifact_count": len(summary.get("artifact_files", [])),
                 "statement_digest": receipt["predicate"]["integrity"]["statement_digest"],
@@ -718,6 +751,7 @@ def _build_reduction_summary(kind: str, clean_result: dict[str, Any]) -> dict[st
             "minimized_count": int(clean_result.get("minimized_count", 0)),
             "reduction_ratio": float(clean_result.get("reduction_ratio", 0.0)),
             "minimal_files": list(clean_result.get("minimal_files") or []),
+            "keep_files": list(clean_result.get("keep_files") or []),
             "removed_files": list(clean_result.get("removed_files") or []),
             "writes_original_repo": bool(clean_result.get("writes_original_repo", False)),
         }
@@ -736,6 +770,8 @@ def _build_reduction_summary(kind: str, clean_result: dict[str, Any]) -> dict[st
                 clean_result.get("token_estimate_method") or _TOKEN_ESTIMATE_METHOD
             ),
             "kept_indices": list(clean_result.get("kept_indices") or []),
+            "joiner": clean_result.get("joiner"),
+            "unit_lengths": clean_result.get("unit_lengths"),
         }
     if kind == "step_sequence":
         return {
@@ -837,6 +873,12 @@ def _render_bundle_readme(
         "",
         "## Standalone Reproduction & Verification",
         "",
+        f"Verification scope is \x60{verification.get('scope')}\x60.",
+        ("The verifier checks the declared predicate, an empty control and every single deletion."
+         if summary.get("replay_oracle") else
+         "No portable predicate was provided. The default verifier checks integrity only."),
+        "Inspect the scripts before running. The hash receipt does not authenticate the sender.",
+        "",
         "Run with zero external dependencies and without installing `agentbisect`:",
         "",
         "```bash",
@@ -888,7 +930,7 @@ def _write_verified_zip(bundle_dir: Path, zip_path: Path, rel_paths: Sequence[st
         raise
 
     inspection = inspect_container(zip_path)
-    if inspection["comment_parts"] or inspection["hidden_sheets"] or inspection["uninspected"]:
+    if any(inspection[k] for k in ("comment_parts", "hidden_sheets", "embedded_parts", "uninspected")):
         raise ValueError(
             "Exported minimal repro ZIP failed container integrity inspection: "
             f"comments={len(inspection['comment_parts'])}, "
@@ -904,6 +946,7 @@ def export_minimal_repro_bundle(
     title: str,
     minimized_result: dict[str, Any],
     source_root: Path | str | None = None,
+    replay_oracle: dict[str, Any] | None = None,
     verify_script_text: str | None = None,
     include_zip: bool = True,
     model_id: str = "",
@@ -921,6 +964,8 @@ def export_minimal_repro_bundle(
 
     bundle_dir.mkdir(parents=True, exist_ok=True)
     artifacts_dir = bundle_dir / "artifacts"
+    if is_link(artifacts_dir):
+        raise ValueError("Refusing linked artifacts directory")
     artifacts_dir.mkdir(parents=True, exist_ok=True)
 
     clean_title, _ = sanitize_text(
@@ -932,17 +977,31 @@ def export_minimal_repro_bundle(
         workspace_root=source_root,
     )
     kind = str(clean_result.get("kind") or "unknown")
+    if replay_oracle is not None:
+        if verify_script_text is not None or clean_result.get("status") != "found":
+            raise ValueError("Executable replay requires a found result and default verifier")
+        clean_oracle, oracle_receipt = sanitize_payload(replay_oracle, workspace_root=source_root)
+        if oracle_receipt["total_redactions"]:
+            raise ValueError("Replay predicate contains sensitive data")
+    else:
+        clean_oracle = None
 
     artifact_files: list[str] = []
     artifact_hashes: dict[str, str] = {}
 
-    if kind == "workspace_files" and source_root is not None:
+    if kind == "workspace_files":
+        if source_root is None:
+            raise ValueError("source_root is required for workspace bundles")
         src_root, src_root_resolved = _validate_repo_root(source_root)
-        raw_minimal_files = minimized_result.get("minimal_files") or []
+        raw_minimal_files = _dedup_preserve_order([
+            *(minimized_result.get("keep_files") or []), *(minimized_result.get("minimal_files") or []),
+        ])
         for raw_rel in raw_minimal_files:
             rel = _validate_relative_repo_file(src_root, src_root_resolved, str(raw_rel))
             src_file = src_root_resolved / rel
             dst_file = artifacts_dir / rel
+            if any(is_link(p) for p in (dst_file, *dst_file.parents)):
+                raise ValueError("Refusing linked output path")
             raw_bytes = src_file.read_bytes()
             try:
                 decoded = raw_bytes.decode("utf-8")
@@ -985,8 +1044,12 @@ def export_minimal_repro_bundle(
         "kind": kind,
         "status": clean_result.get("status"),
         "reason": str(clean_result.get("reason") or ""),
+        "replay_oracle": clean_oracle,
+        "source": clean_result.get("source"),
         "reduction": _build_reduction_summary(kind, clean_result),
         "verification": {
+            "scope": (clean_oracle["type"] if clean_oracle else
+                      "custom_script" if verify_script_text is not None else "integrity_only"),
             "verified_1_minimal": bool(clean_result.get("verified_1_minimal", False)),
             "reverse_drop_verified": bool(clean_result.get("reverse_drop_verified", False)),
             "budget_exhausted": bool(clean_result.get("budget_exhausted", False)),
@@ -998,6 +1061,8 @@ def export_minimal_repro_bundle(
         "sanitize_receipt": sanitize_receipt,
     }
 
+    # Check the actual redacted artifacts before hashing or publishing the ZIP.
+    summary["verification"].update(replay_bundle(summary, artifacts_dir) if clean_oracle else {})
     summary_path = bundle_dir / "summary.json"
     atomic_write_text(summary_path, json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
 

@@ -15,6 +15,7 @@ import copy
 from typing import Any, Callable
 
 from .step_bisect import _normalize_outcome, attribute_who_and_when
+from .experiment_planner import select_discriminating_experiment
 from .upstream import predict_upstream_attribution
 from .whowhen_adapter import predict_signal_attribution
 
@@ -220,15 +221,12 @@ def _build_discriminating_experiments(
         if is_earliest:
             downstream_str = ", ".join(f"S{d}" for d in downstream) if downstream else "下游步骤"
             intervention = (
-                f"优先隔离干预最上游候选步 S{step}（{agent}）：仅将 S{step} 替换为修复/干净实现，"
-                f"保持其余步骤（含 {downstream_str}）不变并重放；若恢复通过，立刻反向撤销（仅留 S{step} 未修、"
-                f"其余修复）确认复现失败。最上游步 S_min=S{step} 能在单次干预中以最低成本一次性区分"
-                f"“上游状态污染传播”与“下游报错点自身故障”。"
+                f"保持 {downstream_str} 与输入不变，只替换最上游候选 S_min=S{step}（{agent}）并重放。"
+                "如果恢复通过，只撤销这一次替换，检查原故障能否复现。"
             )
             if_passes = (
-                f"确认根因为最上游步骤 S{step}（{agent}）引入错误状态并向下游传播；"
-                f"反向撤销验证通过后可直接淘汰下游竞争候选 {downstream_str}（仅为下游受害者/报错点），"
-                f"无需继续排查下游。"
+                f"若撤销后复现同一故障，支持 S{step} 的改动足以修复本次输入。"
+                f"仍需对照 {downstream_str}，不能据此排除多因或替代修复。"
             )
             next_step_label = f"S{downstream[0]}" if downstream else "who_when_ddmin"
             if_fails = (
@@ -243,8 +241,8 @@ def _build_discriminating_experiments(
                 f"仅将 S{step} 替换为修复实现、其余保持原状重放；若通过则执行反向撤销验证以确认单步充分性。"
             )
             if_passes = (
-                f"确认根因为步骤 S{step}（{agent}）自身缺陷而非上游 {earlier_str} 引入；"
-                f"反向撤销验证复现失败后直接裁决 S{step} 为单步真凶并淘汰其余竞争候选。"
+                f"若撤销后再现同一故障，支持 S{step} 的单步修复有效。"
+                f"仍需检查与 {earlier_str} 的交互。"
             )
             if pos + 1 < total:
                 next_s = union_candidate_steps[pos + 1]
@@ -349,8 +347,7 @@ def analyze_locator_disagreement(
         status = "disagreement_requires_intervention"
         votes = ", ".join(f"{loc['locator']}->S{loc['top_step']}" for loc in active_locators)
         rationale = (
-            f"定位器首选存在分歧（{votes}），拒绝黑盒加权拍脑袋；"
-            f"按上游优先顺序 {union_candidate_steps} 优先干预最上游候选步 S{union_candidate_steps[0]} 裁决。"
+            f"两种线索指向不同步骤（{votes}）。先单独干预上游候选 S{union_candidate_steps[0]}，再检查下游。"
         )
 
     discriminating_experiments = (
@@ -359,8 +356,27 @@ def analyze_locator_disagreement(
         else []
     )
 
+    recommendation = None
+    if discriminating_experiments:
+        # Unit cost counts changed steps, not model tokens or elapsed time.
+        # Each competing single-source explanation makes one positive prediction.
+        probes = [{"exp_id": f"step_{e['step']:08d}", "description": e["intervention"],
+                   "cost": 1, "requires_llm": False} for e in discriminating_experiments]
+        competing = [{"hyp_id": f"S{step}", "predictions": {
+            p["exp_id"]: step == e["step"] for p, e in zip(probes, discriminating_experiments)
+        }} for step in union_candidate_steps]
+        best = select_discriminating_experiment(competing, probes)["selected"]
+        if best:
+            recommendation = {
+                "step": int(best["exp_id"].split("_")[-1]),
+                "description": best["description"], "changed_steps": int(best["cost"]),
+                "distinguished_pairs": best["distinguished_pairs"], "total_pairs": best["total_pairs"],
+                "assumption": "按单步故障假设比较，成本只计算改动步数。同成本时先查上游。尚未执行干预。",
+            }
+
     return {
         "status": status,
+        "recommended_experiment": recommendation,
         "step_count": step_count,
         "agreed_step": agreed_step,
         "agreed_agent": agreed_agent,

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .anti_gaming import verify_guard_fix_semantics
+from .auto_stub import DEFAULT_DENY_MODULES
 from .trace import _copy_isolated, _is_link, _is_secret_name
 
 _SAFE_ENV_KEYS = (
@@ -118,6 +119,89 @@ def _skip(root, names):
             or (Path(root) / name).is_junction()]'''
 
 
+def _stubbed_modules(records: list[dict[str, Any] | str] | None) -> list[str]:
+    """Only replay imports observed by the isolated run, never arbitrary source."""
+    names: set[str] = set()
+    for record in records or []:
+        name = record.get("module") if isinstance(record, dict) else record
+        if not isinstance(name, str) or not all(part.isidentifier() for part in name.split(".")):
+            raise ValueError("Invalid stubbed import name")
+        root = name.split(".")[0]
+        if root in DEFAULT_DENY_MODULES or root in sys.stdlib_module_names or root in sys.builtin_module_names:
+            raise ValueError(f"Protected stubbed import: {root}")
+        names.add(name)
+    return sorted(names)
+
+
+# Executed only in the test's Python child. Appending the finder keeps real
+# modules and namespace packages ahead of the recorded fallback in all cases.
+_STANDALONE_STUB_RUNNER = r"""
+import importlib.machinery
+import os
+import runpy
+import sys
+import types
+
+
+class Placeholder:
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return self
+
+    def __call__(self, *args, **kwargs):
+        if len(args) == 1 and not kwargs and callable(args[0]) and not isinstance(args[0], Placeholder):
+            return args[0]
+        return self
+
+    def __bool__(self): return False
+    def __len__(self): return 0
+    def __iter__(self): return iter(())
+    def __getitem__(self, key): return self
+    def __enter__(self): return self
+    def __exit__(self, *args): return False
+    async def __aenter__(self): return self
+    async def __aexit__(self, *args): return False
+    def __await__(self):
+        yield from ()
+        return self
+    def __mro_entries__(self, bases): return (object,)
+    def __or__(self, other): return self
+    def __ror__(self, other): return self
+
+
+class MissingModule(types.ModuleType):
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        value = Placeholder()
+        setattr(self, name, value)
+        return value
+
+
+class RecordedImports:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname not in STUBBED_IMPORTS:
+            return None
+        parent = fullname.rpartition(".")[0]
+        if parent and not isinstance(sys.modules.get(parent), MissingModule):
+            return None
+        return importlib.machinery.ModuleSpec(fullname, self, is_package=True)
+
+    def create_module(self, spec):
+        return MissingModule(spec.name)
+
+    def exec_module(self, module):
+        pass
+
+
+sys.meta_path.append(RecordedImports())
+sys.argv.pop(0)
+sys.path[0] = os.path.dirname(sys.argv[0])
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
 def render_standalone_pytest(
     *,
     name: str,
@@ -127,7 +211,9 @@ def render_standalone_pytest(
     assertions: list[dict[str, Any]],
     mode: str = "continuous_regression",
     intent: str = "guard_fix",
+    stubbed_imports: list[dict[str, Any] | str] | None = None,
 ) -> str:
+    modules = _stubbed_modules(stubbed_imports)
     if intent not in EXPORT_INTENTS:
         raise ValueError(f"Unknown export intent: {intent}")
     return f'''"""Standalone reproduction test exported by AgentBisect (zero AgentBisect imports).
@@ -148,6 +234,8 @@ SCRIPT_REL = {script_rel!r}
 SCRIPT_ARGS = {script_args!r}
 FILE_OVERRIDES = {file_overrides!r}
 ASSERTIONS = {assertions!r}
+STUBBED_IMPORTS = {modules!r}
+STUB_RUNNER = {(_STANDALONE_STUB_RUNNER if modules else "")!r}
 
 
 def _copy_fixture(dst: Path) -> None:
@@ -162,8 +250,13 @@ def _run_case(ws: Path) -> subprocess.CompletedProcess[str]:
     if env.get("PYTHONPATH"):
         pp_parts.append(env["PYTHONPATH"])
     env["PYTHONPATH"] = os.pathsep.join(pp_parts)
+    cmd = [sys.executable]
+    if STUBBED_IMPORTS:
+        runner = ws.parent / "_recorded_imports.py"
+        runner.write_text("STUBBED_IMPORTS = " + repr(STUBBED_IMPORTS) + "\\n" + STUB_RUNNER, encoding="utf-8")
+        cmd.append(str(runner))
     return subprocess.run(
-        [sys.executable, str(ws / SCRIPT_REL), *SCRIPT_ARGS],
+        [*cmd, str(ws / SCRIPT_REL), *SCRIPT_ARGS],
         cwd=str(ws),
         env=env,
         stdin=subprocess.DEVNULL,
@@ -384,6 +477,8 @@ def export_repro_test_package(
     mode: str = "continuous_regression",
     intent: str = "guard_fix",
     verify_buggy_fails: bool = False,
+    stubbed_imports: list[dict[str, Any] | str] | None = None,
+    _callback_source: str = "",
 ) -> dict[str, Any]:
     """Export a standalone zero-AgentBisect-import pytest package and optionally self-check it."""
     if mode not in EXPORT_MODES:
@@ -395,6 +490,7 @@ def export_repro_test_package(
     if not assertions or not isinstance(assertions, list):
         raise ValueError("assertions must be a non-empty list")
     norm_asserts = [_normalize_assertion(item) for item in assertions]
+    modules = _stubbed_modules(stubbed_imports)
 
     target = Path(repo_path).resolve()
     if not target.is_dir():
@@ -425,9 +521,13 @@ def export_repro_test_package(
         script_args=args_list,
         file_overrides=norm_overrides,
         assertions=norm_asserts,
+        stubbed_imports=modules,
         mode=mode,
         intent=intent,
     )
+    if _callback_source:
+        source += "\n    _verify_callbacks(tmp_path)\n\n" + _callback_source
+        compile(source, test_file.name, "exec")
     assert "import agentbisect" not in source and "from agentbisect" not in source
     test_file.write_text(source, encoding="utf-8")
 
@@ -495,6 +595,8 @@ def export_repro_test_package(
         "zero_agentbisect_import": True,
         "script_rel": rel_script,
         "script_args": args_list,
+        "stubbed_imports": [{"module": name} for name in modules],
+        "execution_env": "isolated_with_missing_dep_stubs" if modules else "isolated_clean",
         "assertions": norm_asserts,
         "self_check": self_check,
         "guard_fix_verification": guard_fix_verification,

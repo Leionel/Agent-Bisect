@@ -61,6 +61,16 @@ REPORT = "experiment.json"
 CONTRACT = "handoff.contract.json"
 
 
+class _WorkbenchFiles(StaticFiles):
+    """Revalidate module imports together, including on a 304 response."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if path in ("", ".") or path.endswith((".html", ".js", ".css")):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def load(path):
     return json.loads(path.read_bytes())
 
@@ -715,6 +725,8 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             elif request.url.path == "/api/tracking/run-recommended":
                 async with bench.writer:
                     result = await run_in_threadpool(tracker.run_recommended, data)
+            elif request.url.path == "/api/tracking" and data.get("action") == "preflight":
+                result = await run_in_threadpool(tracker.preflight, data.get("project"), registered)
             elif request.url.path == "/api/tracking":
                 result = await run_in_threadpool(tracker.action, data, registered)
             elif request.url.path == "/api/intake":
@@ -824,7 +836,9 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                 if row is None or row.get("kind") not in ("local", "sync"):
                     raise ValueError("找不到已追踪的本地来源")
                 repo_root = row["target"]
-                project = project or row["project"]
+                if project and project != row["project"]:
+                    raise ValueError("来源与项目不匹配")
+                project = row["project"]
             elif project in manifests:
                 repo_root = str(manifests[project].path.parent)
             if not project or not question:
@@ -834,6 +848,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                 question,
                 repo_root=repo_root,
                 script_rel=str(script_rel) if script_rel else None,
+                script_args=[str(x) for x in body["script_args"][:16]] if isinstance(body.get("script_args"), list) else None,
                 budget=body.get("budget") if isinstance(body.get("budget"), dict) else None,
                 source_id=str(source_id) if source_id else None,
                 initial_hypotheses=body.get("initial_hypotheses") if isinstance(body.get("initial_hypotheses"), list) else None,
@@ -847,6 +862,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                         created["inv_id"],
                         mode=mode,
                         env_file=default_env,
+                        auto_stub_missing=body.get("auto_stub_missing") is True,
                         provider=body.get("provider"),
                     )
                 return JSONResponse(loaded, headers={"Cache-Control": "no-store"})
@@ -881,6 +897,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                     rule_obj = BehaviorRule(
                         rule_id=f"inv-{inv_id[:8]}-{len(meta.get('decisions') or [])}",
                         summary=rule_text[:200],
+                        project=meta["project"], source_id=meta.get("source_id") or "",
                         affected_files=affected,
                         body=f"来源：L3 调查单 {inv_id[:8]} 人工裁决（{str(body.get('decision') or '')}）。",
                     )
@@ -890,6 +907,22 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
         except (FileNotFoundError, ValueError) as exc:
             code = 404 if isinstance(exc, FileNotFoundError) else 400
             return JSONResponse({"error": str(exc)}, code)
+
+    async def inv_verify_fix(request):
+        if blocked := _guard_post(request):
+            return blocked
+        from .investigator import verify_candidate_fix
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError("请求格式无效")
+            async with bench.writer:
+                result = await run_in_threadpool(
+                    verify_candidate_fix, inv_store, request.path_params["inv_id"], body
+                )
+            return JSONResponse(result, headers={"Cache-Control": "no-store"})
+        except (FileNotFoundError, ValueError) as exc:
+            return JSONResponse({"error": str(exc)}, 404 if isinstance(exc, FileNotFoundError) else 400)
 
     async def inv_continue(request):
         if blocked := _guard_post(request):
@@ -910,6 +943,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                     inv_id,
                     mode=mode,
                     env_file=default_env,
+                    auto_stub_missing=body.get("auto_stub_missing") is True,
                     provider=body.get("provider"),
                 )
             return JSONResponse(loaded, headers={"Cache-Control": "no-store"})
@@ -1089,6 +1123,9 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                 rules = store.recall(query=q, include_superseded=include_sup, limit=50)
             else:
                 rules = store.list_rules(include_superseded=include_sup)
+            project = request.query_params.get("project")
+            if project:
+                rules = [r for r in rules if r.get("project") in ("", project)]
             return JSONResponse({"rules": rules, "total": len(rules)}, headers={"Cache-Control": "no-store"})
         if blocked := _guard_post(request):
             return blocked
@@ -1100,6 +1137,11 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             if not isinstance(body, dict):
                 raise ValueError("请求格式无效")
             action = str(body.get("action") or "add").strip()
+            if action == "protect":
+                from .protection import protect_export
+                async with bench.writer:
+                    saved = await run_in_threadpool(protect_export, store, tracker, inv_store, body)
+                return JSONResponse({"rule": saved}, headers={"Cache-Control": "no-store"})
             if action == "supersede":
                 old_id = str(body.get("old_rule_id") or "").strip()
                 if not old_id:
@@ -1107,6 +1149,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                 new_id = str(body.get("rule_id") or f"rule-{uuid4().hex[:8]}").strip()
                 new_rule = BehaviorRule(
                     rule_id=new_id,
+                    project=str(body.get("project") or "").strip(),
                     summary=str(body.get("summary") or "").strip(),
                     affected_files=[str(x).strip() for x in (body.get("affected_files") or []) if str(x).strip()],
                     affected_tools=[str(x).strip() for x in (body.get("affected_tools") or []) if str(x).strip()],
@@ -1121,6 +1164,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                 rule_id = str(body.get("rule_id") or f"rule-{uuid4().hex[:8]}").strip()
                 rule = BehaviorRule(
                     rule_id=rule_id,
+                    project=str(body.get("project") or "").strip(),
                     summary=str(body.get("summary") or "").strip(),
                     affected_files=[str(x).strip() for x in (body.get("affected_files") or []) if str(x).strip()],
                     affected_tools=[str(x).strip() for x in (body.get("affected_tools") or []) if str(x).strip()],
@@ -1281,7 +1325,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
 
             mem_store = _get_mem_store(create=False)
             matched_rules = mem_store.recall(
-                changed_files=[filename],
+                changed_files=[filename], project=str(request.query_params.get("project") or ""),
                 query=text_for_recall,
                 include_superseded=False,
                 limit=6,
@@ -1355,7 +1399,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                 if sha256(test.read_bytes()).hexdigest() != record.get("test_digest"):
                     raise ValueError("测试文件已变化或没有自检指纹，请重新验证候选")
                 tests.append(test)
-            report = await run_in_threadpool(run_ci_gate, target_path, memory_root=root,
+            report = await run_in_threadpool(run_ci_gate, target_path, memory_root=root, source_id=source_id,
                                              repro_tests=tests, require_regression=True)
             return JSONResponse({"source_id": source_id, "report": report}, headers={"Cache-Control": "no-store"})
         except (FileNotFoundError, ValueError) as exc:
@@ -1819,6 +1863,8 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             store = _get_mem_store(create=False)
             matched_rules = store.recall(
                 changed_files=sorted(touched_files),
+                project=row["project"] if scenario == "source_trace" else str(body.get("project") or ""),
+                source_id=source_id if scenario == "source_trace" else "",
                 query=" ".join(e["summary"] for e in sanitized_entries),
                 include_superseded=False,
                 limit=6,
@@ -1974,6 +2020,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                     interventions=interventions,
                     timeout=90,
                     offline=offline,
+                    auto_stub_missing=body.get("auto_stub_missing") is True,
                 )
             elapsed_ms = round((datetime.now().timestamp() - t0) * 1000.0, 1)
             norm = dict(res)
@@ -2267,7 +2314,9 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
             buf.extend(chunk)
         try:
             body = json.loads(buf)
-            result = await run_in_threadpool(run_inspection, request.path_params["action"], body)
+            result = await run_in_threadpool(
+                run_inspection, request.path_params["action"], body, tracker=tracker, inv_store=inv_store
+            )
             return JSONResponse(result, headers={"Cache-Control": "no-store"})
         except (ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError) as exc:
             reason = str(exc) if isinstance(exc, InspectionInputError) else "请核对文件格式和字段。"
@@ -2506,6 +2555,7 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
                             Route("/api/investigator/{inv_id}", inv_detail),
                             Route("/api/investigator/{inv_id}/decide", inv_decide, methods=["POST"]),
                             Route("/api/investigator/{inv_id}/continue", inv_continue, methods=["POST"]),
+                            Route("/api/investigator/{inv_id}/verify-fix", inv_verify_fix, methods=["POST"]),
                             Route("/api/investigator/{inv_id}/bisect", inv_bisect, methods=["POST"]),
                             Route("/api/investigator/{inv_id}/step-bisect", inv_step_bisect, methods=["POST"]),
                             Route("/api/investigator/{inv_id}/export-repro", inv_export_repro, methods=["POST"]),
@@ -2549,5 +2599,5 @@ def create_app(root, *, manifests_root=None, env_file=None, archive=None, case=N
         if src.prefix:
             app.mount(src.prefix, create_app(src.root, manifests_root=manifests_root, _source=src))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
-    app.mount("/", StaticFiles(directory=HERE/"web", html=True))
+    app.mount("/", _WorkbenchFiles(directory=HERE/"web", html=True))
     return app

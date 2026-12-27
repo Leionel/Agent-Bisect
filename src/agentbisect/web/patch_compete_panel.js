@@ -1,3 +1,4 @@
+import {protectionButton,bindProtection} from './protection.js'
 import {ic} from './icons.js'
 import {esc,mark,request} from './shared.js'
 
@@ -262,6 +263,7 @@ export async function mountPatchCompetePanel(container,c){
         </div>
       </div>
       ${notice?`<p class="inv-note" role="status">${esc(notice)}</p>`:''}
+      ${canCheck&&!readonly&&winnerRow?.passed_all_four_gates?protectionButton({current}):''}
       ${exportBox}
       ${hist}
       ${current?.preset==='demo_l4'?'<p class="inv-note">内置演示 · 合成项目</p>':''}
@@ -269,6 +271,7 @@ export async function mountPatchCompetePanel(container,c){
       ${customBox}
     </section>${invId?'':suiteCard}`
 
+    if(!readonly)bindProtection(container,c)
     container.querySelectorAll('[data-pc-uid]').forEach(btn=>{
       btn.onclick=async()=>{
         try{await loadRuns(btn.dataset.pcUid);draw()}

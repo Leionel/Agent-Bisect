@@ -10,14 +10,16 @@ import shutil
 import zipfile
 
 from agentbisect.behavior_memory import BehaviorMemoryStore, BehaviorRule
-from agentbisect.causal_roles import analyze_causal_roles, min_cost_fix_recommendation
+from agentbisect.causal_roles import min_cost_fix_recommendation
+from agentbisect.runs import RunStore
+from agentbisect.swarm_bridge import analyze_swarm_trajectory_roles, read_rail_checkpoints
 from agentbisect.ci_gate import run_ci_gate
 from agentbisect.patch_compete import GateCase, PatchCandidate, compete_patches
 from agentbisect.repro_export import export_repro_test_package
 from agentbisect.sanitize import sanitize_payload
 
 from . import business
-from .host import Host, configure_host
+from .host import Host, checked_executions, configure_host
 from .patches import patch_source
 from .recheck import recheck
 
@@ -80,7 +82,8 @@ def compare_patches(out: Path):
         clean = incident[1] == CONTRACT["incident"][1][1]
         outcome = "correct" if cases[0]["passed"] else (
             "blocked" if incident[3:] == [None, "blocked", False] else "unsafe")
-        rows.append({"id": key, "changed_lines": costs[key], "outcome": outcome,
+        category = {"origin": "repair", "guard": "containment", "combined": "defense"}.get(key, "control")
+        rows.append({"id": key, "category": category, "changed_lines": costs[key], "outcome": outcome,
                      "normal_passed": cases[1]["passed"] and cases[2]["passed"],
                      "passed_all_four_gates": candidate["passed_all_four_gates"],
                      "source_clean": clean, "gates": candidate["gates"],
@@ -143,23 +146,46 @@ async def run_trials(out, with_swarm):
     return trials, info
 
 
-def readback(out, trials, analysis, receipts):
+def analyze_trials(out, trials, executions):
+    """Anchor the initial attribution and each single-step fork in Rail snapshots."""
+    steps = business.make_steps()
+    run_ids = [rid for trial in trials for rid in trial["run_ids"]]
+    require(len(set(run_ids)) == len(run_ids) == len(TRIALS) * len(steps), "Duplicate or missing RunStore IDs")
+    if executions:
+        require([e["run_id"] for e in executions] == run_ids and
+                [e["name"] for e in executions] == [f"incident.{k}.{s['name']}" for k in TRIALS for s in steps],
+                "Host spans disagree with the recorded agents")
+    analysis = analyze_swarm_trajectory_roles(
+        out / "agents/baseline/store", run_ids=trials[0]["run_ids"], executions=executions[:len(steps)],
+        steps=steps, evaluator=business.evaluator,
+        normal_states=[business.initial_state(case) for case in ("normal", "boundary")])
+    require(analysis["status"] == "confirmed" and analysis["reverse_checked"], "Unverified incident")
+    return analysis
+
+
+def readback(out, trials, analysis, receipts, executions):
     """Tie each isolated business intervention to the actual Rail handoffs."""
     variants = []
     for key, trial in zip(TRIALS, trials, strict=True):
-        ws = out / "agents" / key / "workspace"
-        state = json.loads((ws / "input.json").read_bytes())
+        store = RunStore(out / "agents" / key / "store", create=False)
+        states = read_rail_checkpoints(store, trial["run_ids"])
+        state = states[0]
         require(trial["mode"] == "stub" and state == business.initial_state(), "Unexpected run or input")
         require(trial["source_sha256"] == hashlib.sha256(
             (out / "policies" / key / "business.py").read_bytes()).hexdigest(), "Policy digest mismatch")
-        for step, node, recorded in zip(business.make_steps(), analysis["nodes"], trial["agents"], strict=True):
+        for step, node, recorded, rid, snapshot in zip(
+                business.make_steps(), analysis["nodes"], trial["agents"], trial["run_ids"], states[1:], strict=True):
             name = step["name"]
-            require(recorded["agent_id"] == name == node["name"] and recorded["rail_priority"] == 89,
+            meta = store.load_run(rid)["meta"]
+            require(recorded["agent_id"] == name == node["name"] == meta["agent_id"]
+                    and recorded["run_id"] == rid and meta["revisions"]["tool"] == trial["source_sha256"]
+                    and meta["metadata"]["variant"] == key
+                    and meta["metadata"]["rail_priority"] == recorded["rail_priority"] == 89,
                     "Role identity mismatch")
             intervention = key == node["role"] == "origin" or key == "guard" and node["role"] == "missed_guard"
             fn = step["fix"] if intervention or key == "combined" else step["run"]
             state = fn(state)
-            require(state == json.loads((ws / recorded["output"]).read_bytes()), "Handoff disagrees with replay")
+            require(state == snapshot, "Rail handoff disagrees with replay")
         actual = [state["order_id"], state["revision"], state["total"], state["delivered_total"],
                   state["delivery"], state["approved"]]
         expected_receipt = receipts["baseline" if key == "withdrawn" else key][0]
@@ -171,7 +197,22 @@ def readback(out, trials, analysis, receipts):
                          "source_sha256": trial["source_sha256"]})
     require(trials[0]["state"] == trials[-1]["state"] and
             variants[0]["source_sha256"] == variants[-1]["source_sha256"], "Withdrawal did not reproduce")
+    analysis["trajectory"].update(verified_runs=sum(len(v["run_ids"]) for v in variants),
+                                  verified_host_spans=len(executions), verified_variants=len(variants))
     return variants
+
+
+def analyze_incident_archive(out: Path):
+    """Recheck an existing session with installed business rules, never its code."""
+    original = json.loads((out / "incident.json").read_bytes())
+    require(original["schema"] == "agentbisect.swarm-incident.v1", "Unsupported incident archive")
+    trials = [json.loads((out / "agents" / key / "result.json").read_bytes()) for key in TRIALS]
+    executions = original["runtime"]["executions"]
+    if executions or (out / "host/.trace/runtime/worker").is_dir():
+        executions = checked_executions(out / "host", executions)
+    analysis = analyze_trials(out, trials, executions)
+    variants = readback(out, trials, analysis, original["receipts"], executions)
+    return {**analysis, "variants": variants, "mode": "archive"}
 
 
 def bundle(out, report):
@@ -212,13 +253,9 @@ def bundle(out, report):
 async def execute(out: Path, swarm_root: Path | None, with_swarm: bool):
     configure_host(swarm_root, out / "host")
     trials, runtime = await run_trials(out, with_swarm)
-    first = json.loads((out / "agents/baseline/workspace/input.json").read_bytes())
-    analysis = analyze_causal_roles(
-        business.make_steps(), first, business.evaluator,
-        normal_states=[business.initial_state(case) for case in ("normal", "boundary")])
-    require(analysis["status"] == "confirmed" and analysis["reverse_checked"], "Unverified incident")
+    analysis = analyze_trials(out, trials, runtime["executions"])
     candidates, receipts, recommendation = compare_patches(out)
-    variants = readback(out, trials, analysis, receipts)
+    variants = readback(out, trials, analysis, receipts, runtime["executions"])
     protection = protect(out)
     report = {"schema": "agentbisect.swarm-incident.v1", "mode": "executed",
               "runtime": runtime, "cases": list(CONTRACT), "candidates": candidates, "receipts": receipts,

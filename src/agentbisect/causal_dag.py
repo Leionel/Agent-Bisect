@@ -248,11 +248,13 @@ def build_causal_dag_from_spans(
     spans: list[dict[str, Any]],
     *,
     who_when: dict[str, Any] | None = None,
+    infer_sequence: bool = True,
 ) -> dict[str, Any]:
     """Build a layered Causal DAG dictionary from OTel GenAI span dicts.
 
     Automatically breaks reference cycles (marking ``cycle_broken=True``) and
-    chains spans sequentially when no valid parent-child links are present.
+    chains spans sequentially when no valid parent-child links are present
+    unless infer_sequence=False (independent recorded spans stay disconnected).
     When ``who_when`` is provided, aligns ``crs`` and ``is_culprit`` by explicit
     1-based step, normalized label, or 1-based input order.
     """
@@ -383,7 +385,7 @@ def build_causal_dag_from_spans(
                 "kind": "parent_child",
             })
 
-    if not raw_edges and len(nodes) > 1:
+    if infer_sequence and not raw_edges and len(nodes) > 1:
         ordered_ids = sorted((n["id"] for n in nodes), key=lambda nid: sort_keys[nid])
         for i in range(len(ordered_ids) - 1):
             raw_edges.append({

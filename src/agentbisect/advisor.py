@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 from collections import Counter, defaultdict
 from hashlib import sha256
+import hashlib
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -77,14 +78,16 @@ def _match(meta, changes, modules, symbols):
     return "", set()
 
 
-def _advisories(repo, changes, memory, ledger):
+def _advisories(repo, changes, memory, ledger, project, source_id, *, shared):
+    # Legacy project memories without an owner are unsafe in a shared ledger.
     stale, bindings = [], defaultdict(set)
     for path in sorted((memory / "behavior_memory").glob("*.md")):
         try:
             if not _local_file(memory, path):
                 continue
             rule = parse_behavior_markdown(path.read_text("utf-8"))
-            if rule.status != "active":
+            if (rule.status != "active" or rule.project not in ("", project)
+                    or rule.source_id not in ("", source_id)):
                 continue
             files = {_relative(f) for f in rule.affected_files}
             related = changes & files
@@ -93,7 +96,20 @@ def _advisories(repo, changes, memory, ledger):
             missing = sorted(f for f in related if not _local_file(repo, repo / f))
             if missing:
                 stale.append(dict(rule_id=rule.rule_id, reason="missing_file", files=missing))
-            elif rule.repro_test:
+            modified = []
+            for name in sorted(related - set(missing)):
+                baseline = rule.verified_hashes.get(name)
+                if baseline:
+                    with (repo / name).open("rb") as src:
+                        if hashlib.file_digest(src, "sha256").hexdigest() == baseline:
+                            continue
+                modified.append(name)
+            if modified:
+                stale.append(dict(rule_id=rule.rule_id, reason="modified_since_verified", files=modified,
+                                  verified_commit=rule.verified_commit,
+                                  comparison="sha256" if all(n in rule.verified_hashes for n in modified)
+                                  else "changed_files"))
+            if not missing and rule.repro_test:
                 bindings[rule.repro_test.replace("\\", "/")].update(related)
         except (OSError, ValueError, TypeError):
             continue
@@ -102,6 +118,10 @@ def _advisories(repo, changes, memory, ledger):
             if not _local_file(ledger, path):
                 continue
             entry = parse_dreaming_markdown(path.read_text("utf-8"))
+            if entry.project and entry.project != project:
+                continue
+            if shared and not entry.project and entry.scope != "global":
+                continue
             if entry.status == "active" and not entry.tombstone and entry.is_expired():
                 stale.append(dict(rule_id=entry.memory_id, reason="expired", expires_at=entry.expires_at))
         except (OSError, ValueError, TypeError):
@@ -168,7 +188,7 @@ def _read_guard(path, base, metadata, files, origin, web, scope, bindings):
                 files=touched, path=path, llm_calls_required=0)
 
 
-def _discover(store, repo, folder, changes, bindings, source_id, scope, explicit):
+def _discover(store, repo, folder, changes, bindings, source_id, scope, explicit, project):
     modules = defaultdict(set)
     for name in changes:
         modules[Path(name).stem.casefold()].add(name)
@@ -181,6 +201,8 @@ def _discover(store, repo, folder, changes, bindings, source_id, scope, explicit
             meta = store.load(inv_id)["meta"]
             if not meta.get("repo_root") or Path(meta["repo_root"]).resolve() != repo:
                 continue
+            if project and meta.get("project") != project:
+                continue
             if web and meta.get("source_id") != source_id:
                 continue
             reason, matched = _match(meta, changes, modules, symbols)
@@ -192,7 +214,7 @@ def _discover(store, repo, folder, changes, bindings, source_id, scope, explicit
             for record in meta.get("exports", []):
                 if record.get("mode") == "continuous_regression" and record.get("intent") == "guard_fix":
                     candidates.append((Path(record["test_file"]), store.base / inv_id / "exports",
-                                       record, matched, "L3"))
+                                       record, {*matched, *record.get("verified_files", [])}, "L3"))
         except (OSError, TypeError, ValueError, KeyError, AttributeError):
             skipped += 1
     counts = Counter(i["fingerprint"] for i in incidents)
@@ -207,7 +229,7 @@ def _discover(store, repo, folder, changes, bindings, source_id, scope, explicit
             rec = json.loads(path.read_bytes())
             if rec.get("preset") != "custom" or not rec.get("baseline_failed"):
                 continue
-            if rec.get("source_id") not in sources:
+            if rec.get("source_id") not in sources or (project and rec.get("project") != project):
                 continue
             result = rec["result"]
             exp = result.get("export") or {}
@@ -245,20 +267,40 @@ def _discover(store, repo, folder, changes, bindings, source_id, scope, explicit
     return incidents, checks, skipped
 
 
-def _sources_for(repo, folder):
+def _source_rows(repo, folder):
     tracking = folder / "tracking.json"
     if not _local_file(folder, tracking):
         return []
     try:
         rows = json.loads(tracking.read_bytes())
-        return [r["id"] for r in rows.values()
+        return [r for r in rows.values()
                 if r["kind"] in ("local", "sync") and Path(r["target"]).resolve() == repo]
     except (OSError, ValueError, TypeError, AttributeError, KeyError):
         return []
 
 
+def _sources_for(repo, folder):
+    return [r["id"] for r in _source_rows(repo, folder)]
+
+
+def resolve_scope(repo, folder, project=None, source_id=None):
+    tracked = _source_rows(repo, folder)
+    rows = [r for r in tracked if not project or r["project"] == project]
+    if tracked and not rows:
+        raise ValueError("指定项目未追踪此仓库，请核对项目编号。")
+    if source_id:
+        rows = [r for r in rows if r["id"] == source_id]
+        if not rows:
+            raise ValueError("追踪来源与目录或项目不匹配。")
+    if len(rows) > 1:
+        raise ValueError("多个项目追踪同一仓库，请指定 project 或 source_id。")
+    if rows:
+        return rows[0]["project"], rows[0]["id"]
+    return project or repo.name, None
+
+
 def _impact(repo_root, changed_files, *, store_root, memory_root=None, suite_dir=None, ledger_dir=None,
-            source_id=None, revision=None):
+            source_id=None, revision=None, project=None):
     repo, root = Path(repo_root).resolve(), Path(store_root).resolve()
     if not repo.is_dir():
         raise ValueError("项目目录不可用，请重新检查来源。")
@@ -266,11 +308,12 @@ def _impact(repo_root, changed_files, *, store_root, memory_root=None, suite_dir
     store = InvestigationStore(root / "sdk_store" if (root / "sdk_store/investigations").is_dir() else root)
     folder = Path(suite_dir or root).resolve()
     memory = Path(memory_root or root).resolve()
-    stale, bindings = _advisories(repo, changes, memory, Path(ledger_dir or memory).resolve())
-    known_sources = [] if source_id else _sources_for(repo, folder)
-    scope = source_id or (known_sources[0] if len(known_sources) == 1 else sha256(os.fsencode(repo)).hexdigest()[:20])
+    owner, bound = resolve_scope(repo, folder, project, source_id)
+    stale, bindings = _advisories(repo, changes, memory, Path(ledger_dir or memory).resolve(),
+                                  owner, bound, shared=bool(bound or project or (folder / "tracking.json").exists()))
+    scope = bound or sha256(os.fsencode(repo)).hexdigest()[:20]
     incidents, candidates, skipped = _discover(store, repo, folder, changes, bindings,
-                                                source_id, scope, suite_dir is not None)
+                                                bound, scope, suite_dir is not None, project or (owner if bound else None))
     history = _history(folder, scope)
     checks, paths = [], {}
     for uid, item in candidates.items():
@@ -321,7 +364,7 @@ def _impact(repo_root, changed_files, *, store_root, memory_root=None, suite_dir
 
 
 def advise_on_changes(repo_root, changed_files, *, store_root, memory_root=None,
-                      suite_dir=None, ledger_dir=None) -> dict[str, Any]:
+                      suite_dir=None, ledger_dir=None, project=None, source_id=None) -> dict[str, Any]:
     """Rank related current-project guard_fix tests without running code or writing files.
 
     Pass a workbench root or InvestigationStore root. Optional suite_dir also accepts
@@ -329,4 +372,4 @@ def advise_on_changes(repo_root, changed_files, *, store_root, memory_root=None,
     A recurrence requires a prior pass of the same bound test, never a filename alone.
     """
     return _impact(repo_root, changed_files, store_root=store_root, memory_root=memory_root,
-                   suite_dir=suite_dir, ledger_dir=ledger_dir)[0]
+                   suite_dir=suite_dir, ledger_dir=ledger_dir, project=project, source_id=source_id)[0]

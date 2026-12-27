@@ -231,6 +231,18 @@ def trace_script(
         if stub_tmp_dir is not None:
             stub_tmp_dir.cleanup()
 
+    dependency_hint = None
+    if rc:
+        last = stderr.rstrip().splitlines()[-1] if stderr.strip() else ""
+        missing = re.match(r"ModuleNotFoundError: No module named '([\w.]+)'", last)
+        if missing:
+            name = missing.group(1)
+            if auto_stub_missing or "." in name or name in sys.stdlib_module_names:
+                dependency_hint = f"缺少 {name}。请检查包版本、导入路径和项目依赖，已安装包的子模块不会自动补桩。"
+            else:
+                dependency_hint = (f"缺少 {name}。请先核对依赖与路径。若是未安装的第三方 SDK，"
+                                   "可勾选「模拟缺失依赖」(auto_stub_missing=True) 再试，结果仅代表模拟环境。")
+    execution_env = "isolated_with_missing_dep_stubs" if stubbed_imports else "isolated_clean"
     after_files = snapshot_tree(ws)
     after_dbs = _snapshot_all_sqlite(ws)
     sqlite_diff: dict[str, Any] = {}
@@ -248,7 +260,9 @@ def trace_script(
     if not new_runs:
         rid = store.start_run(project=project or repo.name, agent_id="python_script", origin="script", initial_files=before_files,
                               workspace=repo, snapshot_files=True, metadata={"trial_id": trial_id, "script": rel_posix or clean_module,
-                                                                     "investigation_id": investigation_id})
+                                                                     "investigation_id": investigation_id,
+                                                                     "execution_env": execution_env,
+                                                                     "stubbed_imports": stubbed_imports})
         output = {"returncode": rc, "stdout": stdout[-4000:], "stderr": stderr[-4000:]}
         store.append_event(rid, kind="system", name="process_exit", actor="python", payload=output)
         new_runs.append(store.finish_run(rid, status="completed" if rc == 0 else "failed",
@@ -282,9 +296,7 @@ def trace_script(
         "replay_from": replay_from,
         "diverge_at": int(diverge_at) if diverge_at is not None else None,
         "stubbed_imports": stubbed_imports,
-        "execution_env": (
-            "isolated_with_missing_dep_stubs"
-            if (auto_stub_missing and stubbed_imports)
-            else "isolated_clean"
-        ),
+        "execution_env": execution_env,
+        "auto_stub_missing": auto_stub_missing,
+        "dependency_hint": dependency_hint,
     }

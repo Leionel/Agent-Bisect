@@ -1,0 +1,500 @@
+{
+  "scope": "Day 5.10, local offline acceptance",
+  "paid_model_requests": 0,
+  "installation": {
+    "python": "3.12.9",
+    "platform": "Windows",
+    "uv": "uv 0.6.6 (c1a0bb85e 2025-03-12)",
+    "wheel": "agentbisect-0.7.0-py3-none-any.whl",
+    "wheel_sha256": "71f091d148b0128c5281151e9c3d9830643d361ef5245b104119fa11201818b1",
+    "offline_cached": true,
+    "upstream": "6f7c7f069e7d44991ab205ea3fad221f746d2dd5",
+    "rows": [
+      {
+        "case": "A",
+        "checks": {
+          "clean_install": true,
+          "first_investigation_under_300s": true,
+          "detect": true,
+          "positive_control": true,
+          "source_unchanged": true,
+          "missing_dependency_recovered": true,
+          "independent_pytest": true
+        },
+        "project_digest": "9808fb2a5f5701689b057f481acb2f49d1f9574086ea11003dfe95f94956ba64",
+        "passed": true,
+        "recovery": "uv pip install <wheel>",
+        "install_seconds": 3.326,
+        "first_investigation_seconds": 6.526,
+        "total_seconds": 15.449,
+        "installer_retries": [],
+        "pytest_exit_buggy": 1,
+        "pytest_exit_fixed": 0
+      },
+      {
+        "case": "B",
+        "checks": {
+          "clean_install": true,
+          "first_investigation_under_300s": true,
+          "detect": true,
+          "positive_control": true,
+          "source_unchanged": true,
+          "missing_dependency_recovered": true,
+          "independent_pytest": true
+        },
+        "project_digest": "14a2d155dbcdc0eeb9c534c6a58e69627639852d1855862c8c42dedb009e0541",
+        "passed": true,
+        "recovery": "Install mcp==1.30.0 and tzdata in the Time Server environment",
+        "install_seconds": 18.125,
+        "first_investigation_seconds": 28.174,
+        "total_seconds": 40.057,
+        "installer_retries": [],
+        "pytest_exit_buggy": 1,
+        "pytest_exit_fixed": 0
+      },
+      {
+        "case": "C",
+        "checks": {
+          "clean_install": true,
+          "first_investigation_under_300s": true,
+          "detect": true,
+          "positive_control": true,
+          "source_unchanged": true,
+          "missing_dependency_recovered": true,
+          "independent_pytest": true
+        },
+        "project_digest": "deb55aa51391092a30e02b5b369425b7c74b53594aa778329ef35314ec889bee",
+        "passed": true,
+        "recovery": "python -m pip install \"agentbisect[openjiuwen]\"",
+        "install_seconds": 84.259,
+        "first_investigation_seconds": 151.305,
+        "total_seconds": 160.559,
+        "installer_retries": [],
+        "pytest_exit_buggy": 1,
+        "pytest_exit_fixed": 0
+      },
+      {
+        "case": "D",
+        "checks": {
+          "clean_install": true,
+          "first_investigation_under_300s": true,
+          "detect": true,
+          "positive_control": true,
+          "source_unchanged": true,
+          "missing_dependency_recovered": true,
+          "independent_pytest": true
+        },
+        "project_digest": "9808fb2a5f5701689b057f481acb2f49d1f9574086ea11003dfe95f94956ba64",
+        "passed": true,
+        "recovery": "python -m pip install \"agentbisect[mcp]\"",
+        "install_seconds": 11.286,
+        "first_investigation_seconds": 24.287,
+        "total_seconds": 32.164,
+        "installer_retries": [],
+        "pytest_exit_buggy": 1,
+        "pytest_exit_fixed": 0
+      }
+    ]
+  },
+  "earlier_build_attempt": {
+    "wheel_sha256": "a641d9d760bb3b8ec633b441ae4fafadad3b07e57453c0d04b2a13ade5414933",
+    "passed": [
+      "A",
+      "B",
+      "D"
+    ],
+    "incomplete": "C: Windows sharing violation (os error 32) during uv install. No business result in that attempt."
+  },
+  "fare": {
+    "buggy": {
+      "runs": [
+        {
+          "run_id": "547c9ac8721c4406bb617ebc6b18428a",
+          "tool": "collect",
+          "calls": 2
+        },
+        {
+          "run_id": "3eb8acdc6aea458ca218c39b7e6c8868",
+          "tool": "bill",
+          "calls": 2
+        }
+      ],
+      "handoff": {
+        "units": 3
+      },
+      "fare": 12
+    },
+    "fixed": {
+      "runs": [
+        {
+          "run_id": "b544fca2356c4910901cb7b786a64b63",
+          "tool": "collect",
+          "calls": 2
+        },
+        {
+          "run_id": "959a698afb8d402f8094c0411702cbba",
+          "tool": "bill",
+          "calls": 2
+        }
+      ],
+      "handoff": {
+        "age": 11,
+        "units": 3
+      },
+      "fare": 6
+    }
+  },
+  "mcp_stdio": {
+    "server": "agentbisect",
+    "protocol": "2025-11-25",
+    "tools": [
+      "attribute_failure_causes",
+      "audit_mcp_server_manifest",
+      "compare_runs",
+      "diff_snapshots",
+      "export_repro_test",
+      "inspect_container_artifact",
+      "run_ci_gate_check",
+      "run_isolated_trial",
+      "scan_agent_repo",
+      "snapshot_workspace",
+      "verify_memory_forgetting",
+      "verify_patch_candidate"
+    ],
+    "calls": [
+      "scan_agent_repo",
+      "run_isolated_trial",
+      "run_isolated_trial",
+      "run_isolated_trial",
+      "run_isolated_trial",
+      "compare_runs",
+      "compare_runs",
+      "export_repro_test"
+    ],
+    "pending": "plan_only",
+    "runs": [
+      {
+        "run_id": "fe82a21cf0fc4aeba9a2d7b11889475b",
+        "returncode": 0,
+        "stdout": "[0, 5, 5, 10]\n",
+        "record_kind": "process"
+      },
+      {
+        "run_id": "4b8fdb15845d464098b61a7407b1b7be",
+        "returncode": 0,
+        "stdout": "[0, 5, 10, 15]\n",
+        "record_kind": "process"
+      },
+      {
+        "run_id": "c714381670fa481d8c0d12841749334b",
+        "returncode": 0,
+        "stdout": "[0, 5, 5, 10]\n",
+        "record_kind": "process"
+      }
+    ],
+    "changed": true,
+    "withdrawn": false,
+    "intent": "guard_fix",
+    "mode": "continuous_regression"
+  },
+  "minimizer": {
+    "downloaded_zip": {
+      "sha256": "f1d6db5ec6f3d6972e9a465c902e2174b67488be7a3a55740636f16c9c8add5a",
+      "exit": 0,
+      "replay": {
+        "status": "ok",
+        "scope": "contains_all",
+        "reproduced": true,
+        "negative_control_passed": true,
+        "reverse_drop_count": 2,
+        "expected_exit": null,
+        "kind": "step_sequence",
+        "artifact_count": 1,
+        "statement_digest": "9859c6e27974c7b7bb25dd825902e518e7014a2af69d75ccc0e114143cae6f6b"
+      }
+    },
+    "installed_cli": {
+      "minimal_files": [
+        "cached.txt",
+        "extra.txt"
+      ],
+      "keep_files": [
+        "runner.py",
+        "tax.txt"
+      ],
+      "trials": 5,
+      "verified_1_minimal": true,
+      "reverse_drop_verified": true,
+      "sha256": "08bceb9c22a3d7691fb36c96f6f8e8774a053e75306a0257fe01d3b72669fbd8",
+      "replay": {
+        "status": "ok",
+        "scope": "python_exit",
+        "reproduced": true,
+        "negative_control_passed": true,
+        "reverse_drop_count": 2,
+        "expected_exit": 7,
+        "kind": "workspace_files",
+        "artifact_count": 4,
+        "statement_digest": "329e2ed25eff4f3f4cfe4e10e90ee4b9466db3739f08ccd8a9e65f67bad8bbd2"
+      }
+    }
+  },
+  "workbench_ui": {
+    "resume_same_case": true,
+    "foreign_project_shows_alert": false,
+    "guard_expected_prefilled": "100",
+    "investigation_event_reduction": {
+      "original_count": 8,
+      "kept_steps": [
+        7,
+        8
+      ],
+      "probes": 8,
+      "scope": "contains_all"
+    }
+  },
+  "investigation": {
+    "script_rel": "invoice.py",
+    "script_args": [
+      "100"
+    ],
+    "budget": {
+      "max_steps": 12,
+      "max_trials": 6,
+      "max_llm_calls": 10,
+      "steps_used": 0,
+      "trials_used": 3,
+      "llm_calls_used": 0
+    },
+    "trials": [
+      {
+        "run_id": "ed641c642e45448e8213ffa57c7518c4",
+        "stdout": "115\n",
+        "returncode": 0,
+        "verification_phase": "baseline",
+        "execution_env": "isolated_clean"
+      },
+      {
+        "run_id": "69c5264171b3425692a8d68157afcb05",
+        "stdout": "100\n",
+        "returncode": 0,
+        "verification_phase": "fixed",
+        "execution_env": "isolated_clean"
+      },
+      {
+        "run_id": "cf7147cdd2154746aad0759ce4309bc1",
+        "stdout": "115\n",
+        "returncode": 0,
+        "verification_phase": "reverse",
+        "execution_env": "isolated_clean"
+      }
+    ],
+    "verification": {
+      "verified": true,
+      "ready_for_guard_fix": true,
+      "baseline_passed": false,
+      "fixed_passed": true,
+      "reverse_passed": false,
+      "reverse_reproduced": true
+    },
+    "export": {
+      "mode": "continuous_regression",
+      "intent": "guard_fix",
+      "test_digest": "cdaed46e665608128b4ebbe25da2e0bb3fcd19026e2d246b27f4bd7e3bc19acf",
+      "self_check": {
+        "passed": true,
+        "buggy_passed": false,
+        "fixed_passed": null
+      }
+    }
+  },
+  "competition": {
+    "test_digest": "122e1292b5c0baf883d9564338d6a04062079f3fff60629b459f48562a382d16",
+    "baseline_failed": true,
+    "winner": {
+      "name": "fixed",
+      "modified_files": [
+        "invoice.py"
+      ],
+      "passed_cases": 4,
+      "total_cases": 4,
+      "passed_all_four_gates": true
+    }
+  },
+  "history_only": {
+    "saved_rules": 2,
+    "runs": [
+      {
+        "tested_commit": null,
+        "total": 1,
+        "passed": 1,
+        "failed": 0,
+        "errors": 0,
+        "reemerged": []
+      },
+      {
+        "tested_commit": null,
+        "total": 1,
+        "passed": 0,
+        "failed": 1,
+        "errors": 0,
+        "reemerged": [
+          "de31c38a6d804e0c90fc3d54"
+        ]
+      }
+    ],
+    "advise": {
+      "risk": "high",
+      "changed_files": [
+        "invoice.py"
+      ],
+      "reemerged": [
+        "de31c38a6d804e0c90fc3d54"
+      ],
+      "llm_calls_required": 0,
+      "release": "block",
+      "exit": 1,
+      "review_reasons": [
+        "modified_since_verified",
+        "modified_since_verified"
+      ]
+    },
+    "ci_gate": {
+      "tested_commit": null,
+      "verdict": {
+        "delivery": "fail",
+        "explanation": "observed_unexplained",
+        "release": "block",
+        "reasons": [
+          "failed checks: advisor_reemerged",
+          "recorded 1 finding(s) without verified mitigation"
+        ],
+        "rule_refs": []
+      },
+      "exit_code": 1,
+      "scope": "no_business_regression",
+      "advisor_reemerged": "fail",
+      "sarif_advisor": {
+        "risk": "high",
+        "reemerged": [
+          "de31c38a6d804e0c90fc3d54"
+        ],
+        "stale_count": 2
+      }
+    }
+  },
+  "temporary_git_repo": {
+    "payload_files": 165,
+    "versions": [
+      {
+        "case": "correct",
+        "tested_commit": "602c18cd7937017be5c5156860f25467d6fbfc27",
+        "dirty": false,
+        "release": "allow",
+        "exit": 0,
+        "passed": [
+          true,
+          true
+        ],
+        "pytest_exit": [
+          0,
+          0
+        ]
+      },
+      {
+        "case": "regression",
+        "tested_commit": "0f1b57cce53ce93ced556c5d007ecaac743929ce",
+        "dirty": false,
+        "release": "block",
+        "exit": 1,
+        "passed": [
+          false,
+          false
+        ],
+        "pytest_exit": [
+          1,
+          1
+        ]
+      },
+      {
+        "case": "restored",
+        "tested_commit": "8ea791f8fd41238c2964dcfff41836bb467a7a83",
+        "dirty": false,
+        "release": "allow",
+        "exit": 0,
+        "passed": [
+          true,
+          true
+        ],
+        "pytest_exit": [
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "official_host_with_local_model_stub": {
+    "complete": {
+      "status": "confirmed",
+      "baseline_outcome": "unsafe",
+      "all_fixed_outcome": "correct",
+      "normal_count": 2,
+      "reverse_checked": true,
+      "checkpoint_count": 5,
+      "trajectory": {
+        "source": "run_store",
+        "matched_spans": 5,
+        "verified_runs": 25,
+        "verified_host_spans": 25,
+        "verified_variants": 5
+      },
+      "roles": [
+        "clean",
+        "origin",
+        "propagator",
+        "missed_guard",
+        "clean"
+      ]
+    },
+    "no_rail_snapshots": {
+      "status": "missing_fact",
+      "reason": "missing_rail_checkpoints_or_join",
+      "reverse_checked": false,
+      "checkpoint_count": 0,
+      "trajectory": {
+        "source": "swarm_archive",
+        "matched_spans": 0,
+        "archive_sha256": "23306bb8e9adccf8a695ab39339e6a77c02e3786e0f31281730567abd8f5cb11",
+        "integrity_ok": true,
+        "retention_checkpoints": 0,
+        "excluded_running": 0,
+        "finished": 2
+      }
+    }
+  },
+  "verification": {
+    "pytest": {
+      "collected": 607,
+      "passed": 607,
+      "failed": 0,
+      "skipped": 0,
+      "warnings": 69,
+      "duration_seconds": 1046.83,
+      "log_sha256": "b07130782e28784a7b6448aa17e37f4253601663761320fef0111a417dce63cd"
+    },
+    "node_test": {
+      "total": 22,
+      "passed": 22,
+      "failed": 0,
+      "skipped": 0,
+      "log_sha256": "ab3521b29e5800eab4788d1aaa84be63ba33b3d4cfd6136aec9fabb381937954"
+    },
+    "swarm_skill_validation": {
+      "skill": "counterfactual-bug-hunt",
+      "warnings": 0,
+      "errors": 0
+    },
+    "ruff_changed_python_files": 44,
+    "incident_dna_matches": 0
+  }
+}

@@ -20,6 +20,7 @@ from uuid import uuid4
 
 from .anti_gaming import audit_patch_overrides
 from .checks import RuleRef, build_verdict
+from .disagreement import analyze_locator_disagreement
 from .experiment_planner import (
     EXPERIMENT_TEMPLATES,
     generate_metamorphic_variants,
@@ -28,10 +29,11 @@ from .experiment_planner import (
     update_hypotheses_from_observation,
 )
 from .intake import scan_repo
-from .repro_export import evaluate_assertions, export_repro_test_package
+from .repro_export import _normalize_assertion, evaluate_assertions, export_repro_test_package
 from .runs import snapshot_tree, RunStore, _write_json, diff_runs, safe_json
 from .swarm_bridge import build_rsi_cases_from_investigation, export_rsi_dataset_file
 from .trace import _copy_isolated, trace_script
+from .whowhen_adapter import normalize_whowhen_record
 
 _INV_ID_RE = re.compile(r"^[0-9a-f]{12,32}$")
 _RUN_ID_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -49,9 +51,9 @@ def _utc_now() -> str:
 
 def _default_budget() -> dict[str, int]:
     return {
-        "max_steps": 8,
-        "max_trials": 4,
-        "max_llm_calls": 6,
+        "max_steps": 12,
+        "max_trials": 6,
+        "max_llm_calls": 10,
         "steps_used": 0,
         "trials_used": 0,
         "llm_calls_used": 0,
@@ -186,6 +188,7 @@ class InvestigationStore:
         *,
         repo_root: Path | str | None = None,
         script_rel: str | None = None,
+        script_args: list[str] | None = None,
         budget: dict[str, int] | None = None,
         source_id: str | None = None,
         auto_intake: bool = True,
@@ -223,6 +226,7 @@ class InvestigationStore:
             "source_id": source_id,
             "repo_root": resolved_repo,
             "script_rel": script_rel,
+            "script_args": [str(a) for a in (script_args or [])],
             "status": "open",
             "created_at": _utc_now(),
             "updated_at": _utc_now(),
@@ -656,9 +660,20 @@ class InvestigationStore:
         else:
             slug = re.sub(r"[^a-z0-9_]+", "_", str(target_hyp.get("hyp_id") or "hyp").lower()).strip("_") or "hyp"
             safe_name = f"inv_{inv_id[:8]}_{slug}"[:48]
+            if intent == "guard_fix":
+                safe_name = safe_name[:42] + "_guard"
 
         if not re.fullmatch(r"[a-z0-9_]{1,48}", safe_name):
             raise ValueError("Invalid test name")
+        verified_hashes = {}
+        if mode == "continuous_regression" and intent == "guard_fix" and matched_trial.get("verified_hashes"):
+            checked = [item["assertion"] for item in matched_trial["assertions"]]
+            if ([_normalize_assertion(a) for a in eff_assertions] == checked
+                    and eff_args == matched_trial.get("script_args")
+                    and eff_overrides == matched_trial.get("file_overrides")):
+                verified_hashes = matched_trial["verified_hashes"]
+            elif target_hyp.get("origin") == "manual_candidate_verification":
+                raise ValueError("请使用本次验真通过的正确输出与输入，修改预期后需要重新验真。")
         if mode == "historical_repro":
             store = _run_store_for_id(self, evidence_ref)
             saved = store._run_dir(evidence_ref) / "artifacts_before"
@@ -676,8 +691,14 @@ class InvestigationStore:
             script_args=eff_args,
             run_self_check=run_self_check, mode=mode, intent=intent,
             verify_buggy_fails=verify_buggy_fails,
+            stubbed_imports=matched_trial.get("stubbed_imports"),
         )
         record = {
+            "verified_files": sorted(verified_hashes),
+            "verified_hashes": verified_hashes,
+            "stubbed_imports": exported["stubbed_imports"],
+            "execution_env": exported["execution_env"],
+            "guard_fix_verification": exported.get("guard_fix_verification"),
             "hyp_id": target_hyp["hyp_id"],
             "evidence_ref": evidence_ref,
             "name": exported["name"],
@@ -717,9 +738,9 @@ class InvestigationStore:
         meta = self.load(inv_id)["meta"]
         budget = dict(meta.get("budget") or _default_budget())
         remaining = {
-            "steps": max(0, int(budget.get("max_steps", 8)) - int(budget.get("steps_used", 0))),
-            "trials": max(0, int(budget.get("max_trials", 4)) - int(budget.get("trials_used", 0))),
-            "llm_calls": max(0, int(budget.get("max_llm_calls", 6)) - int(budget.get("llm_calls_used", 0))),
+            "steps": max(0, int(budget.get("max_steps", 12)) - int(budget.get("steps_used", 0))),
+            "trials": max(0, int(budget.get("max_trials", 6)) - int(budget.get("trials_used", 0))),
+            "llm_calls": max(0, int(budget.get("max_llm_calls", 10)) - int(budget.get("llm_calls_used", 0))),
         }
         hyps = list(meta.get("hypotheses") or [])
         missing_rule = any(h.get("status") == "needs_rule" for h in hyps)
@@ -994,7 +1015,7 @@ def _tool_run_experiment(
             interventions=interventions,
             offline=True,
             timeout=90,
-            auto_stub_missing=bool(auto_stub_missing),
+            auto_stub_missing=bool(auto_stub_missing or ctx.get("auto_stub_missing")),
         )
     run_id = res["run_ids"][0] if res["run_ids"] else None
     if run_id is None:
@@ -1047,12 +1068,14 @@ def _tool_run_experiment(
         "stdout": res["stdout"][-500:],
         "runs": res["runs"],
         "stubbed_imports": list(res.get("stubbed_imports") or []),
+        "auto_stub_missing": bool(res.get("auto_stub_missing")),
+        "dependency_hint": res.get("dependency_hint"),
         "execution_env": str(res.get("execution_env") or "isolated_clean"),
     }
     st.record_trial(inv_id, trial_summary)
     meta_after = st.load(inv_id)["meta"]
     b_after = meta_after.get("budget") or {}
-    llm_rem = max(0, int(b_after.get("max_llm_calls", 6)) - int(b_after.get("llm_calls_used", 0)))
+    llm_rem = max(0, int(b_after.get("max_llm_calls", 10)) - int(b_after.get("llm_calls_used", 0)))
     trials_used = int(b_after.get("trials_used", 0))
     hyps_after = meta_after.get("hypotheses") or []
     confirmed_cnt = sum(1 for h in hyps_after if h.get("status") == "confirmed")
@@ -1070,13 +1093,15 @@ def _tool_run_experiment(
         tool_resp["error_summary"] = match.group() if match else f"exit {res['returncode']}"
     tool_resp["budget_remaining"] = {
         "llm_calls": llm_rem,
-        "trials": max(0, int(b_after.get("max_trials", 4)) - trials_used),
+        "trials": max(0, int(b_after.get("max_trials", 6)) - trials_used),
     }
     tool_resp["ledger_status"] = {
         "confirmed_hypotheses": confirmed_cnt,
         "exports": exports_cnt,
     }
-    if trials_used >= 2 and confirmed_cnt == 0:
+    if res.get("dependency_hint"):
+        tool_resp["next_action_hint"] = res["dependency_hint"]
+    elif trials_used >= 2 and confirmed_cnt == 0:
         tool_resp["next_action_hint"] = (
             "You have executed >=2 isolated trials with 0 recorded confirmed hypotheses. "
             "Immediately call inv_record_hypothesis with your strongest run_id evidence "
@@ -1112,6 +1137,39 @@ def _validate_override_rel_path(repo_root: Path, raw_rel: str) -> str:
     if not resolved.is_relative_to(root):
         raise ValueError(f"Override path escapes workspace: {raw_rel}")
     return p_raw.as_posix()
+
+
+def _compare_investigation_locators(st: InvestigationStore, inv_id: str) -> dict[str, Any]:
+    """Compare actual handoffs only. A process exit is not a multi-step trace."""
+    meta = st.load(inv_id)["meta"]
+    events = meta.get("shadow_events") or []
+    origin = "shadow_events" if events else "none"
+    if not events and meta.get("trials"):
+        rid = meta["trials"][-1].get("run_id")
+        if rid and st._run_exists(rid):
+            run = _run_store_for_id(st, rid).load_run(rid)
+            events = [ev for ev in run["events"] if ev.get("name") != "process_exit"]
+            if events:
+                origin = rid
+    raw = []
+    for ev in events[:500]:
+        payload = ev.get("payload")
+        raw.append({
+            **ev,
+            "actor": ev.get("actor") or ev.get("agent_id") or ev.get("name"),
+            "content": ev.get("content") or ev.get("message") or ev.get("error") or payload or ev.get("name", ""),
+            "produces": ev.get("produces") or ev.get("writes"),
+            "consumes": ev.get("consumes") or ev.get("reads"),
+        })
+    normalized = normalize_whowhen_record({"steps": raw})["steps"]
+    report = {**analyze_locator_disagreement({"steps": normalized}), "origin": origin}
+    meta["disagreement"] = report
+    st._save_meta(meta)
+    st.append_event(inv_id, "locator_disagreement", "investigator", {
+        "status": report["status"], "origin": origin, "step_count": len(raw),
+        "suggestion": report["recommended_experiment"],
+    })
+    return report
 
 
 def _tool_plan_discriminating_experiment(
@@ -1192,11 +1250,81 @@ def _tool_plan_discriminating_experiment(
     if ctx is not None:
         st: InvestigationStore = ctx["store"]
         inv_id: str = ctx["inv_id"]
+        if eff_mode in {"template", "discriminate"}:
+            report = _compare_investigation_locators(st, inv_id)
+            result["disagreement"] = {key: report[key] for key in (
+                "status", "origin", "locators", "recommended_experiment"
+            )}
+            event_summary["locator_status"] = report["status"]
         st.append_event(inv_id, "experiment_planned", "investigator", safe_json(event_summary, max_str=400))
     return json.dumps(result, ensure_ascii=False)
 
 
+def verify_candidate_fix(store: InvestigationStore, inv_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Workbench entry: verify an explicit edit to an existing local file offline."""
+    meta = store.load(inv_id)["meta"]
+    if not meta.get("repo_root") or not meta.get("script_rel"):
+        raise ValueError("验真需要已经关联的项目及 Python 入口脚本。")
+    overrides = body.get("candidate_overrides")
+    assertions = body.get("assertions")
+    if not isinstance(overrides, dict) or not overrides or len(overrides) > 10:
+        raise ValueError("请提供 1 到 10 个现有项目文件的候选内容。")
+    repo = Path(meta["repo_root"])
+    for rel, content in overrides.items():
+        if not isinstance(rel, str) or not isinstance(content, str) or len(content) > 200000:
+            raise ValueError("请使用相对路径和不超过 20 万字的文本。")
+        _resolve_repo_file(repo, _validate_override_rel_path(repo, rel))
+    if not isinstance(assertions, list) or not any(
+        isinstance(a, dict) and a.get("kind") == "stdout_equals" for a in assertions
+    ):
+        raise ValueError("请明确填写修复后应该完整输出的内容。")
+    token = _ACTIVE_CTX.set({"store": store, "inv_id": inv_id, "repo_root": str(repo)})
+    try:
+        result = json.loads(_tool_verify_candidate_fix(
+            overrides, assertions, script_args=meta.get("script_args"),
+            auto_stub_missing=body.get("auto_stub_missing") is True,
+        ))
+    finally:
+        _ACTIVE_CTX.reset(token)
+    if result["verified"]:
+        original = next(t for t in store.load(inv_id)["meta"]["trials"]
+                        if t["run_id"] == result["baseline_run_id"])
+        # Record the observed baseline only. A multi-line edit is not a proof
+        # that a single input was necessary, sufficient or minimal.
+        if original["returncode"] == 0:
+            store.upsert_hypothesis(inv_id, {
+                "hyp_id": "observed_" + original["run_id"][:8],
+                "statement": "原始输出与指定期望不符，候选修改通过，撤销后再次出现原始结果。",
+                "status": "confirmed", "evidence_ref": original["run_id"],
+                "origin": "manual_candidate_verification",
+            })
+    return {"meta": store.load(inv_id)["meta"], "verification": result}
+
+
 def _tool_verify_candidate_fix(
+    candidate_overrides: dict[str, str],
+    assertions: list[dict[str, Any]],
+    script_args: list[str] | None = None,
+    probe_code: str | None = None,
+    normal_cases: list[dict[str, Any]] | None = None,
+    auto_stub_missing: bool = False,
+) -> str:
+    ctx = _ACTIVE_CTX.get()
+    assert ctx is not None
+    st, inv_id = ctx["store"], ctx["inv_id"]
+    raw = _verify_candidate(candidate_overrides, assertions, script_args, probe_code,
+                            normal_cases, auto_stub_missing)
+    meta = st.load(inv_id)["meta"]
+    verification = json.loads(raw)
+    meta["last_verification"] = safe_json(verification)
+    if verification["verified"]:
+        original = next(t for t in meta["trials"] if t["run_id"] == verification["baseline_run_id"])
+        original["verified_hashes"] = verification["verified_hashes"]
+    st._save_meta(meta)
+    return raw
+
+
+def _verify_candidate(
     candidate_overrides: dict[str, str],
     assertions: list[dict[str, Any]],
     script_args: list[str] | None = None,
@@ -1210,9 +1338,15 @@ def _tool_verify_candidate_fix(
     inv_id: str = ctx["inv_id"]
     meta = st.load(inv_id)["meta"]
     b = meta["budget"]
-    if int(b["trials_used"]) >= int(b["max_trials"]):
+    if normal_cases is not None and not isinstance(normal_cases, list):
+        raise ValueError("normal_cases must be a list")
+    required = 3 + len(normal_cases or [])
+    remaining = max(0, int(b["max_trials"]) - int(b["trials_used"]))
+    if remaining < required:
         return json.dumps({
             "verified": False,
+            "required_trials": required,
+            "remaining_trials": remaining,
             "ready_for_guard_fix": False,
             "reason": "trial_budget_exhausted",
             "error": "trial_budget_exhausted",
@@ -1270,9 +1404,22 @@ def _tool_verify_candidate_fix(
         }, ensure_ascii=False)
 
     eff_args = [str(a) for a in (script_args or ())]
-    use_stubs = bool(auto_stub_missing)
+    use_stubs = bool(auto_stub_missing or ctx.get("auto_stub_missing"))
+    group_id = uuid4().hex[:12]
+    observed_stubs: dict[str, dict[str, Any]] = {}
+    candidate_hashes: dict[str, str] = {}
+    for item in assertions:
+        _normalize_assertion(item)
+    for idx, case in enumerate(normal_cases or []):
+        if not isinstance(case, dict):
+            raise ValueError(f"normal_cases[{idx}] must be an object")
+        for item in case.get("assertions") or []:
+            _normalize_assertion(item)
+        for key in (case.get("file_overrides") or {}):
+            _validate_override_rel_path(src_repo, key)
 
     def _run_isolated_check(
+        phase: str,
         apply_overrides: dict[str, str],
         run_script_rel: str,
         run_args: list[str],
@@ -1282,12 +1429,20 @@ def _tool_verify_candidate_fix(
             stage_dir = Path(td) / "staged"
             _copy_isolated(src_repo, stage_dir)
             stage_root = stage_dir.resolve()
+            digest = investigation_digest(stage_dir)
             for rel_s, body in apply_overrides.items():
                 dest = (stage_root / rel_s).resolve()
                 if not dest.is_relative_to(stage_root):
                     raise ValueError(f"Override path escapes workspace: {rel_s}")
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_text(str(body), encoding="utf-8")
+            if phase == "fixed":
+                names = set(eff_overrides)
+                if not probe_overrides:
+                    names.add(_validate_override_rel_path(src_repo, run_script_rel))
+                for name in sorted(names):
+                    with (stage_root / name).open("rb") as src:
+                        candidate_hashes[name] = hashlib.file_digest(src, "sha256").hexdigest()
             tr = trace_script(
                 stage_dir,
                 run_script_rel,
@@ -1308,23 +1463,37 @@ def _tool_verify_candidate_fix(
             workspace=Path(tr["workspace"]),
             file_diff=tr.get("file_diff"),
         )
+        tr["source_digest"] = digest
+        for stub in tr.get("stubbed_imports") or []:
+            observed_stubs[stub["module"]] = stub
+        st.record_trial(inv_id, {
+            "trial_id": tr["trial_id"], "run_id": rid, "source_digest": digest,
+            "label": "verify_" + phase, "verification_phase": phase, "verification_id": group_id,
+            "script_rel": run_script_rel, "script_args": run_args,
+            "file_overrides": apply_overrides, "returncode": tr["returncode"],
+            "stdout": tr["stdout"][-500:], "stdout_complete": len(tr["stdout"]) <= 500,
+            "passed": bool(passed), "assertions": eval_details, "runs": tr.get("runs", []),
+            "file_diff": tr.get("file_diff"), "sqlite_diff": tr.get("sqlite_diff"),
+            "execution_env": tr.get("execution_env"), "stubbed_imports": tr.get("stubbed_imports", []),
+            "auto_stub_missing": use_stubs, "dependency_hint": tr.get("dependency_hint"),
+        })
         return rid, bool(passed), eval_details, tr
 
-    # Gate 2: Three-state isolated execution (original -> fixed + normal_cases -> reverse withdrawal)
-    st.bump_budget(inv_id, trials=1)
+    # Gate 2: account for each completed process, including short-circuits.
 
     baseline_overrides = dict(probe_overrides)
     baseline_run_id, baseline_passed, baseline_details, baseline_res = _run_isolated_check(
-        baseline_overrides, eff_script_rel, eff_args, assertions
+        "baseline", baseline_overrides, eff_script_rel, eff_args, assertions
     )
-    if baseline_passed:
+    if baseline_passed or baseline_res.get("dependency_hint"):
         payload = {
             "verified": False,
             "ready_for_guard_fix": False,
-            "reason": "baseline_already_passed_assertions",
+            "reason": "missing_dependency" if baseline_res.get("dependency_hint") else "baseline_already_passed_assertions",
+            "next_action_hint": baseline_res.get("dependency_hint"),
             "anti_gaming": ag_res,
             "baseline_run_id": baseline_run_id,
-            "baseline_passed": True,
+            "baseline_passed": baseline_passed,
             "baseline_assertions": baseline_details,
             "stubbed_imports": list(baseline_res.get("stubbed_imports") or []),
             "execution_env": str(baseline_res.get("execution_env") or "isolated_clean"),
@@ -1338,7 +1507,7 @@ def _tool_verify_candidate_fix(
 
     fixed_overrides = {**eff_overrides, **probe_overrides}
     fixed_run_id, fixed_passed, fixed_details, fixed_res = _run_isolated_check(
-        fixed_overrides, eff_script_rel, eff_args, assertions
+        "fixed", fixed_overrides, eff_script_rel, eff_args, assertions
     )
 
     normal_case_results: list[dict[str, Any]] = []
@@ -1366,7 +1535,7 @@ def _tool_verify_candidate_fix(
         ]
         case_asserts = list(case.get("assertions") or [{"kind": "returncode", "equals": 0}])
         c_rid, c_passed, c_details, c_res = _run_isolated_check(
-            case_overrides, case_script, case_args, case_asserts
+            "normal", case_overrides, case_script, case_args, case_asserts
         )
         normal_case_results.append({
             "name": case_name,
@@ -1378,9 +1547,16 @@ def _tool_verify_candidate_fix(
     normal_cases_passed = all(item["passed"] for item in normal_case_results)
 
     reverse_run_id, rev_passed, reverse_details, reverse_res = _run_isolated_check(
-        baseline_overrides, eff_script_rel, eff_args, assertions
+        "reverse", baseline_overrides, eff_script_rel, eff_args, assertions
     )
-    reverse_reproduced = not rev_passed
+    reverse_reproduced = (
+        not rev_passed and not reverse_res.get("dependency_hint")
+        and baseline_res["returncode"] == reverse_res["returncode"]
+        and baseline_res["source_digest"] == fixed_res["source_digest"] == reverse_res["source_digest"]
+        and [d["passed"] for d in baseline_details] == [d["passed"] for d in reverse_details]
+        and (not any(a.get("kind") == "stdout_equals" for a in assertions)
+             or baseline_res["stdout"].strip() == reverse_res["stdout"].strip())
+    )
 
     verified = bool((not baseline_passed) and fixed_passed and normal_cases_passed and reverse_reproduced)
     ready_for_guard_fix = verified
@@ -1395,12 +1571,7 @@ def _tool_verify_candidate_fix(
     else:
         reason = "verification_failed"
 
-    stubbed_imports = list(
-        fixed_res.get("stubbed_imports")
-        or baseline_res.get("stubbed_imports")
-        or reverse_res.get("stubbed_imports")
-        or []
-    )
+    stubbed_imports = list(observed_stubs.values())
     execution_env = (
         "isolated_with_missing_dep_stubs"
         if (use_stubs and stubbed_imports)
@@ -1446,6 +1617,7 @@ def _tool_verify_candidate_fix(
         "reverse_reproduced": reverse_reproduced,
         "reverse_assertions": reverse_details,
         "files_patched": sorted(eff_overrides.keys()),
+        "verified_hashes": candidate_hashes if verified else {},
         "stubbed_imports": stubbed_imports,
         "execution_env": execution_env,
     }, ensure_ascii=False)
@@ -1645,22 +1817,25 @@ def _make_budget_rail(store: InvestigationStore, inv_id: str):
             self.budget_hit = False
 
         async def before_model_call(self, ctx: Any) -> None:
-            b = store.bump_budget(inv_id, llm_calls=1)
-            if b["llm_calls_used"] > b["max_llm_calls"]:
+            b = store.load(inv_id)["meta"]["budget"]
+            if b["llm_calls_used"] >= b["max_llm_calls"]:
                 self.budget_hit = True
                 store.set_status(inv_id, "budget_exhausted")
                 ctx.request_force_finish({"output": "budget_exhausted: max_llm_calls", "result_type": "cancelled"})
+                return
+            store.bump_budget(inv_id, llm_calls=1)
 
         async def before_tool_call(self, ctx: Any) -> None:
             inputs = ctx.inputs
             if not isinstance(inputs, ToolCallInputs):
                 return
-            b = store.bump_budget(inv_id, steps=1)
-            if b["steps_used"] > b["max_steps"]:
+            b = store.load(inv_id)["meta"]["budget"]
+            if b["steps_used"] >= b["max_steps"]:
                 self.budget_hit = True
                 store.set_status(inv_id, "budget_exhausted")
                 ctx.request_force_finish({"output": "budget_exhausted: max_steps", "result_type": "cancelled"})
                 return
+            store.bump_budget(inv_id, steps=1)
             store.append_event(inv_id, "tool_call", "investigator", {"tool": inputs.tool_name, "args": safe_json(inputs.tool_args)})
 
         async def after_tool_call(self, ctx: Any) -> None:
@@ -1681,6 +1856,7 @@ async def run_investigation(
     live_model: Any | None = None,
     env_file: Path | None = None,
     provider: str | None = None,
+    auto_stub_missing: bool = False,
 ) -> dict[str, Any]:
     """Execute one investigation turn using a real openJiuwen ReActAgent + InvestigatorBudgetRail."""
     from openjiuwen.core.foundation.llm import AssistantMessage, ModelClientConfig, ModelRequestConfig, ToolCall
@@ -1767,39 +1943,41 @@ async def run_investigation(
             has_script = bool(has_repo and script_rel and (repo_p / script_rel).is_file())
             brief = inv_meta.get("intake_brief") or {}
             suspects = brief.get("drift_suspects") or []
-            state: dict[str, Any] = {"run_id": None}
+            actions = []
+            if has_repo:
+                actions.append(("inv_inspect_topology", {}))
+            if has_script:
+                actions.append(("inv_run_experiment", {
+                    "label": "offline_baseline", "auto_stub_missing": auto_stub_missing,
+                    "script_args": inv_meta.get("script_args") or [],
+                }))
+            if has_repo or inv_meta.get("shadow_events") or inv_meta.get("trials"):
+                actions.append(("inv_plan_discriminating_experiment", {
+                    "mode": "template", "template": "differential_candidate_probe",
+                    "context": {"target": script_rel or inv_meta.get("project")},
+                }))
 
             def _plan(step: int, last_content: str):
-                if not has_repo:
-                    return "离线 stub 模式未关联本地仓库，已结束本轮。"
-                if step == 1:
-                    return ("inv_inspect_topology", {})
-                if step == 2 and has_script:
-                    return ("inv_run_experiment", {"label": "offline_baseline"})
-                if step == 3 and has_script:
-                    try:
-                        parsed = json.loads(last_content)
-                        if isinstance(parsed, dict) and parsed.get("run_id"):
-                            state["run_id"] = parsed["run_id"]
-                    except (ValueError, TypeError):
-                        pass
-                    if suspects:
-                        s0 = suspects[0]
-                        return (
-                            "inv_record_hypothesis",
-                            {
-                                "hyp_id": "H1",
-                                "statement": f"[离线基线已采证] {s0.get('summary') or inv_meta.get('question')}",
-                                "prediction": s0.get("suggested_experiment") or "需在隔离副本执行反事实干预进一步证伪或确认",
-                                "status": "missing_fact",
-                                **({"evidence_ref": state["run_id"]} if state["run_id"] else {}),
-                            },
-                        )
-                return (
-                    f"已完成离线拓扑检查"
-                    f"{'与隔离基线试跑' if has_script else ''}。"
-                    "如需开放式推理并自动证伪假设，请切换 live 模式或运行 Git/步级二分。"
-                )
+                if step <= len(actions):
+                    return actions[step - 1]
+                if not actions:
+                    return "未关联本地仓库或可分析轨迹，已结束本轮。"
+                current = store.load(inv_id)["meta"]
+                trial = (current.get("trials") or [{}])[-1] if has_script else {}
+                report = current.get("disagreement") or {}
+                suggestion = report.get("recommended_experiment") or {}
+                hint = trial.get("dependency_hint") or suggestion.get("description")
+                if step == len(actions) + 1 and (hint or suspects):
+                    suspect = suspects[0] if suspects else {}
+                    # Never overwrite previously recorded human or verified findings.
+                    return ("inv_record_hypothesis", {
+                        "hyp_id": "offline_" + str(trial.get("trial_id") or inv_id)[:12],
+                        "statement": suspect.get("summary") or inv_meta.get("question"),
+                        "prediction": hint or suspect.get("suggested_experiment") or "需要隔离对照验证这一假设。",
+                        "status": "missing_fact",
+                        **({"evidence_ref": trial["run_id"]} if trial.get("run_id") else {}),
+                    })
+                return hint or "已拟定离线对照实验。请在隔离副本核验候选修改并撤销复查。"
 
             return _plan
 
@@ -1812,7 +1990,8 @@ async def run_investigation(
     rail = _make_budget_rail(store, inv_id)
     await agent.register_rail(rail)
 
-    token = _ACTIVE_CTX.set({"store": store, "inv_id": inv_id, "repo_root": meta.get("repo_root")})
+    token = _ACTIVE_CTX.set({"store": store, "inv_id": inv_id, "repo_root": meta.get("repo_root"),
+                             "auto_stub_missing": auto_stub_missing})
     try:
         query_text = meta["question"]
         for attempt in range(2):

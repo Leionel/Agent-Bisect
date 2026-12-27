@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import base64
+import hashlib
 import io
 import json
 import os
@@ -22,14 +23,18 @@ from .mcp_proxy import load_proxy_flight_record
 from .memory_guard import DreamingMemoryRecord, evaluate_dreaming_write, run_memsec_mini_benchmark
 from .migration_radar import compare_migration_radar
 from .minimizer import (
+    _validate_relative_repo_file,
     export_minimal_repro_bundle,
+    minimize_exit_check,
     minimize_step_sequence,
     minimize_text_context,
 )
+from .minimizer_replay import matches_assertion
 from .otel_adapter import parse_otlp_spans
 from .pipeline import evaluate_asi09_rubber_stamp_guard, get_owasp_asi_matrix, run_full_forensics_pipeline
 from .provenance import verify_provenance_receipt
 from .sanitize import sanitize_payload
+from .security_utils import is_link, is_secret_name
 from .step_bisect import attribute_who_and_when, time_travel_intervene
 
 HERE = Path(__file__).resolve().parent
@@ -303,6 +308,7 @@ def _ablation(body):
 
 
 def _upstream(body):
+    from .disagreement import analyze_locator_disagreement
     from .upstream import predict_upstream_attribution
     from .whowhen_adapter import normalize_whowhen_record
     record = body.get("record")
@@ -311,29 +317,116 @@ def _upstream(body):
     _require(isinstance(raw, list) and 1 <= len(raw) <= 500, "请提供 1 至 500 步的失败轨迹。")
     steps = normalize_whowhen_record({"steps": raw})["steps"]
     _require(any(s["content"].strip() for s in steps), "步骤中缺少消息或工具输出。")
-    return predict_upstream_attribution({"steps": steps})
+    return {**predict_upstream_attribution({"steps": steps}),
+            "disagreement": analyze_locator_disagreement({"steps": steps})}
 
 
-def _flatten_step_strings(obj):
-    if isinstance(obj, str):
-        return [obj]
-    if isinstance(obj, dict):
-        parts = []
-        for k, v in obj.items():
-            parts.append(str(k))
-            parts.extend(_flatten_step_strings(v))
-        return parts
-    if isinstance(obj, (list, tuple)):
-        parts = []
-        for item in obj:
-            parts.extend(_flatten_step_strings(item))
-        return parts
-    if obj is None:
-        return []
-    return [str(obj)]
+_FILE_INPUTS = {"source_id", "revision", "entry", "candidate_files", "keep_files", "expected_exit",
+                "assertion", "confirm"}
+_TEXT_FILES = {".py", ".json", ".jsonl", ".csv", ".ini", ".toml", ".txt", ".log", ".md", ".yaml", ".yml"}
 
 
-def _minimize(root, body):
+def _eligible(name):
+    p = Path(name)
+    return (p.suffix.lower() in _TEXT_FILES and not HIDDEN_CHAR_RE.search(name)
+            and not any(part.startswith(".") or is_secret_name(part) for part in p.parts)
+            and not sanitize_payload(name)[1]["total_redactions"])
+
+
+def _timeline(inv_store, body):
+    _require(inv_store and isinstance(body.get("inv_id"), str), "请选择当前项目的调查单。")
+    try:
+        data = inv_store.load(body["inv_id"])
+    except (OSError, ValueError):
+        raise InspectionInputError("调查单已移除或不可用，请重新选择。") from None
+    _require(data["meta"]["project"] == body.get("project"), "请选择当前项目的调查单。")
+    # Keep evidence references, never raw tool arguments, source paths or model conversations.
+    keys = {"run_id", "trial_id", "hyp_id", "status", "tool", "exit_code", "passed", "reverse_checked"}
+    steps = []
+    for evt in data["timeline"]:
+        step = {k: evt[k] for k in ("seq", "actor", "kind")}
+        payload = evt.get("payload")
+        if isinstance(payload, dict):
+            step.update({k: v for k, v in payload.items() if k in keys and isinstance(v, (str, int, bool))})
+        steps.append(step)
+    _require(1 <= len(steps) <= MAX_MINIMIZE_STEPS, "只支持 1–200 个事件的调查单。")
+    return sanitize_payload(steps)[0]
+
+
+def _minimize_sources(body, tracker, inv_store):
+    project = body.get("project")
+    _require(isinstance(project, str) and project, "请先选择项目。")
+    if "inv_id" in body:
+        _require("source_id" not in body)
+        return {"steps": _timeline(inv_store, body)}
+    sources = []
+    if tracker:
+        with tracker.lock:
+            for row in tracker.rows.values():
+                if row["project"] != project or row["kind"] not in ("local", "sync") or row["error"]:
+                    continue
+                if body.get("source_id") == row["id"]:
+                    return {"revision": row["revision"],
+                            "files": sorted(n for n in row["latest"]["hashes"] if _eligible(n))}
+                sources.append({"id": row["id"], "label": Path(row["target"]).name, "kind": row["kind"]})
+    _require("source_id" not in body, "当前本地来源不可用，请刷新追踪状态。")
+    investigations = [{"id": row["inv_id"], "label": row["question"][:80]}
+                      for row in inv_store.list_all(project=project)] if inv_store else []
+    return sanitize_payload({"sources": sources, "investigations": investigations})[0]
+
+
+def _workspace_check(root, body, tracker, max_trials):
+    _require(tracker and body.get("confirm") is True and isinstance(body.get("source_id"), str),
+             "请确认允许在临时副本中运行所选的只读检查脚本。")
+    candidates, keep = body.get("candidate_files"), body.get("keep_files", [])
+    _require(isinstance(candidates, list) and candidates and isinstance(keep, list)
+             and len(candidates) + len(keep) <= 64, "请选择 1–64 个输入文件。")
+    entry = body.get("entry")
+    names = [entry, *candidates, *keep]
+    _require(all(isinstance(n, str) and n for n in names) and len(set(names)) == len(names),
+             "入口、候选与固定文件请分开选择。")
+    with tracker.lock:
+        row = tracker.rows.get(body["source_id"])
+        _require(row and row["project"] == body.get("project") and row["kind"] in ("local", "sync")
+                 and row["revision"] == body.get("revision") and not row["error"] and row["id"] not in tracker.busy,
+                 "本地来源不可用或已过期，请刷新追踪状态并重新选择。")
+        hashes = row["latest"]["hashes"]
+        _require(all(n in hashes and _eligible(n) for n in names), "仅可选择本次追踪记录中的文本文件。")
+        src = Path(row["target"])
+    _require(src.is_absolute() and not any(is_link(p) for p in (src, *src.parents)),
+             "本地来源已改变，请刷新追踪状态。")
+    snapshot = root / "inputs"
+    size = 0
+    try:
+        for name in names:
+            path = src / _validate_relative_repo_file(src, src.resolve(), name)
+            info = path.stat()
+            size += info.st_size
+            _require(size <= 2 * 1024 * 1024 and not getattr(info, "st_file_attributes", 0) & 0x441000,
+                     "文件总量超过 2 MiB 或存在未下载的云盘文件。")
+            with path.open("rb") as handle:
+                blob = handle.read(info.st_size + 1)
+            _require(hashlib.sha256(blob).hexdigest() == hashes[name], "来源内容已变，请先重新扫描。")
+            text = blob.decode("utf-8")
+            _require("\0" not in text and not sanitize_payload(text, workspace_root=src)[1]["total_redactions"],
+                     "选中文件包含二进制或敏感内容，请脱敏后重新扫描。")
+            dest = snapshot / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(blob)
+    except InspectionInputError:
+        raise
+    except (OSError, ValueError) as exc:
+        raise InspectionInputError("所选文本文件不可用，请检查文件编码和追踪状态。") from exc
+    try:
+        result = minimize_exit_check(snapshot, candidates, entry, body.get("expected_exit"),
+                                     keep_files=keep, assertion=body.get("assertion", ""), max_trials=max_trials)
+    except ValueError as exc:
+        raise InspectionInputError(str(exc)) from exc
+    result["source"] = {"source_id": row["id"], "revision": row["revision"]}
+    return result
+
+
+def _minimize(root, body, tracker=None, inv_store=None):
     mode = body.get("mode")
     _require(mode in (None, "demo", "custom"), "mode 仅支持 demo 或 custom。")
     is_demo = mode == "demo"
@@ -351,6 +444,19 @@ def _minimize(root, body):
     granularity = body.get("granularity", "paragraph")
     _require(granularity in ("paragraph", "line", "turn"), "granularity 仅支持 paragraph、line 或 turn。")
 
+    workspace = body.get("kind") == "workspace_files"
+    if workspace:
+        _require(not is_demo and not (set(body) & {"text", "steps", "needle", "needles", "inv_id", "granularity"}),
+                 "文件模式仅支持本地来源与退出码判据。")
+        kind = "workspace_files"
+        result = _workspace_check(root, body, tracker, max_trials)
+        spec = result["replay_oracle"]
+    else:
+        _require(not set(body).intersection(_FILE_INPUTS), "退出码判据仅适用于文件模式。")
+        if "inv_id" in body or "project" in body:
+            _require(not is_demo and body.get("kind") == "steps" and "steps" not in body
+                     and isinstance(body.get("project"), str) and body["project"], "调查单模式只读取当前项目事件。")
+            body = {**body, "steps": _timeline(inv_store, body)}
     if is_demo:
         kind = body.get("kind", "steps")
         _require(kind in ("text", "steps"), "kind 仅支持 text 或 steps。")
@@ -362,7 +468,7 @@ def _minimize(root, body):
         else:
             raw_steps = [dict(s) for s in DEMO_MINIMIZE_STEPS]
             needles = list(DEMO_MINIMIZE_STEP_NEEDLES)
-    else:
+    elif not workspace:
         kind = body.get("kind")
         _require(kind in ("text", "steps"), "自定义最小化必须指定 kind 为 text 或 steps。")
         _require(not ("needle" in body and "needles" in body), "needle 与 needles 请仅提供其中一个。")
@@ -400,35 +506,31 @@ def _minimize(root, body):
                 f"steps 序列化体积不得超过 {MAX_MINIMIZE_TEXT_CHARS} 字符。",
             )
 
+    if not workspace:
+        spec = {"type": "contains_all", "needles": needles}
     if kind == "text":
-        def _text_oracle(candidate):
-            hit = all(n in candidate for n in needles)
-            return {"reproduced": hit, "detail": "matched" if hit else "not_matched"}
-
         result = minimize_text_context(
             raw_text,
-            _text_oracle,
+            lambda candidate: matches_assertion(candidate, spec),
             granularity=granularity,
             max_trials=max_trials,
             verify_minimality=True,
         )
-    else:
-        def _steps_oracle(candidate_steps):
-            if not candidate_steps:
-                return {"reproduced": False, "detail": "empty"}
-            blob = "\n".join("\n".join(_flatten_step_strings(step)) for step in candidate_steps)
-            hit = all(n in blob for n in needles)
-            return {"reproduced": hit, "detail": "matched" if hit else "not_matched"}
-
+    elif kind == "steps":
         result = minimize_step_sequence(
             raw_steps,
-            _steps_oracle,
+            lambda candidate: matches_assertion(candidate, spec),
             max_trials=max_trials,
             verify_minimality=True,
         )
 
+        if "inv_id" in body:
+            result["source"] = {"inv_id": body["inv_id"], "scope": "timeline_metadata"}
     clean_result, sanitize_receipt = sanitize_payload(result)
-    if kind == "text":
+    if workspace:
+        metrics = {k: clean_result[k] for k in ("kind", "original_count", "minimized_count", "reduction_ratio",
+                                                "trials", "cache_hits", "verified_1_minimal", "reverse_drop_verified")}
+    elif kind == "text":
         metrics = {
             "kind": "text_context",
             "granularity": clean_result["granularity"],
@@ -474,6 +576,8 @@ def _minimize(root, body):
             root / "minimal_repro_bundle",
             title=title,
             minimized_result=result,
+            source_root=root / "inputs" if workspace else None,
+            replay_oracle=spec,
             include_zip=True,
         )
         blob = Path(bundle["zip_path"]).read_bytes()
@@ -489,6 +593,7 @@ def _minimize(root, body):
             "zip_b64": base64.b64encode(blob).decode("ascii"),
             "filename": "minimal_repro_bundle.zip",
             "receipt_valid": True,
+            "verification": bundle["summary"]["verification"],
             "zip_sha256": bundle["zip_sha256"],
             "artifact_files": list(bundle["artifact_files"]),
         })
@@ -496,18 +601,22 @@ def _minimize(root, body):
     return response
 
 
-def run_inspection(action, body):
-    allowed = {"swarm": {"action"}, "firewall": {"tools", "card"}, "memory": {"content"}, "forget": set(),
+def run_inspection(action, body, *, tracker=None, inv_store=None):
+    allowed = {"swarm": {"action", "archive_base64"}, "firewall": {"tools", "card"}, "memory": {"content"}, "forget": set(),
                "debug": {"scenario", "step", "value"}, "radar": {"scenario", "baseline", "candidate"},
                "inspect": {"proxy", "source", "otel_trace"}, "export": {"scenario", "source", "otel_trace"},
                "workshop": set(), "ablation": {"record"}, "upstream": {"record"},
-               "minimize": {"mode", "kind", "text", "steps", "needles", "needle",
-                            "granularity", "max_trials", "export_bundle", "title"}}
+               "minimize-sources": {"project", "source_id", "inv_id"},
+               "minimize": {"mode", "kind", "text", "steps", "needles", "needle", "project", "inv_id",
+                            "granularity", "max_trials", "export_bundle", "title"} | _FILE_INPUTS}
     _require(action in allowed and isinstance(body, dict) and set(body) <= allowed[action],
              "不支持的操作或参数。")
     if action == "swarm":
         from .swarm_incident import inspect_swarm
+        _require(("archive_base64" in body) == (body.get("action") == "archive"), "归档参数与操作不匹配。")
         try:
+            if "archive_base64" in body:
+                return inspect_swarm("archive", archive_base64=body["archive_base64"])
             return inspect_swarm(body.get("action", "read"))
         except ValueError as exc:
             raise InspectionInputError(str(exc)) from exc
@@ -515,6 +624,8 @@ def run_inspection(action, body):
         return _ablation(body)
     if action == "upstream":
         return _upstream(body)
+    if action == "minimize-sources":
+        return _minimize_sources(body, tracker, inv_store)
     with tempfile.TemporaryDirectory(prefix="ab_inspect_") as tmp:
         root = Path(tmp)
         if action == "firewall":
@@ -542,7 +653,7 @@ def run_inspection(action, body):
         if action == "export":
             return _export(root, body)
         if action == "minimize":
-            return _minimize(root, body)
+            return _minimize(root, body, tracker=tracker, inv_store=inv_store)
         return {"audit": audit_mcp_tools(_self_tools(root)), "validator": _validator(root),
                 "matrix": get_owasp_asi_matrix(),
                 "example_guard": evaluate_asi09_rubber_stamp_guard(

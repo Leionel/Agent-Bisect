@@ -63,6 +63,18 @@ def test_real_offline_worker_bundle_and_independent_recheck(tmp_path):
     verify_report(data)
     assert data["mode"] == "executed"
     assert bool(data["runtime"]["executions"]) is bool(root)
+    assert data["checkpoint_count"] == len(data["nodes"]) == 5
+    assert data["trajectory"]["verified_runs"] == 25
+    assert data["trajectory"]["verified_host_spans"] == (25 if root else 0)
+    assert [n["run_id"] for n in data["nodes"]] == data["variants"][0]["run_ids"]
+    # CLI must recompute the verdict, ignoring edits to the prior analysis.
+    original = (folder / "incident.json").read_bytes()
+    (folder / "incident.json").write_text(json.dumps(dict(data, nodes=[], status="forged")), encoding="utf8")
+    command = [sys.executable, "-B", "-m", "agentbisect", "causal-roles", "--from-archive", str(folder)]
+    fresh = json.loads(subprocess.check_output(command, timeout=45))
+    assert fresh["mode"] == "archive" and fresh["nodes"] == data["nodes"]
+    assert fresh["trajectory"] == data["trajectory"] and fresh["status"] == "confirmed"
+    (folder / "incident.json").write_bytes(original)
     assert data["variants"][0]["run_ids"] != recorded()["variants"][0]["run_ids"]
     rule, = BehaviorMemoryStore(folder / "memory").recall(changed_files=["business.py"])
     assert rule["rule_id"] == "procurement-revision"

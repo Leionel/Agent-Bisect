@@ -97,7 +97,7 @@ def _remote(target, branch):
     return dict(commit=commit, branch=name or "HEAD", hashes={}, skipped=0)
 
 
-def _local(target, output):
+def _local(target, output, *, previous=None):
     folder = Path(target)
     if (not folder.is_absolute() or target.startswith(("\\\\", "//")) or ".." in folder.parts
             or folder == folder.parent or any(part.startswith(".") for part in folder.parts[1:])
@@ -108,6 +108,7 @@ def _local(target, output):
     if folder.is_relative_to(output):
         raise ValueError("请选择工作台输出目录之外的项目。")
     hashes, omitted, size, visited = {}, [], 0, 0
+    stamps = {}
     todo = [folder]
     while todo:
         here = todo.pop()
@@ -134,12 +135,19 @@ def _local(target, output):
                     size += info.st_size
                     if size > 256 * 1024 * 1024:
                         raise ValueError("可读文件合计超过 256 MB，请选择更小的子目录。")
+                    key = path.relative_to(folder).as_posix()
+                    stamps[key] = [info.st_size, info.st_mtime_ns]
+                    if previous is not None and previous.get("stamps", {}).get(key) == stamps[key]:
+                        hashes[key] = previous["hashes"][key]
+                        continue
                     with path.open("rb") as file:
                         digest = hashlib.file_digest(file, "sha256").hexdigest()
                         after = os.fstat(file.fileno())
                     if (info.st_size, info.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
                         raise ValueError("检查时有文件正在写入，请稍后重试。")
                     hashes[path.relative_to(folder).as_posix()] = digest
+    if previous is not None:
+        return dict(previous, hashes=hashes, stamps=stamps, omitted=omitted, skipped=len(omitted))
     commit = branch = ""
     git = folder / ".git"
     if git.is_dir() and not git.is_symlink() and not git.is_junction():
@@ -147,7 +155,7 @@ def _local(target, output):
         commit = _git(folder, "rev-parse", "--verify", "HEAD")
         if not SHA.fullmatch(commit):
             commit = ""
-    return dict(hashes=hashes, omitted=omitted, skipped=len(omitted), commit=commit, branch=branch)
+    return dict(hashes=hashes, stamps=stamps, omitted=omitted, skipped=len(omitted), commit=commit, branch=branch)
 
 
 def _diff(row, *, limit=200):
@@ -202,7 +210,7 @@ class Tracker:
                 return self.memory.supersede(supersede_rule_id, obj)
             return self.memory.save(obj)
 
-    def recall_for_changes(self, changes, *, query="", include_superseded=False, limit=10):
+    def recall_for_changes(self, changes, *, query="", include_superseded=False, limit=10, project=None, source_id=None):
         paths = []
         for item in changes or []:
             if isinstance(item, dict) and item.get("path"):
@@ -218,7 +226,7 @@ class Tracker:
                 changed_files=paths,
                 query=query,
                 include_superseded=include_superseded,
-                limit=limit,
+                limit=limit, project=project, source_id=source_id,
             )
 
     def _recommend(self, row):
@@ -253,7 +261,8 @@ class Tracker:
 
     def _view_row(self, row):
         view = _view(row)
-        view["impacted_rules"] = self.recall_for_changes(view["changes"]) if view["changes"] else []
+        view["impacted_rules"] = self.recall_for_changes(
+            view["changes"], project=row["project"], source_id=row["id"]) if view["changes"] else []
         view["advisor_summary"] = None
         if view["changes"] and not row["error"] and row["kind"] in ("local", "sync"):
             try:
@@ -296,6 +305,20 @@ class Tracker:
         except OSError:
             raise ValueError("无法完整读取目录，请检查权限、同步状态或稍后重试。") from None
 
+    def preflight(self, project, projects):
+        """On page entry only. Unchanged local files need just stat, never poll remotes."""
+        with self.lock:
+            if not isinstance(project, str) or not project:
+                raise ValueError("请选择项目。")
+            ids = [r["id"] for r in self.rows.values() if r["project"] == project
+                   and r["kind"] in ("local", "sync") and r["id"] not in self.busy]
+        for uid in ids:
+            try:
+                self.action(dict(action="preflight_local", project=project, id=uid), projects)
+            except ValueError:
+                continue  # A user removed the source or started a manual scan.
+        return self.action(dict(action="list", project=project), projects)
+
     def action(self, data, projects):
         op, p = data.get("action"), data.get("project")
         uid = data.get("id")
@@ -311,7 +334,11 @@ class Tracker:
                 rule_data = data.get("rule")
                 if not isinstance(rule_data, (dict, BehaviorRule)):
                     raise ValueError("请提供有效的行为记忆规则。")
-                return self.record_behavior_rule(rule_data, supersede_rule_id=data.get("supersede_rule_id"))
+                payload = rule_data.to_dict() if isinstance(rule_data, BehaviorRule) else dict(rule_data)
+                if uid and (uid not in self.rows or self.rows[uid]["project"] != p):
+                    raise ValueError("请在当前项目中选择来源。")
+                payload.update(project=p, source_id=uid or "")
+                return self.record_behavior_rule(payload, supersede_rule_id=data.get("supersede_rule_id"))
             if op == "recall":
                 changed_files = data.get("changed_files")
                 if changed_files is None and uid:
@@ -323,7 +350,7 @@ class Tracker:
                     changed_files or [],
                     query=str(data.get("query") or ""),
                     include_superseded=bool(data.get("include_superseded", False)),
-                    limit=int(data.get("limit", 10)),
+                    limit=int(data.get("limit", 10)), project=p, source_id=uid,
                 )
             if op == "add":
                 target, kind, ref = data.get("target"), data.get("kind"), data.get("ref", "")
@@ -367,9 +394,14 @@ class Tracker:
                     rule_payload = data.get("behavior_rule")
                     if isinstance(rule_payload, dict):
                         enriched = dict(rule_payload)
+                        enriched.update(project=p, source_id=uid)
                         enriched.setdefault("verified_commit", row["latest"]["commit"])
                         if not enriched.get("affected_files"):
                             enriched["affected_files"] = [c["path"] for c in diff_now["changes"]]
+                        enriched["verified_hashes"] = {
+                            f: row["latest"]["hashes"][f] for f in enriched["affected_files"]
+                            if f in row["latest"]["hashes"]
+                        }
                         self.record_behavior_rule(
                             enriched,
                             supersede_rule_id=data.get("supersede_rule_id"),
@@ -378,14 +410,24 @@ class Tracker:
                                history=[*row["history"][-9:], entry])
                 elif op == "auto" and isinstance(data.get("enabled"), bool):
                     row = dict(row, auto=data["enabled"])
+                elif op == "preflight_local" and row["kind"] in ("local", "sync"):
+                    pass
                 elif op != "scan":
                     raise ValueError("未知的追踪操作。")
-                if op != "scan":
+                if op not in ("scan", "preflight_local"):
                     self._save({**self.rows, uid: row})
                     return self._view_row(row)
             self.busy.add(uid)
         try:
             try:
+                if op == "preflight_local":
+                    try:
+                        quick = _local(row["target"], self.output, previous=row["latest"])
+                    except OSError:
+                        raise ValueError("无法预检目录，请检查访问权限和同步状态。") from None
+                    if quick == row["latest"] and not row["error"]:
+                        return None
+                # Never promote a metadata-only estimate to a verified revision.
                 snapshot = self._read(row)
                 now = int(time.time())
                 row = dict(row, latest=snapshot, checked=now, attempt=now, error="")
@@ -408,7 +450,7 @@ class Tracker:
                         or row["error"] != previous["error"]):
                     row["revision"] = uuid4().hex
                 self._save({**self.rows, uid: row})
-                return self._view_row(row)
+                return None if op == "preflight_local" else self._view_row(row)
         finally:
             with self.lock:
                 self.busy.discard(uid)

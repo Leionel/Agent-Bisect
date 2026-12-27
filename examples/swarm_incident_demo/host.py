@@ -92,19 +92,34 @@ class Host:
                 raise RuntimeError("JiuwenSwarm trace did not drain")
 
     def evidence(self):
-        (path,) = (self.workspace / ".trace/runtime/worker").glob("*.sqlite3")
-        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as conn:
-            rows = conn.execute("SELECT name,span_id,trace_id,outcome FROM span_records "
-                                "WHERE name LIKE 'incident.%' ORDER BY start_ns").fetchall()
-            conflicts = conn.execute("SELECT count(*) FROM conflicts").fetchone()[0]
-        if (conflicts or len(rows) != len(self.spans) or
-                len(set(r["execution_id"] for r in self.spans)) != len(rows)):
-            raise RuntimeError("Unexpected JiuwenSwarm trace count or conflicts")
-        for event, (name, span, trace, outcome) in zip(self.spans, rows, strict=True):
-            if name != event["name"] or outcome != "success":
-                raise RuntimeError("Host trace and scheduled work disagree")
-            event.update(span_id=span, trace_id=trace)
+        spans = checked_executions(self.workspace, self.spans)
         module = sys.modules[type(self.coordinator).__module__]
-        return {"host": "JiuwenSwarm · RuntimeSessionCoordinator", "executions": self.spans,
+        return {"host": "JiuwenSwarm · RuntimeSessionCoordinator", "executions": spans,
                 "coordinator_sha256": hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest(),
-                "conflicts": conflicts, "exporter": "none"}
+                "conflicts": 0, "exporter": "none"}
+
+
+def checked_executions(workspace, scheduled):
+    """Join the coordinator's run IDs to the closed worker's own trace DB."""
+    (path,) = (workspace / ".trace/runtime/worker").glob("*.sqlite3")
+    if not path.resolve().is_relative_to(workspace.resolve()):
+        raise ValueError("Trace must be under the host directory")
+    # Only inspect a drained worker, never a live writer or its WAL.
+    wal = Path(str(path) + "-wal")
+    if wal.exists() and wal.stat().st_size:
+        raise ValueError("The host trace database has not been checkpointed")
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as conn:
+        rows = conn.execute("SELECT name,span_id,trace_id,outcome FROM span_records "
+                            "WHERE name LIKE 'incident.%' ORDER BY start_ns LIMIT ?", (len(scheduled)+1,)).fetchall()
+        conflicts = conn.execute("SELECT count(*) FROM conflicts").fetchone()[0]
+    if (conflicts or len(rows) != len(scheduled)
+            or len(set(r["execution_id"] for r in scheduled)) != len(rows)
+            or len({(r[1], r[2]) for r in rows}) != len(rows)):
+        raise RuntimeError("Unexpected JiuwenSwarm trace count or conflicts")
+    result = []
+    for event, (name, span, trace, outcome) in zip(scheduled, rows, strict=True):
+        if (name != event["name"] or outcome != "success" or event.get("span_id", span) != span
+                or event.get("trace_id", trace) != trace):
+            raise RuntimeError("Host trace and scheduled work disagree")
+        result.append(dict(event, span_id=span, trace_id=trace))
+    return result

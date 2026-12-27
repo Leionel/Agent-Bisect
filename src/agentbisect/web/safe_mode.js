@@ -575,7 +575,7 @@ export async function mountSafeMode(c,onSwitchPro){
 
   async function loadRules(highlightId=''){
     try{
-      const data=await request('/api/memory?include_superseded=1')
+      const data=await request('/api/memory?include_superseded=1&project='+encodeURIComponent(c.p))
       const rows=data.rules||[]
       if(!rows.length){
         rulesList.innerHTML='<p class="inv-empty">规则本还是空的。可以点上面的常用模板一键填入，或写一条自己的底线。</p>'
@@ -635,7 +635,7 @@ export async function mountSafeMode(c,onSwitchPro){
     try{
       const saved=oldId
         ? await request('/api/memory',{action:'supersede',old_rule_id:oldId,summary,affected_files:files})
-        : await request('/api/memory',{action:'add',summary,affected_files:files})
+        : await request('/api/memory',{action:'add',project:c.p,summary,affected_files:files})
       delete ruleForm.dataset.supersedeId
       ruleForm.reset()
       main.querySelectorAll('[data-rule-tpl]').forEach(x=>x.classList.remove('is-picked'))

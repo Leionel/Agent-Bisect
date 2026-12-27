@@ -1,3 +1,4 @@
+import {preflightHome} from './protection.js'
 import {mountTracking,sourceLink} from './tracking.js'
 import {homeGuide,initHome,setupGuide,attach} from './guide.js'
 import {mountLab} from './labs.js'
@@ -301,7 +302,7 @@ function section(c){
     ${recent?`<section class="ag-resume"><div><small>继续上次调查</small>${link(route(recent),title(recent),"history")}</div>
       <div class="wb-flex">${link(route(recent),"继续调试","branch","border")}${recent.kind!=="run"?link(route(recent,"verify"),"查看验证","shield","border"):""}</div></section>`:""}
     <div class="ag-manual"><b>手动开始</b>${project.capabilities.map(k=>link(c.create(k),actionName(k),"plus")).join("")}</div>
-    ${investigations.length?`<div class="wb-line"><h2>最近调查</h2>${link({...home,view:"list"},"查看全部 "+investigations.length,"right")}</div>${table(c,investigations.slice(0,5))}`:"<p>这里还没有调查，完成一次实验后可以从这里继续。</p>"}`
+    ${investigations.length?`<div class="wb-line"><h2>最近调查</h2>${link({...home,view:"list"},"查看全部 "+investigations.length,"right")}</div>${table(c,investigations.slice(0,5))}`:""}`
   return `<div class="wb-line"><h1>${esc(project.title)}</h1><div class="wb-flex">${newActions(c)}</div></div>
     <section class="wb-cover"><div><div class="wb-kicker">${ic('branch',17)}${recent?'继续调查':'第一次调查'}</div>
       <h2>${recent?esc(title(recent)):project.input?'改动一项输入，报告会跟着更新吗？':'从一条本地记录开始'}</h2>
@@ -315,44 +316,31 @@ function browse(c){
   const {main,q,p,project,t,list,investigations,r,latest}=c
   const extra=t==='debug'?'<div class="inv-dock"></div>':t==='verify'?'<div class="pc-dock"></div><div class="evo-dock"></div>':''
   const showTour=t==='project'&&!q.view
-  const tourSlot=showTour?'<div class="wb-tour-slot"></div>':''
-  main.innerHTML=`<div class="wb-page">${tourSlot}${section(c)}${extra}</div>`
+  const tourSlot=showTour?'<div data-resume-case hidden></div><div class="wb-tour-slot"></div>':''
+  const preflight=showTour||q.view==='about'?'<div class="wb-risk" role="status" hidden></div>':''
+  main.innerHTML=`<div class="wb-page">${preflight}${tourSlot}${section(c)}${extra}</div>`
+  preflightHome(c,main.querySelector('.wb-risk'),main.querySelector('[data-resume-case]'))
   initHome(c)
   if(showTour){
     const slot=main.querySelector('.wb-tour-slot')
     const TOUR_KEY='agentbisect.tour_collapsed'
     let collapsed=false
     try{collapsed=localStorage.getItem(TOUR_KEY)==='1'}catch{}
-    const renderTour=async()=>{
-      let hasMem=false,hasInv=false,hasPc=false,hasSuite=false,hasTrack=Boolean(project.tracking?.total)
-      try{
-        const [m,iv,pc,su]=await Promise.all([
-          request('/api/memory').catch(()=>({})),
-          request('/api/investigator').catch(()=>({})),
-          request('/api/patch-compete').catch(()=>({})),
-          request('/api/suite').catch(()=>({})),
-        ])
-        hasMem=Boolean((m?.rules||[]).length)
-        hasInv=Boolean((iv?.investigations||[]).length)
-        hasPc=Boolean((pc?.runs||[]).length)
-        hasSuite=Boolean((su?.history||[]).length)
-      }catch{}
-      if(!slot?.isConnected)return
+    const renderTour=()=>{
       const steps=[
-        {id:'safe',title:'1 · 双向安检 & 洗净',desc:'防泄密/防投毒 · 一键洗净',done:hasMem,href:'#safe'},
-        {id:'track',title:'2 · L1 拓扑 & L2 试跑',desc:'读仓 SVG · 快照后悔药',done:hasTrack,href:url({p,t:'project',view:'tracking'})},
-        {id:'chaos',title:'3 · 混沌打靶 & 时间旅行',desc:'3 枪压测 · 0 费分叉',done:hasInv,href:url({p,t:'debug'})},
-        {id:'debug',title:'4 · L3 调查 & 双层二分',desc:'假设账本 · 复盘单 .md',done:hasInv,href:url({p,t:'debug'})},
-        {id:'verify',title:'5 · L4 对撞 & 回归趋势',desc:'pass^k 门禁 · 批量 pytest',done:hasPc||hasSuite,href:url({p,t:'verify'})},
+        {id:'safe',title:'1 · 双向安检 & 洗净',desc:'防泄密/防投毒 · 一键洗净',href:'#safe'},
+        {id:'track',title:'2 · L1 拓扑 & L2 试跑',desc:'读仓 SVG · 快照后悔药',href:url({p,t:'project',view:'tracking'})},
+        {id:'chaos',title:'3 · 混沌打靶 & 时间旅行',desc:'3 枪压测 · 0 费分叉',href:url({p,t:'debug'})},
+        {id:'debug',title:'4 · L3 调查 & 双层二分',desc:'假设账本 · 复盘单 .md',href:url({p,t:'debug'})},
+        {id:'verify',title:'5 · L4 对撞 & 回归趋势',desc:'pass^k 门禁 · 批量 pytest',href:url({p,t:'verify'})},
       ]
-      const doneCnt=steps.filter(s=>s.done).length
       slot.innerHTML=`<section class="wb-tour" aria-label="5 步全链路交互快车道">
         <div class="wb-tour-head">
-          <strong>${ic('shield',15)}3 分钟全链路体验快车道 <span class="inv-tag">已点亮 ${doneCnt}/5</span></strong>
+          <strong>${ic('shield',15)}3 分钟全链路体验快车道</strong>
           <button type="button" class="border" data-tour-toggle>${collapsed?'展开快车道':'收起'}</button>
         </div>
         <p class="inv-note">${PROMISE}</p>
-        ${collapsed?'':`<div class="wb-tour-steps">${steps.map(s=>`<a class="wb-tour-step ${s.done?'is-done':''}" href="${esc(s.href)}" data-tour-step="${esc(s.id)}"><b>${s.done?ic('check',13):''}${esc(s.title)}</b><small>${esc(s.desc)}</small></a>`).join('')}</div>`}
+        ${collapsed?'':`<div class="wb-tour-steps">${steps.map(s=>`<a class="wb-tour-step" href="${esc(s.href)}" data-tour-step="${esc(s.id)}"><b>${esc(s.title)}</b><small>${esc(s.desc)}</small></a>`).join('')}</div>`}
         <details class="ab-real-fork"><summary>运行七步工具链 · 比较完整重跑与检查点恢复</summary>
           <p>本地报价实验会读取金额、校验、求和、读取旧缓存、计价、审批并写出文件。缓存比正确金额多 15 元。</p>
           <form class="wb-flex">
@@ -424,14 +412,7 @@ function browse(c){
       btn.onclick=async()=>{await navigator.clipboard.writeText(btn.dataset.copyCli||'');c.say('已复制命令')}
     })
     main.querySelector('[data-about-safe]')?.addEventListener('click',()=>{setUiMode('safe');c.reload()})
-    request('/api/tracking',{action:'list',project:p}).then(d=>{
-      const el=main.querySelector('#about-tracking-stat p')
-      if(!el)return
-      const rows=Array.isArray(d)?d:(d?.sources||[])
-      const n=rows.length
-      el.textContent=n?`已接入 ${n} 个本地目录或仓库来源，支持 L1 读仓、L2 试跑、漂移扫描与规则召回。`:'尚未添加追踪目录，可点击下方按钮添加本地文件夹或 Git 仓库。'
-    }).catch(()=>{})
-    request('/api/memory?include_superseded=1').then(d=>{
+    request('/api/memory?include_superseded=1&project='+encodeURIComponent(p)).then(d=>{
       const el=main.querySelector('#about-memory-stat p')
       if(!el)return
       const rows=d.rules||[], active=rows.filter(x=>x.status==='active').length, sup=rows.length-active

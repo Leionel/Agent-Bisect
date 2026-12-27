@@ -1,4 +1,4 @@
-"""Local entry point for the fixed five-agent example. No arbitrary web commands."""
+"""Read Swarm trajectories or execute the trusted local incident example."""
 from __future__ import annotations
 
 import argparse
@@ -7,10 +7,14 @@ from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import threading
+import zipfile
+
+from .swarm_bridge import analyze_swarm_trajectory_roles
 
 HERE = Path(__file__).resolve().parent
 _WEB_RUN = threading.Lock()
@@ -65,7 +69,34 @@ def run_offline(output: Path, *, swarm_root: Path | None = None, use_installed=F
     return json.loads((output / "incident.json").read_bytes())
 
 
-def inspect_swarm(action):
+def _from_archive(path: Path):
+    if path.is_dir() and (path / "incident.json").is_file():
+        # Only use the bundled adapter, never import business.py from path.
+        root = HERE.parents[1] / "examples" if HERE.parent.name == "src" else HERE.parent
+        if not (root / "swarm_incident_demo/experiment.py").is_file():
+            raise ValueError("The installed incident adapter is unavailable")
+        sys.path.insert(0, str(root))
+        try:
+            from swarm_incident_demo.experiment import analyze_incident_archive
+        finally:
+            sys.path.pop(0)
+        return analyze_incident_archive(path.resolve())
+    return {"mode": "archive", **analyze_swarm_trajectory_roles(path)}
+
+
+def inspect_swarm(action, *, archive_base64=None):
+    if action == "archive":
+        if not isinstance(archive_base64, str) or not archive_base64 or len(archive_base64) > 2_000_000:
+            raise ValueError("请上传不超过 1.4 MiB 的 JiuwenSwarm v3 轨迹文件。")
+        try:
+            raw = base64.b64decode(archive_base64, validate=True)
+            if len(raw) > 1_468_006:
+                raise ValueError("archive too large")
+            return {"mode": "archive", **analyze_swarm_trajectory_roles(raw)}
+        except (ValueError, TypeError, AttributeError, KeyError, OSError, RuntimeError, zipfile.BadZipFile) as exc:
+            raise ValueError("无法读取轨迹。请检查 v3 格式、完整性和已结束的记录。") from exc
+    if archive_base64 is not None:
+        raise ValueError("请只在导入轨迹时上传文件。")
     if action == "read":
         return recorded()
     if action != "run":
@@ -91,6 +122,8 @@ def arguments(parser: argparse.ArgumentParser):
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--output", type=Path, help="Run locally in a fresh directory")
     group.add_argument("--recorded", action="store_true", help="Read bundled evidence only")
+    group.add_argument("--from-archive", type=Path,
+                       help="Inspect v3 trajectory.zip/jsonl, a RunStore or a completed incident directory")
     host = parser.add_mutually_exclusive_group()
     host.add_argument("--swarm-root", type=Path, help="Trusted JiuwenSwarm source or offline host bundle")
     host.add_argument("--installed-swarm", action="store_true", help="Require an installed JiuwenSwarm runtime")
@@ -98,12 +131,17 @@ def arguments(parser: argparse.ArgumentParser):
 
 def run_command(args):
     try:
-        if args.recorded and (args.swarm_root or args.installed_swarm):
-            raise ValueError("A recorded result does not run a host.")
-        result = recorded() if args.recorded else run_offline(
-            args.output, swarm_root=args.swarm_root, use_installed=args.installed_swarm)
+        if (args.recorded or args.from_archive) and (args.swarm_root or args.installed_swarm):
+            raise ValueError("A recorded result or archive does not run a host.")
+        if args.from_archive:
+            result = _from_archive(args.from_archive)
+        elif args.recorded:
+            result = recorded()
+        else:
+            result = run_offline(args.output, swarm_root=args.swarm_root, use_installed=args.installed_swarm)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
-    except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+    except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired, KeyError,
+            TypeError, AttributeError, zipfile.BadZipFile, sqlite3.Error) as exc:
         print(str(exc), file=sys.stderr)
         return 1

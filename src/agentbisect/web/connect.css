@@ -544,7 +544,6 @@
 .wb-tour-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:10px}
 .wb-tour-step{display:flex;flex-direction:column;gap:3px;padding:8px 10px;border-radius:9px;border:1px solid #d4e2f7;background:#fff;text-decoration:none;color:#1c314f;font-size:12px;transition:border-color 150ms,transform 150ms}
 .wb-tour-step:hover{border-color:#5a85f6;transform:translateY(-1px)}
-.wb-tour-step.is-done{border-color:#8edbb2;background:#f4fcf7}
 .wb-tour-step b{display:flex;align-items:center;gap:5px;font-size:12px}
 .wb-tour-step small{font-size:11px;color:#5c708a}
 @media(max-width:960px){

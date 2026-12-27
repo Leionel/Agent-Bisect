@@ -81,6 +81,7 @@ def test_tomato_day3_bidirectional_loop_offline(tmp_path: Path) -> None:
     rep = mod.run_tomato_day3_loop(tmp_path / "out", host_paths=None)
     assert rep["passed"] is True
     assert rep["shadow_guard"]["real_external_writes"] == 0
+    assert len(set(rep["verification_runs"].values())) == 3
     assert rep["patch_compete"]["winner"] == "validate_and_refresh"
     assert rep["held_out_expired_cache"]["baseline_passed"] is False
     assert rep["held_out_expired_cache"]["winner_passed"] is True

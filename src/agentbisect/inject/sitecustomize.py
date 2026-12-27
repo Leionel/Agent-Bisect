@@ -153,8 +153,43 @@ def _install_auto_stub() -> None:
         print(f"[agentbisect-auto-stub] install error: {exc}", file=sys.stderr)
 
 
+def _defer_rail():
+    """Hook the actual import, including dynamic imports, without booting the SDK for plain scripts."""
+    if not os.environ.get("AGENTBISECT_TRACE_DIR"):
+        return
+    if "openjiuwen" in sys.modules:
+        with redirect_stdout(sys.stderr):
+            _install_rail_shim()
+        return
+    from importlib.machinery import PathFinder
+
+    class OnFrameworkImport:
+        @staticmethod
+        def find_spec(fullname, path=None, target=None):
+            if fullname != "openjiuwen":
+                return None
+            spec = PathFinder.find_spec(fullname, path, target)
+            if spec is None or spec.loader is None:
+                return spec
+            original = spec.loader
+
+            class Loader:
+                def create_module(self, spec):
+                    return original.create_module(spec)
+
+                def exec_module(self, module):
+                    # Preserve subsequent reloads and the original loader's resource APIs.
+                    module.__loader__ = spec.loader = original
+                    with redirect_stdout(sys.stderr):
+                        original.exec_module(module)
+                        _install_rail_shim()
+
+            spec.loader = Loader()
+            return spec
+
+    sys.meta_path.insert(sys.meta_path.index(PathFinder), OnFrameworkImport)
+
+
 _install_offline_guard()
-# Framework startup messages belong to diagnostics, never to the script's output.
-with redirect_stdout(sys.stderr):
-    _install_rail_shim()
+_defer_rail()
 _install_auto_stub()

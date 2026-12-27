@@ -1,6 +1,8 @@
 import {saveForensics} from './forensics.js'
 import {ic} from './icons.js'
-import {esc,mark,request} from './shared.js'
+import {esc,mark,request,url} from './shared.js'
+import {protectionButton,bindProtection} from './protection.js'
+import {stubOption,trialEvidence} from './trial_evidence.js'
 
 const STATUS_META={
   open:['wait','调查中'],
@@ -174,15 +176,16 @@ function renderSwarmImportBox(readonly){
 
 function renderStartForm(project,readonly){
   if(readonly)return ''
-  return `<form class="inv-form">
+  return `<form class="inv-form" data-start-investigation>
     <label>调查问题<input name="question" required maxlength="400" placeholder="例如：为什么修改输入后报告没有同步变化？"></label>
     <div class="inv-form-row">
       <label>模式<select name="mode"><option value="stub" selected>离线 stub（零费用）</option><option value="live">真实模型 live（需确认预算）</option></select></label>
       <label>脚本（可选，相对项目根）<input name="script_rel" maxlength="200" placeholder="例如：app.py"></label>
     </div>
+    ${stubOption()}
     <div class="inv-live-guard" hidden>
       <div class="inv-form-row">
-        <label>最大模型调用次数<input name="max_llm_calls" type="number" min="1" max="20" value="4"></label>
+        <label>最大模型调用次数<input name="max_llm_calls" type="number" min="1" max="20" value="10"></label>
         <label class="inv-check"><input type="checkbox" name="confirm_live"> 我确认将当前问题与隔离摘要发往已配置的模型接口（可能产生费用）</label>
       </div>
     </div>
@@ -191,6 +194,15 @@ function renderStartForm(project,readonly){
       <small>只读与隔离副本内执行；默认离线 stub 不调用付费模型接口。</small>
     </div>
   </form>`
+}
+
+function exportStatus(ex){
+  if(ex.intent==='guard_fix'&&ex.guard_fix_verification?.passed&&ex.guard_fix_verification.buggy_passed===false){
+    if(ex.self_check?.passed)return mark('fail','结果不一致，请复核断言')
+    return mark('pass','原版已拦截 · 待修复后重跑')
+  }
+  return mark(ex.self_check?.passed?'pass':ex.self_check?.ran?'fail':null,
+    ex.self_check?.passed?'空目录自检通过':ex.self_check?.ran?'自检未通过':'未自检')
 }
 
 function renderDetails(detail,list,readonly=false){
@@ -206,9 +218,11 @@ function renderDetails(detail,list,readonly=false){
   </li>`).join('')}</ul>`:'<p class="inv-empty">暂无假设记录。</p>'
 
   const expRows=exportsList.length?`<ul class="inv-hyp-list">${exportsList.map(ex=>`<li>
-    <div class="inv-hyp-top">${mark(ex.self_check?.passed?'pass':ex.self_check?.ran?'fail':null,ex.self_check?.passed?'空目录自检通过':ex.self_check?.ran?'自检未通过':'未自检')}<code>${esc(ex.name)}</code><span class="inv-tag">${ex.mode==='historical_repro'?'历史复现包':ex.intent==='reproduce_bug'?'当前仓库复现 · 不用于放行':ex.intent==='guard_fix'?'修复回归 · 需指定目标仓库':'用途未标注'}</span></div>
+    <div class="inv-hyp-top">${exportStatus(ex)}<code>${esc(ex.name)}</code><span class="inv-tag">${ex.mode==='historical_repro'?'历史复现包':ex.intent==='reproduce_bug'?'当前仓库复现 · 不用于放行':ex.intent==='guard_fix'?'修复回归 · 需指定目标仓库':'用途未标注'}</span></div>
     <small>假设：<code>${esc(ex.hyp_id)}</code> · 证据：<code>${esc(String(ex.evidence_ref||'').slice(0,8))}</code></small>
     <small>文件：<code>${esc(ex.test_file)}</code></small>
+    ${ex.stubbed_imports?.length?`<small>仅在依赖缺失时模拟 ${esc(ex.stubbed_imports.map(x=>x.module).join('、'))}</small>`:''}
+    ${readonly?'':protectionButton({meta,ex})}
   </li>`).join('')}</ul>`:''
 
   const tlRows=tl.length?`<ol class="inv-tl">${tl.map(ev=>`<li>
@@ -333,7 +347,7 @@ function renderDetails(detail,list,readonly=false){
     ${bisectBox||bisectForm?`<details ${bisectBox?'open':''}><summary>O(log N) Git 提交二分${bisectBox?'（已完成）':''}</summary>${bisectBox}${bisectForm}</details>`:''}
     ${sbBox||sbForm?`<details ${sbBox?'open':''}><summary>O(log K) 轨迹步级二分${sbBox?'（已完成）':''}</summary>${sbBox}${sbForm}</details>`:''}
     <details><summary>假设账本（${hyps.length}）</summary>${hypRows}</details>
-    ${expRows?`<details open><summary>已导出测试（${exportsList.length}）</summary>${expRows}</details>`:''}
+    ${expRows?`<details open data-inv-exports><summary>已导出测试（${exportsList.length}）</summary>${expRows}</details>`:''}
     ${rsiRows?`<details open><summary>已导出 JiuwenSwarm RSI 评测集（${rsiList.length}）</summary>${rsiRows}</details>`:''}
     <details><summary>事件时间线（${tl.length}）</summary>${tlRows}</details>
     ${histRows?`<details><summary>历史调查单（${list.length}）</summary>${histRows}</details>`:''}
@@ -387,13 +401,31 @@ export async function mountInvestigatorPanel(container,c){
     const meta=detail.meta
     const {issue,evidence,evidenceRef,reverseChecked}=pickPrimary(meta)
     const hasConfirmed=(meta.hypotheses||[]).some(h=>h.status==='confirmed')
-    const trial=meta.trials?.findLast(t=>t.source_digest&&t.returncode===0&&!t.seed_from_run_id&&!t.interventions)
+    const verified=meta.last_verification
+    const expected=verified?.verified&&verified?.ready_for_guard_fix?
+      verified.fixed_assertions?.find(x=>x.passed&&x.assertion?.kind==='stdout_equals')?.assertion?.text:''
+    const next=expected?(meta.exports?.some(e=>e.intent==='guard_fix'&&e.evidence_ref===verified.baseline_run_id)?
+      '保护测试已导出。在当前仓库应用补丁后，请重新运行测试。':
+      '修改通过且撤销后复现。可导出修复保护测试，或继续用四关对照检查误伤。'):''
+    const trial=meta.trials?.findLast(t=>t.source_digest&&t.returncode===0&&!t.seed_from_run_id&&!t.interventions&&(!t.verification_phase||t.verification_phase==='baseline'))
+    const canRetry=meta.trials?.at(-1)?.dependency_hint&&meta.status==='completed'&&meta.budget?.trials_used<meta.budget?.max_trials
     const toPatch=meta.source_id&&trial?`<a class="primary" href="#p=${encodeURIComponent(c.p)}&t=verify&inv=${encodeURIComponent(meta.inv_id)}">${ic('compare',14)}验证这个项目的补丁</a>`:''
     const decisionBlock=renderDecision(meta,readonly)
     const exportMenu=!readonly?`<details class="ab-export-menu">
       <summary class="border">${ic('file',14)}导出交付物</summary>
       <div class="ab-export-pop">
-        ${hasConfirmed?`<div class="ab-export-row"><label>复现来源<select aria-label="导出模式" data-export-mode><option value="continuous_regression">当前仓库</option><option value="historical_repro">历史复现包</option></select></label><button type="button" class="primary" data-inv-op="export-repro">${ic('check',14)}导出复现 pytest</button></div>`:''}
+        ${hasConfirmed?`<div class="ab-export-row">
+          <label>导出用途<select aria-label="导出模式" data-export-mode>
+            <option value="continuous_regression">当前仓库复现</option>
+            <option value="guard_fix" ${expected?'selected':''}>修复保护测试</option>
+            <option value="historical_repro">历史复现包</option>
+          </select></label>
+          <div data-guard-input ${expected?'':'hidden'}><label>修复后的完整标准输出<textarea rows="2" data-guard-expected placeholder="请填写正确值，不能使用错误输出">${esc(expected||'')}</textarea></label>
+            <small>先检查原版会失败。修复后须在目标仓库重跑。</small></div>
+          <button type="button" class="primary" data-inv-op="export-repro">${ic('check',14)}导出 pytest</button>
+          <small role="status" data-export-notice></small>
+        </div>`:''}
+        <a class="border" href="${esc(url({p:meta.project,t:'debug',view:'causal',case:'minimize',inv_id:meta.inv_id}))}">${ic('file',14)}最小化轨迹并导出 ZIP</a>
         <button type="button" data-inv-op="export-rsi">${ic('file',14)}导出 JiuwenSwarm RSI 评测题 (.json)</button>
         <button type="button" data-inv-op="export-postmortem">${ic('clip',14)}复盘单 · Markdown</button>
         <button type="button" data-inv-op="export-postmortem-html">${ic('clip',14)}复盘单 · HTML</button>
@@ -404,8 +436,10 @@ export async function mountInvestigatorPanel(container,c){
     const actionArea=decisionBlock||(showNew?renderStartForm(project,readonly):
       `<div class="inv-action inv-action-idle">
         <strong>下一步</strong>
-        <p>${readonly?'当前为只读归档视图。':toPatch?'已记录本地试跑。请提供正确结果和候选补丁，在隔离副本验证。':hasConfirmed?'可导出缺陷复现测试与 RSI 评测题。验证补丁需要已追踪的本地来源和可用的原版试跑。':meta.status==='open'?'调查单已就绪，可继续运行下一轮离线探索，或导出当前证据。':'可导出离线证据留档，或补充新的反事实调查。'}</p>
-        ${readonly?'':`<div class="wb-flex">${meta.status==='open'?`<label>运行方式<select data-inv-mode><option value="stub">离线演练 · 本地基线</option><option value="live">真实模型 · 可能计费</option></select></label><button type="button" class="primary" data-inv-op="continue">${ic('play',14)}继续本轮调查</button>`:''}${toPatch}${exportMenu}</div>`}
+        <p>${readonly?'当前为只读归档视图。':next?next:toPatch?'已记录本地试跑。请提供正确结果和候选补丁，在隔离副本验证。':hasConfirmed?'可导出缺陷复现测试与 RSI 评测题。验证补丁需要已追踪的本地来源和可用的原版试跑。':meta.status==='open'?'调查单已就绪，可继续运行下一轮离线探索，或导出当前证据。':'可导出离线证据留档，或补充新的反事实调查。'}</p>
+        ${readonly?'':`<div class="wb-flex">${meta.status==='open'||canRetry?`<label>运行方式<select data-inv-mode><option value="stub">离线演练 · 本地基线</option><option value="live">真实模型 · 可能计费</option></select></label>
+          ${stubOption(Boolean(meta.trials?.at(-1)?.auto_stub_missing))}
+          <button type="button" class="primary" data-inv-op="continue">${ic('play',14)}继续本轮调查</button>`:''}${toPatch}${exportMenu}</div>`}
       </div>`)
 
     container.innerHTML=`<section class="inv-card" aria-label="持久化调查单 (L3)">
@@ -439,15 +473,56 @@ export async function mountInvestigatorPanel(container,c){
         </div>
       </div>
       ${showNew&&decisionBlock?renderStartForm(project,readonly):''}
+      ${trialEvidence(meta,readonly)}
       ${renderSwarmCompareCard(meta,readonly)}
       ${renderSwarmImportBox(readonly)}
       ${renderDetails(detail,list,readonly)}
       <p class="inv-note" role="status"></p>
     </section>`
     bind()
+    if(!readonly)bindProtection(container,c)
   }
 
   function bind(){
+    const menu=container.querySelector('.ab-export-menu')
+    if(menu)menu.ontoggle=()=>{
+      if(menu.open)menu.querySelector('.ab-export-pop')?.scrollIntoView({block:'nearest'})
+    }
+    const modeSelect=container.querySelector('[data-export-mode]')
+    if(modeSelect)modeSelect.onchange=()=>{
+      container.querySelector('[data-guard-input]').hidden=modeSelect.value!=='guard_fix'
+      container.querySelector('[data-export-notice]').textContent=''
+    }
+    const verify=container.querySelector('[data-verify-candidate]')
+    if(verify)verify.onsubmit=async ev=>{
+      ev.preventDefault()
+      const fields=new FormData(verify)
+      const notice=verify.querySelector('[role=status]')
+      const file=String(fields.get('file')||'').trim()
+      const expected=String(fields.get('expected')||'').trim()
+      if(!file||!expected){notice.textContent='请填相对文件路径和正确输出。';return}
+      notice.textContent='正在隔离副本验证原版、候选修改与撤销结果…'
+      const submit=verify.querySelector('button[type=submit]')
+      submit.disabled=true
+      submit.textContent='验证中…'
+      verify.setAttribute('aria-busy','true')
+      try{
+        const data=await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/verify-fix`,{
+          candidate_overrides:{[file]:String(fields.get('content'))},
+          assertions:[{kind:'returncode',equals:0},{kind:'stdout_equals',text:expected}],
+          auto_stub_missing:fields.has('auto_stub_missing'),
+        })
+        await loadList()
+        draw()
+        container.querySelector('[data-verification]')?.scrollIntoView({block:'nearest'})
+        c.say?.(data.verification?.verified?'已验证修改和撤销结果，可导出修复保护测试':'验真未通过，请检查各次试跑记录')
+      }catch(ex){notice.textContent=ex.message}
+      finally{
+        verify.removeAttribute('aria-busy')
+        submit.disabled=false
+        submit.textContent='在副本验真并撤销'
+      }
+    }
     container.querySelectorAll('[data-inv-op]').forEach(btn=>{
       btn.onclick=async()=>{
         const op=btn.dataset.invOp
@@ -466,7 +541,8 @@ export async function mountInvestigatorPanel(container,c){
           btn.disabled=true
           setNotice(mode==='live'?'正在执行真实模型调查…':'正在执行下一轮离线调查…')
           try{
-            await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/continue`,{mode})
+            const auto_stub_missing=Boolean(btn.closest('.inv-action')?.querySelector('[name=auto_stub_missing]')?.checked)
+            await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/continue`,{mode,auto_stub_missing})
             await loadList()
             draw()
             c.say?.('已保存本轮调查结果')
@@ -474,11 +550,17 @@ export async function mountInvestigatorPanel(container,c){
         }
         if(op==='export-repro'&&detail?.meta?.inv_id){
           const modeEl=container.querySelector('[data-export-mode]')
-          const mode=modeEl?modeEl.value:'continuous_regression'
+          const guard=modeEl?.value==='guard_fix'
+          const mode=modeEl?.value==='historical_repro'?'historical_repro':'continuous_regression'
+          const expected=container.querySelector('[data-guard-expected]')?.value.trim()
+          const notice=container.querySelector('[data-export-notice]')
+          if(guard&&!expected){notice.textContent='请填写正确输出，避免把错误结果作为保护条件。';return}
+          const body=guard?{mode,intent:'guard_fix',verify_buggy_fails:true,
+            assertions:[{kind:'returncode',equals:0},{kind:'stdout_equals',text:expected}]}:{mode,intent:'reproduce_bug'}
           btn.disabled=true
-          setNotice('正在导出独立复现 pytest 并执行空目录自检…')
+          notice.textContent=guard?'正在检查原版是否能被拦截…':'正在导出并自检…'
           try{
-            const res=await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/export-repro`,{mode})
+            const res=await request(`/api/investigator/${encodeURIComponent(detail.meta.inv_id)}/export-repro`,body)
             const blob=res.zip_base64?new Blob([Uint8Array.from(atob(res.zip_base64),c=>c.charCodeAt(0))],{type:'application/zip'}):new Blob([res.content],{type:'text/x-python;charset=utf-8'})
             const href=URL.createObjectURL(blob)
             const link=document.createElement('a')
@@ -487,8 +569,12 @@ export async function mountInvestigatorPanel(container,c){
             setTimeout(()=>URL.revokeObjectURL(href),1500)
             await loadList()
             draw()
-            c.say?.(mode==='historical_repro'?'已导出历史复现包':'已导出当前仓库复现测试，仅复现缺陷，不用于放行')
-          }catch(ex){btn.disabled=false;setNotice(ex.message)}
+            if(guard){
+              const exports=container.querySelector('[data-inv-exports]')
+              if(exports){exports.open=true;exports.scrollIntoView({block:'nearest'})}
+            }
+            c.say?.(guard?'已导出修复保护测试，原版已被拦截':mode==='historical_repro'?'已导出历史复现包':'已导出当前仓库复现测试，仅复现缺陷，不用于放行')
+          }catch(ex){btn.disabled=false;notice.textContent=ex.message.includes('semantic_inversion_detected')?'原版也满足这个断言，请填写修复后的正确结果。':ex.message}
         }
         if(op==='export-forensics'&&detail?.meta?.inv_id){
           btn.disabled=true
@@ -592,7 +678,7 @@ export async function mountInvestigatorPanel(container,c){
         }catch(ex){draw(ex.message)}
       }
     })
-    const startForm=container.querySelector('.inv-form')
+    const startForm=container.querySelector('[data-start-investigation]')
     if(startForm){
       const modeSel=startForm.elements.mode
       const guardBox=startForm.querySelector('.inv-live-guard')
@@ -610,7 +696,7 @@ export async function mountInvestigatorPanel(container,c){
           setNotice('使用真实模型 live 模式前，请先勾选预算与外发确认框。')
           return
         }
-        const maxLlm=Number(fd.get('max_llm_calls')||4)
+        const maxLlm=Number(fd.get('max_llm_calls')||10)
         startForm.inert=true
         setNotice(mode==='live'?'正在使用真实模型执行隔离调查…':'正在创建并执行离线调查（stub）…')
         try{
@@ -618,6 +704,7 @@ export async function mountInvestigatorPanel(container,c){
             project,
             question,
             mode,
+            auto_stub_missing:fd.has('auto_stub_missing'),
             ...(mode==='live'?{budget:{max_llm_calls:Math.max(1,Math.min(20,maxLlm))}}:{}),
             ...(scriptRel?{script_rel:scriptRel}:{}),
           })

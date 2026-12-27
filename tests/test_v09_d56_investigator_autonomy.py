@@ -610,7 +610,7 @@ def test_verify_candidate_fix_guardrails_and_plan_modes(tmp_path: Path) -> None:
         project="guardrail-test",
         question="test guardrails",
         repo_root=repo,
-        budget={"max_steps": 12, "max_trials": 3, "max_llm_calls": 12},
+        budget={"max_steps": 12, "max_trials": 5, "max_llm_calls": 12},
     )["inv_id"]
 
     tok = _ACTIVE_CTX.set({"store": store, "inv_id": inv_id, "repo_root": str(repo)})
@@ -648,7 +648,7 @@ def test_verify_candidate_fix_guardrails_and_plan_modes(tmp_path: Path) -> None:
         assert already["reason"] == "baseline_already_passed_assertions"
         assert already["baseline_passed"] is True
 
-        # Candidate breaks normal_cases (regression) -> verified=False (consumes 2nd trial)
+        # Candidate breaks normal_cases (regression) -> verified=False (consumes 4 more trials)
         reg = json.loads(_tool_verify_candidate_fix(
             candidate_overrides={"ledger_service.py": REGRESSION_BROKEN_READ_SERVICE},
             assertions=[
@@ -674,8 +674,12 @@ def test_verify_candidate_fix_guardrails_and_plan_modes(tmp_path: Path) -> None:
         assert reg["normal_cases_passed"] is False
         assert reg["reason"] == "candidate_fix_failed_normal_cases"
 
-        # Exhaust remaining trial budget (3rd trial) then confirm fail-closed budget check
-        store.bump_budget(inv_id, trials=1)
+        # Every actual process is billed, including the normal case.
+        meta = store.load(inv_id)["meta"]
+        assert meta["budget"]["trials_used"] == len(meta["trials"]) == 5
+        assert [r["verification_phase"] for r in meta["trials"]] == [
+            "baseline", "baseline", "fixed", "normal", "reverse"
+        ]
         exhausted = json.loads(_tool_verify_candidate_fix(
             candidate_overrides={"ledger_service.py": FIXED_LEDGER_SERVICE},
             assertions=[{"kind": "stdout_contains", "text": "PERSISTED_ROWS=1"}],
