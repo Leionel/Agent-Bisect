@@ -32,19 +32,21 @@ AgentBisect 面向 **openJiuwen** 与任意 Python Agent/MCP 生态，核心包�
 
 ## openJiuwen Agentic Hub 公开资产与上游开源状态
 
-以下 6 项资产已公开提交至 [openJiuwen Agentic Hub](https://agentichub.openjiuwen.com/)（记录于 2026-12-22，当前审核中，无重复；下表保留**真实线上版本号**）：
+以下 **8 项**公开资产已提交至 [openJiuwen Agentic Hub](https://agentichub.openjiuwen.com/)（零重复条目、未删改已有资产；其中 **4 项原有资产为 `Published / Public`**，**2 项已有资产新版与 2 项新建 Skill 当前为 `Under review / Public` 审核中**，尚未上线 marketplace）：
 
-| 类型 | 名称 | 线上版本 | 链接 |
+| 类型 | 名称 | 版本与当前状态 | 链接 |
 | --- | --- | --- | --- |
-| 连接器 | AgentBisect 调试与验证工具集 | `0.8.0` | [查看](https://agentichub.openjiuwen.com/assets/2d34497d24ea4367b63f72e1e7c9ffab?version=0.8.0) |
-| Agent 插件 | Agent 运行记录与护栏插件 | `0.1.0` | [查看](https://agentichub.openjiuwen.com/assets/f14faa53f6764e45becc8ed534707dad?version=0.1.0) |
-| Swarm Skill | 疑难 Bug 排查与复核小队 | `0.7.0` | [查看](https://agentichub.openjiuwen.com/profile/plugins/67c972a8aa284f70b2854d9136f69e78) |
-| Skill | Python MCP 服务隐藏问题检查 | `0.8.0` | [查看](https://agentichub.openjiuwen.com/profile/plugins/2aeeccd4b29942ab8d4a3c8dd8841145) |
-| Skill | 代码补丁验收与回归检查 | `0.8.0` | [查看](https://agentichub.openjiuwen.com/profile/plugins/6e29a379d5f54889881e1f0bc31fc902) |
-| Skill | Agent 运行记录与故障排查指南 | `0.1.0` | [查看](https://agentichub.openjiuwen.com/profile/plugins/f613bdae63894686a3cc0ebeb1906a22) |
+| 连接器 | AgentBisect 调试与验证工具集 | `0.8.0` Published → `0.9.0` Under review | [查看](https://agentichub.openjiuwen.com/assets/2d34497d24ea4367b63f72e1e7c9ffab?version=0.9.0) |
+| Agent 插件 | Agent 运行记录与护栏插件 | `0.1.0` Published | [查看](https://agentichub.openjiuwen.com/assets/f14faa53f6764e45becc8ed534707dad?version=0.1.0) |
+| Swarm Skill | 疑难 Bug 排查与复核小队 | `0.7.0` Published → `0.8.0` Under review | [查看](https://agentichub.openjiuwen.com/profile/plugins/67c972a8aa284f70b2854d9136f69e78) |
+| Skill | Python MCP 服务隐藏问题检查 | `0.8.0` Published | [查看](https://agentichub.openjiuwen.com/profile/plugins/2aeeccd4b29942ab8d4a3c8dd8841145) |
+| Skill | 代码补丁验收与回归检查 | `0.8.0` Published | [查看](https://agentichub.openjiuwen.com/profile/plugins/6e29a379d5f54889881e1f0bc31fc902) |
+| Skill | Agent 运行记录与故障排查指南 | `0.1.0` Published | [查看](https://agentichub.openjiuwen.com/profile/plugins/f613bdae63894686a3cc0ebeb1906a22) |
+| Skill | 睡眠记忆防投毒与遗忘验证（`dreaming-memory-guard`） | `0.9.0` Under review | [查看](https://agentichub.openjiuwen.com/profile/plugins/8edd7f6adda648a39c841b5a74cbd970) |
+| Skill | MCP 工具链防投毒与 Rug-Pull 防火墙（`mcp-supply-chain-guard`） | `0.9.0` Under review | [查看](https://agentichub.openjiuwen.com/profile/plugins/030d7197d2584c43bfc6a235f6c83274) |
 
 > **诚实口径说明**：
-> - 本仓库内的 12 工具通用 MCP 连接器包（`hub/agentbisect`，`0.9.0`）已在本地完成 stdio 握手与 12 工具发现校验，**尚未上传更新至 Agentic Hub**（线上仍为 `0.8.0`）。
+> - 12 工具通用 MCP 连接器新版（`agentbisect` `0.9.0`）、Swarm Skill 新版（`counterfactual-bug-hunt` `0.8.0`）以及 2 项新建 Skill（`dreaming-memory-guard` `0.9.0`、`mcp-supply-chain-guard` `0.9.0`）均已在本地验通并正式提交至 Agentic Hub，当前状态为 **`Under review / Public`（审核中，尚未上线 marketplace）**；4 项原有资产继续保持 `Published / Public` 状态，全账号零重复条目。
 > - 上游开源提交均如实标注为 **`open`（未合并）**：[openJiuwen-ai/agent-plugin#26](https://github.com/openJiuwen-ai/agent-plugin/pull/26)（`open`）、[openJiuwen-ai/agent-core#4210](https://github.com/openJiuwen-ai/agent-core/pull/4210)（`open`）、[openJiuwen-ai/agent-core#4211](https://github.com/openJiuwen-ai/agent-core/issues/4211)（同步至 GitCode `#2880`，`open`）。另见生态贡献说明 [docs/ECOSYSTEM_CONTRIBUTION.md](docs/ECOSYSTEM_CONTRIBUTION.md) 与审稿核实记录 [docs/upstream/PR_REVIEW_RESPONSE_NOTES.md](docs/upstream/PR_REVIEW_RESPONSE_NOTES.md)。
 
 ## 历史复现和当前版本回归

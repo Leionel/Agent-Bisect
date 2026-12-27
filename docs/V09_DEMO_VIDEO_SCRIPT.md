@@ -72,7 +72,7 @@
 |---|---|---|---|---|
 | S17 | `03:10–03:22` | 深海蓝实证总览板：`607 + 30 pytest` 全绿、`22 Node` 全绿、30 分钟长时压测 `12,918` 轮 0 错误、`4/4` 独立 wheel 零源码接入（`6.5s–151.3s`，含 12 工具 `agentbisect-mcp` stdio）。 | 整仓六百零七加三十项 pytest 与二十二项 Node 测试全绿，四套独立安装接入全部七项通过。 | `soak 12,918 轮 · 峰值 ~4.95 MB` |
 | S18 | `03:22–03:35` | Day 5 vs Day 5.11 诚实 Live 对照双柱/表格：隔离试跑 `2/3 → 3/3`、传输响应 `27/29 → 34/34`、`finsight-agent` 完整发现真实缺陷；醒目诚实标注 `guard_fix / 三态验真 / CI 1→0 = 0/3`。 | 真实外部仓 Live 复测中，隔离试跑从二比三升至三比三，同时如实披露全验收闭环目前仍为零比三。 | `诚实披露：n=3 · 不夸大外推` |
-| S19 | `03:35–03:43` | 开源生态与贡献板：openJiuwen Hub `6/6`（审核中）、上游 `PR #26`、`PR #4210`、`RFC #4211`（均为 `open`），外部仓 `git status` 全部洁净。 | 六项资产已提交 openJiuwen Hub 审核，三项上游开源提案保持公开跟进。 | `Hub 6/6 审核中 · PR 均 open` |
+| S19 | `03:35–03:43` | 开源生态与贡献板：openJiuwen Hub `8 项`公开资产（4 项已发布 + 2 项新 Skill 与 2 项新版审核中）、上游 `PR #26`、`PR #4210`、`RFC #4211`（均为 `open`），外部仓 `git status` 全部洁净。 | 八项公开资产已登载 openJiuwen Hub，其中四项已发布，两项新 Skill 与两项新版正在审核中；三项上游开源提案保持公开跟进。 | `Hub 8 项（4 发布 / 4 审核中）· PR 均 open` |
 | S20 | `03:43–03:50` | 品牌 Logo 居中收束：`AgentBisect v0.9.0` · `让 Agent 的每次修复，都拿得出反事实与回归实证`。 | AgentBisect v0.9.0，让每一次修复，都经得起反事实与回归检验。 | `纯标准库核心 · 离线可复验` |
 
 ---
@@ -117,4 +117,4 @@
 | 独立 wheel 接入 | `4/4`（A `6.526s` / B `28.174s` / C `151.305s` / D `24.287s`） | `docs/V09_DAY510_ACCEPTANCE.md` |
 | Day 5 vs Day 5.11 Live | 隔离试跑 `2/3 → 3/3`；`34/34` 响应；全验收 `0/3` | `docs/V09_DAY511_LIVE_EVAL.md` |
 | 30 分钟长时压测 | `1,833.69s`、`12,918` 轮、`0` 错误、峰值 `~4.95 MB` | `docs/ECOSYSTEM_CONTRIBUTION.md` |
-| openJiuwen Hub / 上游 | Hub `6/6`（审核中）；`PR #26` / `PR #4210` / `RFC #4211`（`open`） | `docs/ECOSYSTEM_CONTRIBUTION.md` + `docs/V09_DAY5_EVALUATION.md` |
+| openJiuwen Hub / 上游 | Hub `8 项`公开资产（4 项已发布 + 2 项新 Skill 与 2 项新版审核中）；`PR #26` / `PR #4210` / `RFC #4211`（`open`） | `docs/ECOSYSTEM_CONTRIBUTION.md` + `docs/V09_DAY5_EVALUATION.md` |

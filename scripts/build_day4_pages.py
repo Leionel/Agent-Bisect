@@ -92,12 +92,74 @@ V09_EVIDENCE = {
         ],
     },
     "ecosystem": {
+        "summary": "openJiuwen Agentic Hub 共 8 项公开资产（零重复条目）：4 项 Published + 2 项新版与 2 项新建 Skill Under review（审核中，尚未上线 marketplace）；上游 3 项 PR/RFC 均为 open",
         "rows": [
-            {"item": "Agentic Hub · 连接器（agentbisect）", "status": "线上 0.8.0（审核中）", "note": "本地 12 工具 MCP 0.9.0 已本地验通，尚未上传 Hub"},
-            {"item": "Agentic Hub · SwarmSkill / 插件 / 3 Skill", "status": "线上 0.7.0 / 0.1.0 / 0.8.0", "note": "保留真实线上登记版本号（共 6/6 公开资产）"},
-            {"item": "openJiuwen-ai/agent-plugin#26", "status": "open（未合并）", "note": "flight-recorder 插件 PR"},
-            {"item": "openJiuwen-ai/agent-core#4210", "status": "open（未合并）", "note": "修复 #3282；已在本地只读核实 step_delta 1 行修复"},
-            {"item": "openJiuwen-ai/agent-core#4211（GitCode #2880）", "status": "open（未合并）", "note": "extra_rails RFC"},
+            {
+                "item": "Hub 连接器 · AgentBisect 调试与验证工具集（agentbisect）",
+                "status": "0.8.0 Published → 0.9.0 Under review",
+                "note": "原版已发布；12 工具通用 MCP 0.9.0 新版已提交审核中，无重复项",
+                "url": "https://agentichub.openjiuwen.com/assets/2d34497d24ea4367b63f72e1e7c9ffab?version=0.9.0",
+            },
+            {
+                "item": "Hub Agent 插件 · Agent 运行记录与护栏插件（flight-recorder）",
+                "status": "0.1.0 Published",
+                "note": "原有公开资产，版本未变",
+                "url": "https://agentichub.openjiuwen.com/assets/f14faa53f6764e45becc8ed534707dad?version=0.1.0",
+            },
+            {
+                "item": "Hub Swarm Skill · 疑难 Bug 排查与复核小队（counterfactual-bug-hunt）",
+                "status": "0.7.0 Published → 0.8.0 Under review",
+                "note": "原版已发布；0.8.0 新版已提交审核中，无重复项",
+                "url": "https://agentichub.openjiuwen.com/profile/plugins/67c972a8aa284f70b2854d9136f69e78",
+            },
+            {
+                "item": "Hub Skill · Python MCP 服务隐藏问题检查（mcp-server-audit）",
+                "status": "0.8.0 Published",
+                "note": "原有公开资产，版本未变",
+                "url": "https://agentichub.openjiuwen.com/profile/plugins/2aeeccd4b29942ab8d4a3c8dd8841145",
+            },
+            {
+                "item": "Hub Skill · 代码补丁验收与回归检查（patch-verify-and-guard）",
+                "status": "0.8.0 Published",
+                "note": "原有公开资产，版本未变",
+                "url": "https://agentichub.openjiuwen.com/profile/plugins/6e29a379d5f54889881e1f0bc31fc902",
+            },
+            {
+                "item": "Hub Skill · Agent 运行记录与故障排查指南（flight-recorder）",
+                "status": "0.1.0 Published",
+                "note": "原有公开资产，版本未变",
+                "url": "https://agentichub.openjiuwen.com/profile/plugins/f613bdae63894686a3cc0ebeb1906a22",
+            },
+            {
+                "item": "Hub Skill · 睡眠记忆防投毒与遗忘验证（dreaming-memory-guard）",
+                "status": "0.9.0 Under review",
+                "note": "新建公开 Skill，审核中（尚未上线 marketplace）",
+                "url": "https://agentichub.openjiuwen.com/profile/plugins/8edd7f6adda648a39c841b5a74cbd970",
+            },
+            {
+                "item": "Hub Skill · MCP 工具链防投毒与 Rug-Pull 防火墙（mcp-supply-chain-guard）",
+                "status": "0.9.0 Under review",
+                "note": "新建公开 Skill，审核中（尚未上线 marketplace）",
+                "url": "https://agentichub.openjiuwen.com/profile/plugins/030d7197d2584c43bfc6a235f6c83274",
+            },
+            {
+                "item": "openJiuwen-ai/agent-plugin#26",
+                "status": "open（未合并）",
+                "note": "flight-recorder 插件 PR",
+                "url": "https://github.com/openJiuwen-ai/agent-plugin/pull/26",
+            },
+            {
+                "item": "openJiuwen-ai/agent-core#4210",
+                "status": "open（未合并）",
+                "note": "修复 #3282；已在本地只读核实 step_delta 1 行修复",
+                "url": "https://github.com/openJiuwen-ai/agent-core/pull/4210",
+            },
+            {
+                "item": "openJiuwen-ai/agent-core#4211（GitCode #2880）",
+                "status": "open（未合并）",
+                "note": "extra_rails RFC",
+                "url": "https://github.com/openJiuwen-ai/agent-core/issues/4211",
+            },
         ],
     },
 }
@@ -180,7 +242,10 @@ def _sync_index_html(html: str) -> str:
         ("历史演示 · 旧版数据与资产清单仅供回看", "v0.9.0 离线交互体验站 · 纯 stdlib 核心 · 零 CDN 零密钥零外发"),
         ("在线只读交互体验站 · 零安装 · 零密钥 · 零外发", "v0.9.0 离线交互体验站 · 纯 stdlib 核心 · 零 CDN 零密钥零外发"),
         ("体验新版工作台 · 12 工具与因果调试 →", "体验 v0.9.0 离线工作台 · 实证总览与 12 工具 →"),
-        ("历史演示 · 探索 9 工具 MCP &amp; 6/6 Skill 生态 →", "生态与演练 · 12 工具 MCP &amp; 6/6 Hub 资产 →"),
+        ("历史演示 · 探索 9 工具 MCP &amp; 6/6 Skill 生态 →", "生态与演练 · 12 工具 MCP &amp; 8 项 Hub 资产 →"),
+        ("生态与演练 · 12 工具 MCP &amp; 6/6 Hub 资产 →", "生态与演练 · 12 工具 MCP &amp; 8 项 Hub 资产 →"),
+        ('href="https://agentichub.openjiuwen.com/assets/2d34497d24ea4367b63f72e1e7c9ffab?version=0.8.0"',
+         'href="https://agentichub.openjiuwen.com/assets/2d34497d24ea4367b63f72e1e7c9ffab?version=0.9.0"'),
         ("<span>历史快照 · VERIFIED RELEASE TELEMETRY</span><span>v0.7.0-freeze + ddmin</span>",
          "<span>VERIFIED v0.9.0 TELEMETRY</span><span>stdlib core · 54 CLI · 12 MCP</span>"),
         ("<span>VERIFIED RELEASE TELEMETRY</span><span>v0.7.0-freeze + ddmin</span>",
@@ -192,18 +257,48 @@ def _sync_index_html(html: str) -> str:
         ('<div class="tp-card ok"><b>0.0%</b><span>第三方源码占比 (≤30%)</span></div>',
          '<div class="tp-card ok"><b>31/31 · 0/8</b><span>mcptox-v2 双运行时 · 0.015 ms</span></div>'),
         ('<div class="tp-card blue"><b>9 MCP · 6 Hub</b><span>独立可复用生态资产</span></div>',
-         '<div class="tp-card blue"><b>54 CLI · 12 MCP</b><span>0.0% 第三方代码 · 6/6 Hub</span></div>'),
+         '<div class="tp-card blue"><b>54 CLI · 12 MCP</b><span>0.0% 第三方代码 · 8 项 Hub</span></div>'),
+        ('<div class="tp-card blue"><b>54 CLI · 12 MCP</b><span>0.0% 第三方代码 · 6/6 Hub</span></div>',
+         '<div class="tp-card blue"><b>54 CLI · 12 MCP</b><span>0.0% 第三方代码 · 8 项 Hub</span></div>'),
         ('Skill &amp; MCP 生态中心 <span class="new-dot">6/6 · 9 工具</span>',
-         'Skill &amp; MCP 生态中心 <span class="new-dot">6/6 · 12 工具</span>'),
+         'Skill &amp; MCP 生态中心 <span class="new-dot">8 项 · 12 工具</span>'),
+        ('Skill &amp; MCP 生态中心 <span class="new-dot">6/6 · 12 工具</span>',
+         'Skill &amp; MCP 生态中心 <span class="new-dot">8 项 · 12 工具</span>'),
+        ("<h2>openJiuwen Agentic Hub 6/6 全系列公开资产 &amp; 上游 PR #26</h2>",
+         "<h2>openJiuwen Agentic Hub 8 项公开资产（4 发布 / 4 审核中）&amp; 上游 PR #26</h2>"),
+        ("<p>脱离 AgentBisect 工作台亦可独立安装复用：覆盖 MCP 连接器、2 Rail + 3 Tool + 3 Skill 原生插件、5 文件多角色 SwarmSkill 与独立审计 Skill（官方飞书 7/7 登记核验）。</p>",
+         "<p>脱离 AgentBisect 工作台亦可独立安装复用：账号下共 8 项公开资产（零重复条目），其中 4 项原有资产为 <code>Published / Public</code>，2 项新版（连接器 <code>0.9.0</code>、SwarmSkill <code>0.8.0</code>）与 2 项新建 Skill（<code>0.9.0</code>）均已提交、当前 <code>Under review / Public</code> 审核中（尚未上线 marketplace）。</p>"),
         ("9 工具通用 MCP 连接器交互演练台（<code>agentbisect-mcp --universal</code>）",
          "12 工具通用 MCP 连接器交互演练台（<code>agentbisect-mcp --universal</code>）"),
         ("真实宿主 9/9 工具联调通过 · Hub v0.8.0",
-         "本地 12 工具 v0.9.0 已验通 · Hub 线上 v0.8.0"),
+         "12 工具 v0.9.0 已提交 Hub（0.8.0 Published → 0.9.0 Under review）"),
+        ("本地 12 工具 v0.9.0 已验通 · Hub 线上 v0.8.0",
+         "12 工具 v0.9.0 已提交 Hub（0.8.0 Published → 0.9.0 Under review）"),
+        ('<span class="pill teal" style="font-size:11px">SwarmSkill v0.7.0</span>',
+         '<span class="pill teal" style="font-size:11px">SwarmSkill v0.7.0 Published → v0.8.0 Under review</span>'),
+        ("// ========== TAB 6: AGENTICHUB 6/6 + 9 MCP PLAYGROUND + 5-FILE SWARMSKILL ==========",
+         "// ========== TAB 6: AGENTICHUB 8 ASSETS + 12 MCP PLAYGROUND + 5-FILE SWARMSKILL =========="),
         ("查看上游 PR #26 (99be6a4) ↗", "查看上游 PR #26（open）↗"),
     ]
     for old, new in replacements:
         html = html.replace(old, new)
     html = re.sub(r"[A-Za-z]:/Projects/", "./", html)
+
+    hub_block_re = re.compile(r"const HUB_ASSETS = \[[\s\S]*?\];")
+    if hub_block_re.search(html):
+        new_hub_block = (
+            "const HUB_ASSETS = [\n"
+            "  { kind:'连接器 · MCP', cls:'info', ver:'0.8.0 Published → 0.9.0 Under review', pkg:'agentbisect', name:'AgentBisect 调试与验证工具集', desc:'向任意 stdio MCP 宿主暴露 12 个领域无关原子工具，涵盖静态扫仓、快照差分、隔离探针、补丁对撞、防火墙审计、遗忘核验与 CI 门禁（0.9.0 新版审核中）。', url:'https://agentichub.openjiuwen.com/assets/2d34497d24ea4367b63f72e1e7c9ffab?version=0.9.0' },\n"
+            "  { kind:'Agent 插件', cls:'teal', ver:'0.1.0 Published', pkg:'flight-recorder', name:'Agent 运行记录与护栏插件', desc:'内置 2 Rail + 3 Tool + 3 Skill：priority=100 飞行黑匣子录制 + priority=88 Skill 进化门禁；无依赖自动降级，环境变量一键熔断。', url:'https://agentichub.openjiuwen.com/assets/f14faa53f6764e45becc8ed534707dad?version=0.1.0' },\n"
+            "  { kind:'Swarm Skill', cls:'indigo', ver:'0.7.0 Published → 0.8.0 Under review', pkg:'counterfactual-bug-hunt', name:'疑难 Bug 排查与复核小队', desc:'原生 5 文件多智能体结构（调查者 / 质疑者 / 验证者），通过官方 validate_swarmskill.py（0 error / 0 warning），0.8.0 新版审核中。', url:'https://agentichub.openjiuwen.com/profile/plugins/67c972a8aa284f70b2854d9136f69e78' },\n"
+            "  { kind:'Skill', cls:'warn', ver:'0.8.0 Published', pkg:'mcp-server-audit', name:'Python MCP 服务隐藏问题检查', desc:'针对任意 Python MCP Server 的 4 类静默缺陷审计 SOP（事务漏提交、报错脏状态、越权写入、文件/SQLite 副作用）。', url:'https://agentichub.openjiuwen.com/profile/plugins/2aeeccd4b29942ab8d4a3c8dd8841145' },\n"
+            "  { kind:'Skill', cls:'ok', ver:'0.8.0 Published', pkg:'patch-verify-and-guard', name:'代码补丁验收与回归检查', desc:'强制 Coding Agent 在宣称「已修复」前完成隔离复现、双副本对撞、正常场景对照与零依赖持续回归导出。', url:'https://agentichub.openjiuwen.com/profile/plugins/6e29a379d5f54889881e1f0bc31fc902' },\n"
+            "  { kind:'Skill', cls:'info', ver:'0.1.0 Published', pkg:'flight-recorder', name:'Agent 运行记录与故障排查指南', desc:'零侵入接入飞行记录插件、对比运行轨迹与工作区文件变更、定位首次行为分叉并在不需要时安全关闭。', url:'https://agentichub.openjiuwen.com/profile/plugins/f613bdae63894686a3cc0ebeb1906a22' },\n"
+            "  { kind:'Skill · 新建', cls:'teal', ver:'0.9.0 Under review', pkg:'dreaming-memory-guard', name:'睡眠记忆防投毒与遗忘验证', desc:'面向 Dreaming 睡眠记忆与持久化状态护栏的反事实遗忘核验与防投毒检查 SOP（已提交审核中，尚未上线 marketplace）。', url:'https://agentichub.openjiuwen.com/profile/plugins/8edd7f6adda648a39c841b5a74cbd970' },\n"
+            "  { kind:'Skill · 新建', cls:'warn', ver:'0.9.0 Under review', pkg:'mcp-supply-chain-guard', name:'MCP 工具链防投毒与 Rug-Pull 防火墙', desc:'覆盖 MCP 工具清单指纹、隐藏字符投毒与 Rug-Pull 漂移拦截的供应链安全护栏 SOP（已提交审核中，尚未上线 marketplace）。', url:'https://agentichub.openjiuwen.com/profile/plugins/030d7197d2584c43bfc6a235f6c83274' }\n"
+            "];"
+        )
+        html = hub_block_re.sub(lambda _: new_hub_block, html, count=1)
 
     # Append the 3 new v0.9.0 MCP tools if index.html still only lists 9.
     extra_mcp_anchor = "{ name:'run_ci_gate_check'"
@@ -228,7 +323,7 @@ def _sync_index_html(html: str) -> str:
             '    <h3>v0.9.0 实证严谨性与透明边界声明（全部指标均可由公开仓核验）</h3>\n'
             '    <div class="honest-grid">\n'
             '      <div><b>离线确定性实测 vs Live 付费实测严格分开</b>离线零付费实测：Day 5.10 全仓 pytest 607/607 + Day 5.11 新增离线单测 30 + Node 22/22；Swarm 五 Agent 25/25 span 对齐（1 行治本 4/4）；3 模态最小化均压缩 94.91%；4/4 独立 wheel 接入 7/7；<code>ci-gate</code> 3 提交 <code>allow/0 → block/1 → allow/0</code>。Live 付费实测（Day 5 → Day 5.11 冻结 3 外部仓）：隔离业务试跑 <code>2/3 → 3/3</code>，<code>finsight-agent</code> 确认真实 <code>IndexError</code>，<code>sqlite</code> 首次实调 <code>inv_verify_candidate_fix</code>，全验收诚实披露为 <strong>0/3</strong>。</div>\n'
-            '      <div><b>防火墙口径与生态状态</b><code>mini-mcptox-v2</code> 在 Python 与 Node.js 均拦截 31/31、误拦 0/8（0.015 / 0.110 ms），为<strong>同一批 39 条夹具双运行时复验</strong>（非 78 样本）。openJiuwen Agentic Hub 保留真实线上版本号（连接器 <code>0.8.0</code> 等；本地 12 工具 MCP <code>0.9.0</code> 已验通尚未上传 Hub）；上游 <code>agent-plugin#26</code>、<code>agent-core#4210</code>、<code>agent-core#4211</code>（GitCode <code>#2880</code>）均为 <code>open</code>（未合并）。</div>\n'
+            '      <div><b>防火墙口径与生态状态</b><code>mini-mcptox-v2</code> 在 Python 与 Node.js 均拦截 31/31、误拦 0/8（0.015 / 0.110 ms），为<strong>同一批 39 条夹具双运行时复验</strong>（非 78 样本）。openJiuwen Agentic Hub 账号下共 8 项公开资产（零重复条目）：4 项原有资产维持 <code>Published / Public</code>，连接器 <code>0.9.0</code>、SwarmSkill <code>0.8.0</code> 与 2 项新建 Skill（<code>dreaming-memory-guard</code> / <code>mcp-supply-chain-guard</code> <code>0.9.0</code>）均已提交、当前 <code>Under review / Public</code>（审核中，尚未上线 marketplace）；上游 <code>agent-plugin#26</code>、<code>agent-core#4210</code>、<code>agent-core#4211</code>（GitCode <code>#2880</code>）均为 <code>open</code>（未合并）。</div>\n'
             '      <div><b>本页面定位与完整本地部署</b>本页与 <a href="./lab.html" style="text-decoration:underline;color:#1542b8">v0.9.0 离线工作台</a> 均为纯静态离线体验站（零 CDN、零外发、零密钥）；完整 54 个 CLI 子命令、12 工具 <code>agentbisect-mcp</code>、纯 Python 3.12 stdlib 核心（<code>dependencies=[]</code>、<code>0.0%</code> 第三方代码）请按仓库 README 与 <code>docs/V09_RELEASE_SUMMARY.md</code> 本地运行。</div>\n'
             '    </div>\n'
             '  </footer>'

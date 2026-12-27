@@ -91,7 +91,7 @@ function renderV09Overview(host){
         <div class="v09-note"><strong>诚实边界披露（不掩饰）：</strong>全验收（三态验真通过 / <code>guard_fix</code> 导出 / CI <code>1→0</code> 闭环）仍为 <strong>0/3 [0.0%, 56.1%]</strong>。实测暴露两条高价值工程边界：(1) <code>auto_stub_missing</code> 仅补桩未安装顶层包，不自动覆盖已安装包的子模块/子符号版本漂移；(2) <code>day5_common.clean()</code> 盘符正则将历史 JSON 中的 <code>e:&#92;n</code> 误替换为 <code>&lt;LOCAL_PATH&gt;</code>，导致 <code>sqlite</code> 第 10 轮二次验真被 AST 安全审核器拦下。</div>
       </section>
 
-      <section class="fx-card">
+      <section class="fx-card fx-wide">
         <div class="fx-line"><small>DAY 5 &amp; 5.5 C · 防火墙与 SQLite 写入消融</small><span class="fx-pill green">39 夹具双运行时复验</span></div>
         <h2>mini-mcptox-v2 双运行时防火墙 &amp; SQLite 8 场景消融</h2>
         <table class="v09-tbl">
@@ -103,13 +103,14 @@ function renderV09Overview(host){
         <div class="v09-ok">SQLite MCP（<code>src/sqlite@6f7c7f06</code>）离线五轮消融：<strong>原版 3/8 → 只改 A 5/8 → 只改 B 3/8 → A+B 8/8 → 撤销 3/8</strong>（CI 门禁 <code>1 → 0 → 1</code>，已载入构建期消融记录 ${ablation.record?v09Esc(ablation.record.schema||'ablation.json'):'ablation.json'}）。</div>
       </section>
 
-      <section class="fx-card">
-        <div class="fx-line"><small>ECOSYSTEM · Hub 资产与上游开源状态</small><span class="fx-pill yellow">严格按实登与当前状态披露</span></div>
-        <h2>openJiuwen Agentic Hub &amp; 上游 PR / RFC 状态</h2>
+      <section class="fx-card fx-wide">
+        <div class="fx-line"><small>ECOSYSTEM · Hub 8 项公开资产与上游开源状态</small><span class="fx-pill yellow">4 Published · 4 Under review · 上游均 open</span></div>
+        <h2>openJiuwen Agentic Hub（8 项公开资产）&amp; 上游 PR / RFC 状态</h2>
+        ${ev.ecosystem.summary?`<p>${v09Esc(ev.ecosystem.summary)}</p>`:''}
         <table class="v09-tbl">
           <thead><tr><th>项目 / 资产</th><th>状态 / 版本</th><th>备注</th></tr></thead>
           <tbody>
-            ${ev.ecosystem.rows.map(e=>`<tr><td>${v09Esc(e.item)}</td><td><strong>${v09Esc(e.status)}</strong></td><td>${v09Esc(e.note)}</td></tr>`).join('')}
+            ${ev.ecosystem.rows.map(e=>`<tr><td>${e.url?`<a href="${v09Esc(e.url)}" target="_blank" rel="noopener" style="color:#1255ef;text-decoration:underline">${v09Esc(e.item)} ↗</a>`:v09Esc(e.item)}</td><td><strong>${v09Esc(e.status)}</strong></td><td>${v09Esc(e.note)}</td></tr>`).join('')}
           </tbody>
         </table>
       </section>

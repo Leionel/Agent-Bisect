@@ -53,9 +53,18 @@
 
 ## 3. 生态资产与开源上游状态（严格诚实口径）
 
-- **openJiuwen Agentic Hub（线上 6/6，审核中，版本号以线上实登为准）**：
-  - 连接器 `agentbisect` 线上为 **`0.8.0`**；SwarmSkill `counterfactual-bug-hunt` 为 **`0.7.0`**；插件 `flight-recorder` 与其 Skill 为 **`0.1.0`**；`mcp-server-audit` / `patch-verify-and-guard` 为 **`0.8.0`**。
-  - 本地 12 工具 MCP **`0.9.0`** 校验包已在本地完成 stdio 握手与工具发现校验，**尚未上传至 Agentic Hub**。
+- **openJiuwen Agentic Hub（共 8 项公开资产：4 项 `Published` + 4 项 `Under review`，零重复条目）**：
+  - **4 项原有资产仍为 `Published / Public`（版本未变）**：
+    - Agent 插件：[Agent 运行记录与护栏插件](https://agentichub.openjiuwen.com/assets/f14faa53f6764e45becc8ed534707dad?version=0.1.0)（`0.1.0`，`Published`）
+    - Skill：[Python MCP 服务隐藏问题检查](https://agentichub.openjiuwen.com/profile/plugins/2aeeccd4b29942ab8d4a3c8dd8841145)（`0.8.0`，`Published`）
+    - Skill：[代码补丁验收与回归检查](https://agentichub.openjiuwen.com/profile/plugins/6e29a379d5f54889881e1f0bc31fc902)（`0.8.0`，`Published`）
+    - Skill：[Agent 运行记录与故障排查指南](https://agentichub.openjiuwen.com/profile/plugins/f613bdae63894686a3cc0ebeb1906a22)（`0.1.0`，`Published`）
+  - **2 项已有资产发新版（原版已发布，新版 `Under review / Public` 审核中，无重复项）**：
+    - 连接器：[AgentBisect 调试与验证工具集](https://agentichub.openjiuwen.com/assets/2d34497d24ea4367b63f72e1e7c9ffab?version=0.9.0)（`0.8.0` Published → **`0.9.0` Under review**，含 12 工具通用 MCP）
+    - Swarm Skill：[疑难 Bug 排查与复核小队](https://agentichub.openjiuwen.com/profile/plugins/67c972a8aa284f70b2854d9136f69e78)（`0.7.0` Published → **`0.8.0` Under review**）
+  - **2 项新建 Skill（`Under review / Public` 审核中，尚未上线 marketplace）**：
+    - Skill：[睡眠记忆防投毒与遗忘验证](https://agentichub.openjiuwen.com/profile/plugins/8edd7f6adda648a39c841b5a74cbd970)（`dreaming-memory-guard`，**`0.9.0` Under review**）
+    - Skill：[MCP 工具链防投毒与 Rug-Pull 防火墙](https://agentichub.openjiuwen.com/profile/plugins/030d7197d2584c43bfc6a235f6c83274)（`mcp-supply-chain-guard`，**`0.9.0` Under review**）
 - **上游开源 PR / RFC（全部如实标注为 `open`，均未合并）**：
   - [openJiuwen-ai/agent-plugin#26](https://github.com/openJiuwen-ai/agent-plugin/pull/26)（`flight-recorder` 插件，`open`）
   - [openJiuwen-ai/agent-core#4210](https://github.com/openJiuwen-ai/agent-core/pull/4210)（修复 `#3282`，`open`；已在 [PR_REVIEW_RESPONSE_NOTES.md](upstream/PR_REVIEW_RESPONSE_NOTES.md) 中通过 Git 对象树只读核实审稿意见并完成 1 行最小修复的内存验证）

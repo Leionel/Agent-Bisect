@@ -29,19 +29,21 @@
   - 专业模式覆盖「项目（L1 静态读仓 → 一键带入 L3 调查 + 跨版本行为记忆含 `superseded` 替代） / 调试（L3 调查单 + Shadow 护栏卡 + `O(log N)` Git 二分进度轨） / 验证（L4 四关补丁对撞矩阵 + `pass^k` + Diff 展开）」，并补齐 `agentbisect patch-compete` CLI。
   - 安心模式提供发前红黄绿体检、**「先演习、不真发」安全演习确认单（真实外发 0 次 + 爆炸半径 + 一键拦下写入规则本）** 与「我的规则本」，与专业模式共享同一份行为记忆账本。
 
-## 3. openJiuwen Agentic Hub 已提交资产（6/6，2026-12-22 审核中）
+## 3. openJiuwen Agentic Hub 公开资产（共 8 项：4 Published + 4 Under review）
 
-| 类型 | 包名 / 标识 | 最新显示名 | 版本 | 链接 |
+| 类型 | 包名 / 标识 | 最新显示名 | 版本与当前状态 | 链接 |
 | --- | --- | --- | --- | --- |
-| 连接器 (`agent-mcp`) | `agentbisect` | AgentBisect 调试与验证工具集 | `0.8.0` | [查看](https://agentichub.openjiuwen.com/assets/2d34497d24ea4367b63f72e1e7c9ffab?version=0.8.0) |
-| Agent 插件 (`agent-plugin`) | `flight-recorder` | Agent 运行记录与护栏插件 | `0.1.0` | [查看](https://agentichub.openjiuwen.com/assets/f14faa53f6764e45becc8ed534707dad?version=0.1.0) |
-| Swarm Skill (`swarmskill`) | `counterfactual-bug-hunt` | 疑难 Bug 排查与复核小队 | `0.7.0` | [查看](https://agentichub.openjiuwen.com/profile/plugins/67c972a8aa284f70b2854d9136f69e78) |
-| Skill (`skill`) | `mcp-server-audit` | Python MCP 服务隐藏问题检查 | `0.8.0` | [查看](https://agentichub.openjiuwen.com/profile/plugins/2aeeccd4b29942ab8d4a3c8dd8841145) |
-| Skill (`skill`) | `patch-verify-and-guard` | 代码补丁验收与回归检查 | `0.8.0` | [查看](https://agentichub.openjiuwen.com/profile/plugins/6e29a379d5f54889881e1f0bc31fc902) |
-| Skill (`skill`) | `flight-recorder` | Agent 运行记录与故障排查指南 | `0.1.0` | [查看](https://agentichub.openjiuwen.com/profile/plugins/f613bdae63894686a3cc0ebeb1906a22) |
+| 连接器 (`agent-mcp`) | `agentbisect` | AgentBisect 调试与验证工具集 | `0.8.0` Published → `0.9.0` Under review | [查看](https://agentichub.openjiuwen.com/assets/2d34497d24ea4367b63f72e1e7c9ffab?version=0.9.0) |
+| Agent 插件 (`agent-plugin`) | `flight-recorder` | Agent 运行记录与护栏插件 | `0.1.0` Published | [查看](https://agentichub.openjiuwen.com/assets/f14faa53f6764e45becc8ed534707dad?version=0.1.0) |
+| Swarm Skill (`swarmskill`) | `counterfactual-bug-hunt` | 疑难 Bug 排查与复核小队 | `0.7.0` Published → `0.8.0` Under review | [查看](https://agentichub.openjiuwen.com/profile/plugins/67c972a8aa284f70b2854d9136f69e78) |
+| Skill (`skill`) | `mcp-server-audit` | Python MCP 服务隐藏问题检查 | `0.8.0` Published | [查看](https://agentichub.openjiuwen.com/profile/plugins/2aeeccd4b29942ab8d4a3c8dd8841145) |
+| Skill (`skill`) | `patch-verify-and-guard` | 代码补丁验收与回归检查 | `0.8.0` Published | [查看](https://agentichub.openjiuwen.com/profile/plugins/6e29a379d5f54889881e1f0bc31fc902) |
+| Skill (`skill`) | `flight-recorder` | Agent 运行记录与故障排查指南 | `0.1.0` Published | [查看](https://agentichub.openjiuwen.com/profile/plugins/f613bdae63894686a3cc0ebeb1906a22) |
+| Skill (`skill`) | `dreaming-memory-guard` | 睡眠记忆防投毒与遗忘验证 | `0.9.0` Under review | [查看](https://agentichub.openjiuwen.com/profile/plugins/8edd7f6adda648a39c841b5a74cbd970) |
+| Skill (`skill`) | `mcp-supply-chain-guard` | MCP 工具链防投毒与 Rug-Pull 防火墙 | `0.9.0` Under review | [查看](https://agentichub.openjiuwen.com/profile/plugins/030d7197d2584c43bfc6a235f6c83274) |
 
-- 以上 6 项均为公开可见、无重复，当前状态为平台审核中（以页面实际审核结果为准）。
-- 上游 PR 贡献：`openJiuwen-ai/agent-plugin` [PR #26](https://github.com/openJiuwen-ai/agent-plugin/pull/26)（已按审查意见修复并更新至 `99be6a4`）。
+- 以上 **8 项**资产均公开可见、零重复条目、未删改已有资产：其中 **4 项原有资产**继续保持 `Published / Public`，**2 项原有资产新版**（`agentbisect` `0.9.0`、`counterfactual-bug-hunt` `0.8.0`）与 **2 项新建 Skill**（`dreaming-memory-guard` `0.9.0`、`mcp-supply-chain-guard` `0.9.0`）当前均为 **`Under review / Public`（审核中，尚未上线 marketplace）**，最终上线状态以平台审核结果为准。
+- 上游 PR 贡献：`openJiuwen-ai/agent-plugin` [PR #26](https://github.com/openJiuwen-ai/agent-plugin/pull/26)（已按审查意见修复并更新至 `99be6a4`，`open`）。
 
 ## 4. 盲测与长时稳健性验证
 
