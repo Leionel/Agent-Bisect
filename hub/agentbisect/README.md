@@ -4,10 +4,10 @@
 
 ## 通用模式（推荐，共 12 个通用工具）
 
-先安装 `agentbisect[mcp]`。随包的 `mcp.json` 只用于工具发现。运行 `agentbisect-mcp --print-config --allow-root "D:/Projects/my-agent"`，将输出合并到客户端配置并重新连接。请替换成实际项目目录，使用 `scan_agent_repo` 确认能扫描该目录。可重复指定 `--allow-root`。
+先安装 `agentbisect[mcp]`。随包的 `mcp.json` 只用于工具发现。运行 `agentbisect-mcp --print-config --allow-root "./examples"`，将输出合并到客户端配置并重新连接。请替换成实际项目目录，使用 `scan_agent_repo` 确认能扫描该目录。可重复指定 `--allow-root`。
 
 ```powershell
-agentbisect-mcp --universal --output "$HOME/.agentbisect/runs" --allow-root "D:/Projects/my-agent"
+agentbisect-mcp --universal --output "$HOME/.agentbisect/runs" --allow-root "./examples"
 ```
 
 - `scan_agent_repo(repo_path)`：静态扫描仓库结构、框架、标准 MCP `types.Tool` 列表、工具副作用分级、规则条款、环境缺失依赖（`missing_imports`）与 `agentbisect.yaml` 草案（不执行代码、不读取 `.env`）。

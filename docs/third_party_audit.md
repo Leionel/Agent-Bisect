@@ -19,7 +19,7 @@
 
 统计 .py、.js、.mjs、.html、.css 文件。包含源码、工具、测试、演示和静态站模板，排除虚拟环境、缓存、外部依赖和构建输出。hub 目录中的配置与说明文件没有以上后缀。有效行按去空行和纯注释行统计，保留文档字符串和代码与注释混排行。该规则为近似统计，不进行语言级解析。相比上次 170 文件的历史清单，本次包含后续版本新增内容。与终检初查的 292 文件相比，新增网站首页模板和核验脚本各一份。
 
-在干净检出中，按 [README](../README.md#运行) 安装完整依赖后可复核。
+在干净检出中，按 [使用指南](USAGE.md#运行) 安装完整依赖后可复核。
 
 ```powershell
 & .\.venv\Scripts\python.exe -B tools/audit_sources.py --site-packages .\.venv\Lib\site-packages --out "$env:TEMP\agentbisect-sources.json"

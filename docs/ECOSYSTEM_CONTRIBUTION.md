@@ -10,14 +10,14 @@
 | 工具级反事实与影子预演 | `ctx.extra["_skip_tool_calls"]`、`ToolMessage`、`Interventions` | `ShadowDryRunLedger` 在 `before_tool_call` 拦截高风险外部写工具（如发邮件、写生产库、发起支付），以影子台账记录参数与影响面而不产生真实外部副作用。 |
 | 自进化沙箱门禁 | `EvolutionInterruptRail`（`priority=89`）协作机制 | `EvolutionGateRail` 与插件封装 `FlightEvolutionGateRail` 以 `priority=88` 在官方 89 钩子之后运行，在隔离沙箱验证 `SKILL.md` 候选写入（含敏感密钥扫描与回归评估），支持 `EVOLUTION_GATE=0` 一键关闭。 |
 | 会话检查点与分支分叉 | `JsonlBackend`、`Session`、`ContextEngine`、`SkillTool` | `checkpoint.py` 将会话、VCS 日志、工作区文件与 SQLite 账本绑定为可冷恢复的检查点，支持从任意历史步骤分叉（`fork`）做局部对照实验。 |
-| 多 Agent 与宿主互操作 | `JiuwenSwarm` MCP (`agentbisect-mcp`)、`ReActAgent`、官方 v3 轨迹归档与 RSI 接口 | 0.9.0 通过 `--universal --allow-root <项目目录>` 提供 **12 个通用工具**（`scan_agent_repo`、`snapshot_workspace`、`diff_snapshots`、`compare_runs`、`inspect_container_artifact`、`run_isolated_trial`、`verify_patch_candidate`、`export_repro_test`、`run_ci_gate_check`、`audit_mcp_server_manifest`、`verify_memory_forgetting`、`attribute_failure_causes`）；支持只读导入官方 v3 `.trajectory.zip`/`.jsonl` 并关联 `DiagnosisRecord`，支持默认单 Agent → 按需三角色独立复核（原生 5 文件 `SwarmSkill` `counterfactual-bug-hunt`），并从单次已实证事故双产出 `guard_fix` `pytest` 与官方 `engine_validate_input` 通过的 RSI `cases.json`。 |
+| 多 Agent 与宿主互操作 | `JiuwenSwarm` MCP (`agentbisect-mcp`)、`ReActAgent`、官方 v3 轨迹归档与 RSI 接口 | 0.9.0 通过 `--universal --allow-root <项目目录>` 提供 **12 个通用工具**（`scan_agent_repo`、`snapshot_workspace`、`diff_snapshots`、`compare_runs`、`inspect_container_artifact`、`run_isolated_trial`、`verify_patch_candidate`、`export_repro_test`、`run_ci_gate_check`、`audit_mcp_server_manifest`、`verify_memory_forgetting`、`attribute_failure_causes`）；支持只读导入官方 v3 `.trajectory.zip`/`.jsonl` 并关联 `DiagnosisRecord`，支持默认单 Agent → 按需三角色独立复核（原生 `SwarmSkill` `counterfactual-bug-hunt`），并从单次已实证事故双产出 `guard_fix` `pytest` 与官方 `engine_validate_input` 通过的 RSI `cases.json`。 |
 
 ## 2. 面向 openJiuwen 社区的可复用贡献
 
 1. **标准 `agent-plugin` 插件包 (`plugins/flight-recorder/`)**
    - 包含 `manifest.json`、三条可插拔 Rail（`FlightRecorderRail` + `FlightEvolutionGateRail` + `DreamingMemoryGuardRail`，分别负责运行录制、候选验收和记忆写入前检查）、4 个独立工具（`RecorderDiffRunsTool`、`RecorderCheckDeliveryTool`、`RecorderSqliteReadbackTool`、`RecorderAuditMcpTool`）及配套 5 个 Skill（`flight-recorder`、`mcp-server-audit`、`patch-verify-and-guard`、`dreaming-memory-guard`、`mcp-supply-chain-guard`）。
    - 开箱即用且具备 Fail-Closed 安全默认与环境变量开关，已通过官方 `openjiuwen.harness.resources.load_plugin_package` 加载验证。
-2. **原生 5 文件 `SwarmSkill`（`src/agentbisect/skills/counterfactual-bug-hunt/`）与 12 工具通用 MCP 连接器（`hub/agentbisect/`）**
+2. **原生 `SwarmSkill`（`src/agentbisect/skills/counterfactual-bug-hunt/`）与 12 工具通用 MCP 连接器（`hub/agentbisect/`）**
    - 补齐 `SKILL.md`、`workflow.md`、`bind.md`、`dependencies.yaml`、`roles/{investigator,skeptic,verifier}.md`，通过官方 `validate_swarmskill.py`（`0 warning(s), 0 error(s)`）。
    - 0.9.0 的 stdio 连接器在独立环境发现 12 个工具，接入场景 D 通过 7/7 检查。见[终检](V09_FINAL_RECHECK.md)。
    - 历史验证中，Hub 0.8.0 连接器通过真实 `JiuwenSwarm` 宿主端到端调用全部 9 个通用原子工具；`tomato-reviewer` 真实社区项目双向闭环完成验证（v3 归档推翻下载器误判 → 三角色复核 → 独立过期题通过 → CI `block→allow→block` → RSI `cases.json` `2/2` 校验通过 → 进化门禁 4 候选行为验收）。

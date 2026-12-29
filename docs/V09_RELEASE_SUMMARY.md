@@ -98,7 +98,7 @@ Get-Content (Join-Path $out "quickstart_pr.md") -Encoding utf8
 
 ### 扩展核验
 
-需要交互式工作台或完整验包时，先按 [README 的运行说明](../README.md#运行)安装完整环境。在第一窗口运行工作台，浏览器打开 http://127.0.0.1:8765/ 。按 Ctrl+C 可停止。
+需要交互式工作台或完整验包时，先按 [完整安装步骤](USAGE.md#运行)安装完整环境。在第一窗口运行工作台，浏览器打开 http://127.0.0.1:8765/ 。按 Ctrl+C 可停止。
 
 ```powershell
 & .\.venv\Scripts\python.exe -m agentbisect web --port 8765
@@ -143,7 +143,7 @@ Get-Content (Join-Path $verify "validation.json") -Encoding utf8
 
 | 文档 | 内容摘要 |
 | --- | --- |
-| [README.md](../README.md) | 项目主页、安装指南、双模式工作台、12 工具 MCP 与 54 子命令使用说明 |
+| [使用指南](USAGE.md) | 安装、工作台、12 工具 MCP 与 CLI 命令说明 |
 | [V09_DAY5_EVALUATION.md](V09_DAY5_EVALUATION.md) | Day 5 四表实测：外部仓盲测基线、单 Agent vs 三角色消融、Co-RSI 门禁、Who&When 与 `mini-mcptox-v2` 双运行时防火墙 |
 | [V09_DAY5C_CASE.md](V09_DAY5C_CASE.md) | `mcp-servers/src/sqlite` 真实写入故障 8 场景五轮消融与 `1 → 0 → 1` 独立复验 |
 | [V09_DAY57_SWARM_INCIDENT.md](V09_DAY57_SWARM_INCIDENT.md) | JiuwenSwarm 五 Agent 四角色事故（PO-41 1,200 报 900）、25/25 span 对齐与免安装复验包 |
