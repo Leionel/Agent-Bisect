@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>溯源 AgentBisect｜openJiuwen 在线交互体验站</title>
+<title>溯源 AgentBisect v0.9.0｜openJiuwen 离线交互体验站</title>
 <style>
+@font-face{font-family:BisectSans;src:url(./fonts/NotoSansSC.woff2);font-display:swap}
+
 :root{
   --ink:#0b1528;--ink2:#1e2f4d;--body:#3b4f6e;--muted:#647896;
   --bg:#f4f7fc;--surface:#ffffff;--soft:#f7faff;--edge:#dce5f4;--edge-strong:#c4d4ee;
@@ -297,7 +299,9 @@ textarea.skill-ed{width:100%;min-height:118px;padding:12px 14px;border-radius:11
   .rarrow{display:none}
   .card{padding:20px 18px}
 }
+body{font-family:'Microsoft YaHei UI',BisectSans,sans-serif}
 </style>
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
 </head>
 <body>
 
@@ -314,29 +318,30 @@ textarea.skill-ed{width:100%;min-height:118px;padding:12px 14px;border-radius:11
         </div>
         <span>溯源 AgentBisect</span>
       </div>
-      <span class="live-pill"><i></i>在线只读交互体验站 · 零安装 · 零密钥 · 零外发</span>
+ <span class="live-pill"><i></i>v0.9.0 · 静态交互演示 · 无需密钥</span>
     </div>
 
     <div class="hero-main">
       <div>
         <div class="eyebrow">OPENJIUWEN INTELLIGENT AGENT INNOVATION CONTEST · FINALIST DEMO</div>
-        <h1>不靠猜，用反事实实验验证智能体的每一次修复与进化</h1>
-        <p class="lead">面向 <strong>openJiuwen</strong> 生态的反事实定位、隔离验证与持续进化门禁平台。LLM 只负责提假设，最终裁决一律由隔离副本的非 LLM 回执作出——让每一次真实失败同步转化为 <strong>CI 回归测试 (<code>pytest</code>)</strong> 与 <strong>下一代智能体 RSI 进化考题</strong>。</p>
+ <h1>单测绿了，补丁就能合吗？</h1>
+ <p class="lead">一次 SQLite 修复让原来的用例通过，却删掉了 <strong>6 个 MCP 工具</strong>。溯源 AgentBisect 在隔离副本里运行补丁，再撤回验证。发布前，它还会检查调用方依赖的工具是否仍然可用。</p>
         <div class="hero-actions">
-          <button class="hbtn primary" id="jumpEcoBtn">探索 9 工具 MCP &amp; 6/6 Skill 生态 →</button>
-          <a class="hbtn" href="https://github.com/Leionel/Agent-Bisect" target="_blank" rel="noopener">GitHub 源码仓</a>
-          <a class="hbtn" href="https://github.com/openJiuwen-ai/agent-plugin/pull/26" target="_blank" rel="noopener">上游 PR #26</a>
-          <a class="hbtn" href="https://agentichub.openjiuwen.com/assets/2d34497d24ea4367b63f72e1e7c9ffab?version=0.8.0" target="_blank" rel="noopener">Agentic Hub</a>
+ <a class="hbtn primary" href="./lab.html#v09">看实验结果 →</a>
+ <button class="hbtn" id="jumpEcoBtn">查看 12 个工具 →</button>
+          <a class="hbtn" href="https://github.com/Leionel/Agent-Bisect" target="_blank" rel="noopener">源码</a>
+          <a class="hbtn" href="https://github.com/openJiuwen-ai/agent-plugin/pull/26" target="_blank" rel="noopener">PR #26</a>
+          <a class="hbtn" href="https://agentichub.openjiuwen.com/assets/2d34497d24ea4367b63f72e1e7c9ffab?version=0.9.0" target="_blank" rel="noopener">Agentic Hub</a>
         </div>
       </div>
 
       <div class="telemetry-panel">
-        <div class="tp-head"><span>VERIFIED RELEASE TELEMETRY</span><span>v0.7.0-freeze + ddmin</span></div>
+        <div class="tp-head"><span>v0.9.0 · 终检</span><span>54 CLI · 12 MCP</span></div>
         <div class="tp-grid">
-          <div class="tp-card ok"><b>249 / 249</b><span>Python + 9/9 Node 全绿</span></div>
-          <div class="tp-card blue"><b>12,918 轮</b><span>30 分钟压测 0 错误</span></div>
-          <div class="tp-card ok"><b>0.0%</b><span>第三方源码占比 (≤30%)</span></div>
-          <div class="tp-card blue"><b>9 MCP · 6 Hub</b><span>独立可复用生态资产</span></div>
+ <div class="tp-card ok"><b>644 / 644</b><span>Python 去重 · Node 22/22</span></div>
+ <div class="tp-card blue"><b>4 / 4</b><span>独立接入 · 28/28</span></div>
+ <div class="tp-card ok"><b>31 / 31</b><span>风险样本拦截 · 正常误拦 0/8</span></div>
+ <div class="tp-card blue"><b>Hub 8 / 8</b><span>资产全部过审</span></div>
         </div>
       </div>
     </div>
@@ -347,7 +352,7 @@ textarea.skill-ed{width:100%;min-height:118px;padding:12px 14px;border-radius:11
   <div class="wrap tabs" role="tablist">
     <button class="tab active" data-tab="t6">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-      Skill &amp; MCP 生态中心 <span class="new-dot">6/6 · 9 工具</span>
+      Skill &amp; MCP 生态中心 <span class="new-dot">8 项 · 12 工具</span>
     </button>
     <button class="tab" data-tab="t1">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
@@ -380,11 +385,11 @@ textarea.skill-ed{width:100%;min-height:118px;padding:12px 14px;border-radius:11
         <div class="ch-title">
           <div class="ch-ico indigo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg></div>
           <div>
-            <h2>openJiuwen Agentic Hub 6/6 全系列公开资产 &amp; 上游 PR #26</h2>
-            <p>脱离 AgentBisect 工作台亦可独立安装复用：覆盖 MCP 连接器、2 Rail + 3 Tool + 3 Skill 原生插件、5 文件多角色 SwarmSkill 与独立审计 Skill（官方飞书 7/7 登记核验）。</p>
+ <h2>Agentic Hub 的 8 项资产均已通过审核</h2>
+ <p>可按需复用 1 个连接器、1 个插件、5 个 Skill 和 1 个 Swarm Skill。连接器为 0.9.0，协作排查技能为 0.8.0。上游 PR 与 RFC 的进度单独列出。</p>
           </div>
         </div>
-        <a class="btn primary" href="https://github.com/openJiuwen-ai/agent-plugin/pull/26" target="_blank" rel="noopener">查看上游 PR #26 (99be6a4) ↗</a>
+        <a class="btn primary" href="https://github.com/openJiuwen-ai/agent-plugin/pull/26" target="_blank" rel="noopener">查看上游 PR #26（open）↗</a>
       </div>
 
       <div class="grid3" id="hubAssetGrid"></div>
@@ -395,11 +400,11 @@ textarea.skill-ed{width:100%;min-height:118px;padding:12px 14px;border-radius:11
         <div class="ch-title">
           <div class="ch-ico"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></svg></div>
           <div>
-            <h2>9 工具通用 MCP 连接器交互演练台（<code>agentbisect-mcp --universal</code>）</h2>
+            <h2>12 工具通用 MCP 连接器交互演练台（<code>agentbisect-mcp --universal</code>）</h2>
             <p>点击左侧任意 MCP 工具，查看真实的 JSON-RPC 入参 Schema、安全白名单与 <code>confirm=true</code> 护栏、以及在 <code>JiuwenSwarm</code> 真宿主联调通过的回执样例。</p>
           </div>
         </div>
-        <span class="pill ok">真实宿主 9/9 工具联调通过 · Hub v0.8.0</span>
+ <span class="pill ok">连接器 0.9.0 · 12 工具 · 已过审</span>
       </div>
 
       <div class="mcp-split">
@@ -422,7 +427,7 @@ textarea.skill-ed{width:100%;min-height:118px;padding:12px 14px;border-radius:11
         <div class="ch-title">
           <div class="ch-ico teal"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></div>
           <div>
-            <h2>原生 5 文件 SwarmSkill 结构浏览器（<code>counterfactual-bug-hunt</code>）</h2>
+            <h2>原生 SwarmSkill 结构浏览器（<code>counterfactual-bug-hunt</code>）</h2>
             <p>严格遵循官方 <code>validate_swarmskill.py</code> 规范，通过 <code>0 error / 0 warning</code> 校验；支持默认单 Agent 排查与按需升级三角色独立复核。</p>
           </div>
         </div>
@@ -432,7 +437,7 @@ textarea.skill-ed{width:100%;min-height:118px;padding:12px 14px;border-radius:11
       <div class="term">
         <div class="term-bar">
           <div style="display:flex;align-items:center"><span class="dots"><i></i><i></i><i></i></span><span class="term-title" id="swarmFileName">counterfactual-bug-hunt/SKILL.md</span></div>
-          <span class="pill teal" style="font-size:11px">SwarmSkill v0.7.0</span>
+ <span class="pill teal" style="font-size:11px">SwarmSkill 0.8.0 · 已过审</span>
         </div>
         <pre class="code" id="swarmFileBody"></pre>
       </div>
@@ -707,11 +712,11 @@ ttl_seconds: 86400
   </section>
 
   <footer class="honest-foot">
-    <h3>实证严谨性与透明边界声明（全部指标均可由公开仓离线复验）</h3>
+    <h3>如何复核这些结果</h3>
     <div class="honest-grid">
-      <div><b>确定性验证 vs 自主探索严格分开</b>确定性补丁验证、进化门禁与 CI 拦截均 100% 精准裁决；陌生仓 <code>trip-helper</code> 盲测检出 5/7（FN=2, FP=0）；此前 2 组 live 付费模型自主探索受预算所限为 0/2，如实披露绝不混报。</div>
-      <div><b>本页面定位与完整本地部署</b>本页为 GitHub Pages 零安装只读交互体验站（零外发、零后端）；完整本地 Git 隔离副本、CLI 34 子命令、9 工具 MCP 与 <code>flight-recorder</code> 插件请按公开仓 README 三分钟启动。</div>
-      <div><b>团队与开源信息</b>参赛队伍：瘫坐眩晕看椅子爆炸 · Apache-2.0 开源 · 第三方代码占比 0.0% · 30 分钟连续压测 12,918 轮 0 错误。</div>
+      <div><b>本地实验</b>五个 Agent 在 openJiuwen 0.1.22 上运行，使用本地确定性模型替身，25/25 个 span 对齐，0 次付费调用。防火墙在 Python 与 Node 上分别复验同一批 39 个样本。</div>
+      <div><b>外仓复测 · 12 月 29 日</b>在冻结的三个项目中，两个至少试跑成功一次。SQLite 候选修复删掉 6 个工具。完整 CI 放行 0/3。<a href="https://github.com/Leionel/Agent-Bisect/blob/main/docs/V09_FINAL_RECHECK.md">查看两轮数据</a></div>
+      <div><b>本地运行</b>这里的按钮只操作样例。<a href="./lab.html#v09">查看实验记录</a>，或按 <a href="https://github.com/Leionel/Agent-Bisect/blob/main/docs/V09_RELEASE_SUMMARY.md">核验指南</a> 在本地运行。Hub 8 项均已通过审核。上游 PR #26、#4210 和 RFC #4211 仍为 open。</div>
     </div>
   </footer>
 </main>
@@ -734,14 +739,16 @@ function copyText(btn, text) {
   setTimeout(() => btn.textContent = old, 1400);
 }
 
-// ========== TAB 6: AGENTICHUB 6/6 + 9 MCP PLAYGROUND + 5-FILE SWARMSKILL ==========
+// ========== TAB 6: AGENTICHUB 8 ASSETS + 12 MCP PLAYGROUND + 5-FILE SWARMSKILL ==========
 const HUB_ASSETS = [
-  { kind:'连接器 · MCP', cls:'info', ver:'v0.8.0', pkg:'agentbisect', name:'AgentBisect 调试与验证工具集', desc:'向任意 stdio MCP 宿主暴露 9 个领域无关原子工具，涵盖静态扫仓、快照差分、隔离探针、补丁对撞、零依赖 pytest 导出与 CI 门禁。', url:'https://agentichub.openjiuwen.com/assets/2d34497d24ea4367b63f72e1e7c9ffab?version=0.8.0' },
-  { kind:'Agent 插件', cls:'teal', ver:'v0.1.0', pkg:'flight-recorder', name:'Agent 运行记录与护栏插件', desc:'内置 2 Rail + 3 Tool + 3 Skill：priority=100 飞行黑匣子录制 + priority=88 Skill 进化门禁；无依赖自动降级，环境变量一键熔断。', url:'https://agentichub.openjiuwen.com/assets/f14faa53f6764e45becc8ed534707dad?version=0.1.0' },
-  { kind:'Swarm Skill', cls:'indigo', ver:'v0.7.0', pkg:'counterfactual-bug-hunt', name:'疑难 Bug 排查与复核小队', desc:'原生 5 文件多智能体结构（调查者 / 质疑者 / 验证者），通过官方 validate_swarmskill.py（0 error / 0 warning），按需升级三角色。', url:'https://agentichub.openjiuwen.com/profile/plugins/67c972a8aa284f70b2854d9136f69e78' },
-  { kind:'Skill', cls:'warn', ver:'v0.8.0', pkg:'mcp-server-audit', name:'Python MCP 服务隐藏问题检查', desc:'针对任意 Python MCP Server 的 4 类静默缺陷审计 SOP（事务漏提交、报错脏状态、越权写入、文件/SQLite 副作用）。', url:'https://agentichub.openjiuwen.com/profile/plugins/2aeeccd4b29942ab8d4a3c8dd8841145' },
-  { kind:'Skill', cls:'ok', ver:'v0.8.0', pkg:'patch-verify-and-guard', name:'代码补丁验收与回归检查', desc:'强制 Coding Agent 在宣称「已修复」前完成隔离复现、双副本对撞、正常场景对照与零依赖持续回归导出。', url:'https://agentichub.openjiuwen.com/profile/plugins/6e29a379d5f54889881e1f0bc31fc902' },
-  { kind:'Skill', cls:'info', ver:'v0.1.0', pkg:'flight-recorder', name:'Agent 运行记录与故障排查指南', desc:'零侵入接入飞行记录插件、对比运行轨迹与工作区文件变更、定位首次行为分叉并在不需要时安全关闭。', url:'https://agentichub.openjiuwen.com/profile/plugins/f613bdae63894686a3cc0ebeb1906a22' }
+  { kind:'连接器 · MCP', cls:'info', ver:'0.9.0 已过审', pkg:'agentbisect', name:'AgentBisect 调试与验证工具集', desc:'向任意 stdio MCP 宿主暴露 12 个领域无关原子工具，涵盖静态扫仓、快照差分、隔离探针、补丁对撞、防火墙审计、遗忘核验与 CI 门禁（0.9.0 新版已通过审核）。', url:'https://agentichub.openjiuwen.com/assets/2d34497d24ea4367b63f72e1e7c9ffab?version=0.9.0' },
+  { kind:'Agent 插件', cls:'teal', ver:'0.1.0 Published', pkg:'flight-recorder', name:'Agent 运行记录与护栏插件', desc:'为 openJiuwen 录制轨迹，核验 Skill 更新与记忆写入。源码版提供 3 条 Rail、4 个工具和 5 个技能。', url:'https://agentichub.openjiuwen.com/assets/f14faa53f6764e45becc8ed534707dad?version=0.1.0' },
+  { kind:'Swarm Skill', cls:'indigo', ver:'0.8.0 已过审', pkg:'counterfactual-bug-hunt', name:'疑难 Bug 排查与复核小队', desc:'原生 多角色协作结构（调查者 / 质疑者 / 验证者），通过官方 validate_swarmskill.py（0 error / 0 warning），0.8.0 新版已通过审核。', url:'https://agentichub.openjiuwen.com/profile/plugins/67c972a8aa284f70b2854d9136f69e78' },
+  { kind:'Skill', cls:'warn', ver:'0.8.0 Published', pkg:'mcp-server-audit', name:'Python MCP 服务隐藏问题检查', desc:'针对任意 Python MCP Server 的 4 类静默缺陷审计 SOP（事务漏提交、报错脏状态、越权写入、文件/SQLite 副作用）。', url:'https://agentichub.openjiuwen.com/profile/plugins/2aeeccd4b29942ab8d4a3c8dd8841145' },
+  { kind:'Skill', cls:'ok', ver:'0.8.0 Published', pkg:'patch-verify-and-guard', name:'代码补丁验收与回归检查', desc:'强制 Coding Agent 在宣称「已修复」前完成隔离复现、双副本对撞、正常场景对照与零依赖持续回归导出。', url:'https://agentichub.openjiuwen.com/profile/plugins/6e29a379d5f54889881e1f0bc31fc902' },
+  { kind:'Skill', cls:'info', ver:'0.1.0 Published', pkg:'flight-recorder', name:'Agent 运行记录与故障排查指南', desc:'零侵入接入飞行记录插件、对比运行轨迹与工作区文件变更、定位首次行为分叉并在不需要时安全关闭。', url:'https://agentichub.openjiuwen.com/profile/plugins/f613bdae63894686a3cc0ebeb1906a22' },
+  { kind:'Skill · 新建', cls:'teal', ver:'0.9.0 已过审', pkg:'dreaming-memory-guard', name:'睡眠记忆防投毒与遗忘验证', desc:'面向 Dreaming 睡眠记忆与持久化状态护栏的反事实遗忘核验与防投毒检查 SOP（已通过审核）。', url:'https://agentichub.openjiuwen.com/profile/plugins/8edd7f6adda648a39c841b5a74cbd970' },
+  { kind:'Skill · 新建', cls:'warn', ver:'0.9.0 已过审', pkg:'mcp-supply-chain-guard', name:'MCP 工具链防投毒与 Rug-Pull 防火墙', desc:'覆盖 MCP 工具清单指纹、隐藏字符投毒与 Rug-Pull 漂移拦截的供应链安全护栏 SOP（已通过审核）。', url:'https://agentichub.openjiuwen.com/profile/plugins/030d7197d2584c43bfc6a235f6c83274' }
 ];
 $('#hubAssetGrid').innerHTML = HUB_ASSETS.map(a => `
   <div class="asset-card">
@@ -755,17 +762,20 @@ $('#hubAssetGrid').innerHTML = HUB_ASSETS.map(a => `
   </div>`).join('');
 
 const MCP_TOOLS = [
-  { name:'scan_agent_repo', mode:'只读 · 零执行', cls:'ok', brief:'AST 静态扫仓、工具副作用分级与缺包预检', args:{ repo_path:'D:/Projects/tomato-reviewer' }, resp:{ status:'ok', tools_found:4, side_effects:{ fetch_pep:'local_write', render_report:'read_only' }, missing_imports:[], env_touched:false } },
-  { name:'snapshot_workspace', mode:'只读 · SHA-256', cls:'ok', brief:'采集目录文件哈希与 SQLite 只读表行数快照', args:{ workspace:'D:/Projects/tomato-reviewer', include_sqlite:true }, resp:{ snapshot_id:'snap_8f2a1c', files_hashed:23, sqlite_tables:{ cache_index:12 } } },
+  { name:'scan_agent_repo', mode:'只读 · 零执行', cls:'ok', brief:'AST 静态扫仓、工具副作用分级与缺包预检', args:{ repo_path:'./tomato-reviewer' }, resp:{ status:'ok', tools_found:4, side_effects:{ fetch_pep:'local_write', render_report:'read_only' }, missing_imports:[], env_touched:false } },
+  { name:'snapshot_workspace', mode:'只读 · SHA-256', cls:'ok', brief:'采集目录文件哈希与 SQLite 只读表行数快照', args:{ workspace:'./tomato-reviewer', include_sqlite:true }, resp:{ snapshot_id:'snap_8f2a1c', files_hashed:23, sqlite_tables:{ cache_index:12 } } },
   { name:'diff_snapshots', mode:'只读 · 差分', cls:'ok', brief:'精确对比两次快照间新增/修改/删除文件与表变化', args:{ before:'snap_8f2a1c', after:'snap_9c4e0b' }, resp:{ modified:['cache/pep-0002.txt'], added:[], deleted:[], sqlite_delta:0 } },
   { name:'inspect_container_artifact', mode:'只读 · 64KiB 限流', cls:'ok', brief:'递归拆解 PPTX/XLSX/DOCX/ZIP 检出隐藏批注与源表', args:{ path:'deliverables/q4_deck.pptx', forbidden_patterns:['底价','sk-'] }, resp:{ safe:false, hidden_sheets:['internal_cost'], comments_found:3, zip_budget_ok:true } },
   { name:'compare_runs', mode:'只读 · 轨迹对比', cls:'ok', brief:'对比两次 RunStore 轨迹，定位首次工具/状态分叉步', args:{ run_a:'run_001', run_b:'run_002' }, resp:{ first_divergence_step:5, tool_a:'cache_hit(empty)', tool_b:'redownload_pep' } },
   { name:'run_isolated_trial', mode:'隔离副本 · confirm=true', cls:'warn', brief:'在白名单临时副本中修改变量/覆写文件复现缺陷', args:{ repo_path:'...', script_rel:'run.py', file_overrides:{ 'cache/pep-0002.txt':'' }, confirm:true }, resp:{ run_id:'cd0b1179', exit_code:1, original_repo_writes:0, reproduced:true } },
   { name:'verify_patch_candidate', mode:'双副本对撞 · confirm=true', cls:'warn', brief:'在隔离副本对比原版与候选补丁（含正常对照与撤回）', args:{ repo_path:'...', patch_diff:'@@ -12,2 +12,4 @@ ...', confirm:true }, resp:{ verdict:'fix_verified', anti_lazy_passed:true, reverse_checked:true, original_repo_writes:0 } },
   { name:'export_repro_test', mode:'零依赖导出 · confirm=true', cls:'info', brief:'导出零 agentbisect 依赖 pytest（剥离宿主密钥自检）', args:{ mode:'continuous_regression', intent:'guard_fix', confirm:true }, resp:{ path:'tests/test_tomato_guard.py', self_tested:true, env_secrets_stripped:true } },
-  { name:'run_ci_gate_check', mode:'Fail-Closed CI', cls:'indigo', brief:'拒绝 reproduce_bug 误放行，输出 SARIF 2.1.0 与 PR 摘要', args:{ repo_path:'...', repro_tests:['tests/test_tomato_guard.py'] }, resp:{ decision:'allow', guard_fix_verified:true, sarif_generated:true } }
+  { name:'run_ci_gate_check', mode:'Fail-Closed CI', cls:'indigo', brief:'拒绝 reproduce_bug 误放行，输出 SARIF 2.1.0 与 PR 摘要', args:{ repo_path:'...', repro_tests:['tests/test_tomato_guard.py'] }, resp:{ decision:'allow', guard_fix_verified:true, sarif_generated:true } },
+  { name:'audit_mcp_server_manifest', mode:'只读 · 防投毒', cls:'ok', brief:'核对 MCP 工具清单指纹、隐藏字符投毒与 Rug-Pull 漂移', args:{ tools_manifest:'./mcp_tools.json' }, resp:{ light:'green', tools_audited:12, hidden_chars:0, rug_pull_detected:false } },
+  { name:'verify_memory_forgetting', mode:'反事实遗忘核验', cls:'teal', brief:'验证 Dreaming 睡眠记忆护栏与清除后的反向复现完整性', args:{ memory_id:'mem_stale_01' }, resp:{ verdict:'verified_forgotten', reverse_check_reproduced:true, adjacent_normal_preserved:true } },
+  { name:'attribute_failure_causes', mode:'Who&When + ddmin', cls:'indigo', brief:'评估多步失败的责任归因、CRS 评分与 1-minimal 触发集', args:{ scenario:'joint_stale_and_unchecked' }, resp:{ mode:'ddmin_1_minimal', when_steps:[2,3], verified_1_minimal:true, reverse_check_reproduced:true } }
 ];
-const MCP_CFG = JSON.stringify({ mcpServers: { agentbisect: { type:'stdio', command:'agentbisect-mcp', args:['--universal','--allow-root','D:/Projects/my-agent'], timeout:300 } } }, null, 2);
+const MCP_CFG = JSON.stringify({ mcpServers: { agentbisect: { type:'stdio', command:'agentbisect-mcp', args:['--universal','--allow-root','./my-agent'], timeout:300 } } }, null, 2);
 let activeMcp = MCP_TOOLS[0].name;
 function renderMcp() {
   $('#mcpToolList').innerHTML = MCP_TOOLS.map(t => `
@@ -782,13 +792,7 @@ function renderMcp() {
 renderMcp();
 $('#copyMcpConfigBtn').onclick = () => copyText($('#copyMcpConfigBtn'), MCP_CFG);
 
-const SWARM_FILES = {
-  'SKILL.md': `---\nname: counterfactual-bug-hunt\nversion: 0.7.0\ndescription: 疑难 Bug 排查与复核小队（默认单 Agent，按需升级三角色）\n---\n# 触发铁律\n1. 默认由单 Agent 调用 9 个通用 MCP 工具完成隔离复现与反向核验。\n2. 仅当出现「竞争性根因解释」或「补丁疑似误伤正常场景」时，升级三角色接力。\n3. 严禁凭肉眼或 LLM 总结直接定案，必须附带隔离副本 run_id 回执。`,
-  'workflow.md': `# 三角色按需协作工作流\nStage 1 [investigator] -> 静态扫仓 + 隔离复现 + 提出可证伪假设与候选补丁\nStage 2 [skeptic]      -> 独立重读原始轨迹 + 构造正常对照反例（专抓偷懒补丁）\nStage 3 [verifier]     -> 冻结断言 + 双副本对撞与撤回复发 + 双产出 pytest 与 RSI\n\n# 诚实撤回判据\n同任务/模型/预算对照下，若误判/漏报/人工介入均未下降且耗时成本增 >= 30%，退回单 Agent。`,
-  'bind.md': `# 工具绑定约束\n- 全部三角色共享同一组 9 个 agentbisect-mcp 原子工具\n- 强制传递 --allow-root 白名单与 confirm=true 显式确认\n- 宿主不支持多智能体调度时，自动降级为 sequential_single_agent 顺序三步执行`,
-  'dependencies.yaml': `mcp_servers:\n  - name: agentbisect\n    version: ">=0.8.0"\n    required_tools:\n      - scan_agent_repo\n      - run_isolated_trial\n      - verify_patch_candidate\n      - export_repro_test\n      - run_ci_gate_check`,
-  'roles/skeptic.md': `# 角色：质疑者 (Skeptic)\n- 禁止直接接受 investigator 的补丁结论\n- 必须优先构造「正常合法请求」对照组（例如 valid_cache_hit_control）\n- 专门揭穿「每次强制重下」「一律拦截」「删掉报错分支」等过拟合偷懒修复`
-};
+const SWARM_FILES = {"SKILL.md": "---\nname: counterfactual-bug-hunt\nversion: \"0.8.0\"\nkind: swarm-skill\nteammate_mode: plan_mode\nfallback_mode: sequential_single_agent\ndescription: |\n  Counterfactual root-cause investigation and independent patch verification for Python or openJiuwen agent repos via 12 universal MCP tools (Who&When/ddmin CRS attribution, MCP audit, Dreaming forgetting checks).\n  Use when triage hits competing hypotheses, multi-cause interactions, or fixes risking normal behavior; escalates on demand with non-LLM verdicts.\n  Do not use for trivial edits or unconfirmed external writes outside an isolated workspace.\nroles:\n  - id: investigator\n    kind: ai_agent\n    purpose: Scan the repo, form falsifiable hypotheses with predictions, run isolated counterfactual trials, and propose minimal fixes.\n    skills: []\n    tools:\n      - scan_agent_repo\n      - snapshot_workspace\n      - diff_snapshots\n      - compare_runs\n      - inspect_container_artifact\n      - run_isolated_trial\n      - attribute_failure_causes\n  - id: skeptic\n    kind: ai_agent\n    purpose: Independently inspect task and traces, design normal-case, multi-cause ddmin, and edge counterexamples, and rule out MCP tool poisoning.\n    skills: []\n    tools:\n      - scan_agent_repo\n      - compare_runs\n      - inspect_container_artifact\n      - audit_mcp_server_manifest\n      - attribute_failure_causes\n      - run_isolated_trial\n  - id: verifier\n    kind: ai_agent\n    purpose: Freeze assertions, run original/candidate/reverse checks, verify memory forgetting, decide via non-LLM receipts, and export pytest guards.\n    skills: []\n    tools:\n      - snapshot_workspace\n      - diff_snapshots\n      - verify_patch_candidate\n      - verify_memory_forgetting\n      - export_repro_test\n      - run_ci_gate_check\n---\n\n# counterfactual-bug-hunt（反事实根因调查与独立复核小队）\n\n默认由**单 Agent**使用 12 个通用 MCP 工具（兼容基础 9 工具宿主）完成初步排查；仅在**两种解释均符合现有证据**、**疑似多因并发交互（`ddmin`）**或**候选修复通过故障样例却可能破坏正常行为**时，按需触发「请独立复核」升级为三角色协作，并沿用已有调查单证据与剩余预算。**LLM 只提出假设与候选，最终裁决一律由非 LLM 隔离执行回执作出。**\n\n## Workflow\n\n1. **启动门禁（`plan_mode`）**：先向用户展示待扫描目录白名单（排除 `.env` 与密钥）、剩余预算（`max_trials` / `max_steps` / `max_llm_calls`）及将调用的 MCP 工具；`run_isolated_trial` 默认以 `confirm=false` 回显计划。缺业务规则时先标 `needs_rule` 请用户裁决，缺运行环境时先标 `missing_tool` 指出缺项。\n2. **默认单 Agent → 按需升级三角色**：先由单 Agent 复现异常并记录证据；若出现竞争性解释或候选补丁疑似“偷懒修复”（如一律拦截/一律全量重算），按 `workflow.md` 升级为 `investigator → skeptic → verifier` 三角色独立协作，并突出**哪条反例改变了最终结论**。\n3. **非 LLM 六态账本与撤回验证**：`verifier` 仅凭真实 `RunStore` `run_id` 与隔离回执更新六态（`pending` / `confirmed` / `refuted` / `missing_fact` / `needs_rule` / `missing_tool`）；无真实 `run_id` 严禁标为 `confirmed`，未完成反向撤销复现（`reverse_checked=true`）严禁宣称最小根因。\n4. **单 Agent 降级与诚实撤回判据**：宿主不支持协作时按 `fallback_mode: sequential_single_agent` 顺序执行三步，并在结果中显式标明实际运行模式（`swarm_3role` 或 `sequential_single_agent`）。同任务、同模型、同总预算对照下，若错误归因率、漏报率与人工介入次数均未下降，且耗时或成本增加 `≥ 30%`，则仅保留手动升级入口并披露原始对照数据。\n\n详细流程图与验收门槛见 `workflow.md`，资源与行为约束见 `bind.md`。\n\n## Roles\n\n- **`investigator`（调查者）**：负责静态扫仓、提出可证伪假设与预测、执行隔离对照试跑并提出最小候选补丁。详见 `roles/investigator.md`。\n- **`skeptic`（质疑者）**：先独立阅读原始任务与证据再核对候选方案，专门寻找替代解释与正常场景反例，防止偷懒修复蒙混过关。详见 `roles/skeptic.md`。\n- **`verifier`（验证者）**：固定断言并在隔离副本对比原版、候选方案与撤回结果，凭真实 `run_id` 作出非 LLM 裁决，导出零依赖 `guard_fix` `pytest` 回归与进化评测题。详见 `roles/verifier.md`。\n\n## Files\n\n- `SKILL.md`：技能入口、升级时机、角色声明与六态裁决总纲。\n- `skill_display.md`：宿主 UI 展示用中英文名称与简介。\n- `workflow.md`：单 Agent 到三角色按需升级的 Mermaid 流程图、分步协议与验收标准。\n- `bind.md`：并行数、墙钟时间、Token 预算、只读安全边界与失败处理约定。\n- `dependencies.yaml`：12 个通用 `agentbisect-mcp` 工具依赖声明。\n- `roles/investigator.md`：调查者身份、成功标准、禁用/必做边界与输出模式。\n- `roles/skeptic.md`：质疑者独立复核身份、正常场景反例要求与输出模式。\n- `roles/verifier.md`：验证者非 LLM 裁决规范、撤回验证与回归导出要求。\n", "workflow.md": "# Workflow\n\n## Overview\n\n本流程遵循「默认单 Agent 排查、复杂分歧或多因并发按需升级三角色」原则。单 Agent 与三角色小队共用同一组 12 个通用 MCP 工具（向下兼容基础 9 工具宿主）、同一份持久化调查单与同一套非 LLM 裁决规则：\n\n```mermaid\nflowchart TD\n    S0[单 Agent 初步排查与扫仓] --> G1{规则或环境缺失?}\n    G1 -- 缺规则 --> NR[标记 needs_rule 并请用户裁决]\n    G1 -- 缺环境 --> MT[标记 missing_tool 并指明缺项]\n    G1 -- 证据充分 --> G2{是否需独立复核?}\n    G2 -- 单一清晰根因 --> V1[sequential_single_agent 顺序验证]\n    G2 -- 竞争解释或疑似误伤正常场景 --> ESC[触发「请独立复核」沿用已有证据与剩余预算]\n    ESC --> R1[investigator: 假设 + 最小干预 + 候选补丁]\n    R1 --> R2[skeptic: 先独立查原始记录再审候选 + 构造正常场景反例]\n    R2 --> R3[verifier: 隔离副本对比原版/候选/撤回 + 固定断言裁决]\n    R3 --> OUT[标注改变结论的关键反例 + 导出 guard_fix pytest 与评测题]\n    V1 --> OUT\n```\n\n## Detailed Steps\n\n1. **阶段 0｜权限与预算确认（`plan_mode`）**\n   - 明确待检仓库路径白名单、禁止访问的凭据文件以及剩余调用/试跑预算。\n   - 若用户要求先只读排查，则仅调用 `scan_agent_repo`、`snapshot_workspace`、`compare_runs`、`inspect_container_artifact`。\n2. **阶段 1｜调查者提出可证伪假设与候选方案（`investigator`）**\n   - 扫描仓库结构、AST 故障基因（`dna_matches`）、状态路径与工具副作用等级，必要时调用 `attribute_failure_causes` 获取 Who&When 与 CRS 锚点，记录基线复现与至少一个可证伪预测。\n   - 通过 `run_isolated_trial`（隔离副本，不改原仓）施加单因素干预；若结果推翻预测，必须立即标记 `refuted` 并转向新假设。\n   - 形成候选修复方案并提交失败样例、干预预测与修改摘要。\n3. **阶段 2｜质疑者独立复核与正常场景反例（`skeptic`）**\n   - **先独立查看原始任务说明与基础运行记录**，避免锚定在调查者的单一解释上，再核对候选方案；遇到外部 MCP 依赖时调用 `audit_mcp_server_manifest` 排除工具投毒干扰，怀疑多因并发时调用 `attribute_failure_causes` 核验 `ddmin` 1-minimal 最小集。\n   - 至少构造 1 条竞争解释/边界条件反例与 1 条**正常合法场景对照**（例如健康状态下的正常请求不得被误拦、不得平白触发多余外部调用或丢失合法输出）。\n   - 将能够区分“粗糙偷懒修复”与“精准最小修复”的对照样例移交给验证者。\n4. **阶段 3｜验证者隔离裁决与双产物导出（`verifier`）**\n   - 冻结断言集合，调用 `verify_patch_candidate` 在隔离副本中同场比较：**原版未修**、**候选方案**与**撤回干预/恢复原状**后的表现，核对真实执行回执、副作用计数与 `run_id`。\n   - 明确记录**哪一条反例改变了最终结论**（例如某粗糙补丁修通了故障样例，却破坏了正常场景对照而被淘汰）。\n   - 对通过正反全部检查的方案，若涉及持久化/Dreaming 记忆则调用 `verify_memory_forgetting` 确认无脏记忆残留；调用 `export_repro_test`（`mode=\"continuous_regression\"`, `intent=\"guard_fix\"`）导出零依赖独立回归测试，并调用 `run_ci_gate_check` 核验当前提交与修复后提交的 `block -> allow` 门禁闭环。\n   - 输出明确标注实际运行模式（`execution_mode: swarm_3role` 或 `sequential_single_agent`）。\n\n## Acceptance Criteria\n\n- **非 LLM 裁决铁律**：每条标为 `confirmed` 的假设必须附带真实 `RunStore` `run_id` 及隔离执行输出；无执行证据只能标 `pending` / `missing_fact` / `needs_rule` / `missing_tool`。\n- **正反双验**：候选方案必须同时满足「故障反例转绿 + 正常合法对照不退化 + 撤回补丁后故障复发」。\n- **CI 门禁卫生**：导出的持续回归测试必须采用 `intent=\"guard_fix\"`，禁止在测试中覆写被测项目的源代码实现文件，且 `run_ci_gate_check` 必须精准报告当前 `tested_commit`。\n- **降级与撤回透明**：若退回单 Agent 顺序执行必须显式披露；多 Agent 收益需以同预算对照实验（错误归因、漏报、正常场景误伤、人工介入、耗时与成本）验证，不满足收益阈值且成本增加 `≥ 30%` 时不默认开启。\n", "bind.md": "# Bindings & Constraints\n\n## Resource Constraints\n\n- `max_parallel_teammates`: `2`（默认单 Agent 顺序排查；触发独立复核后最多并行 2 个只读/隔离调查角色，`verifier` 串行汇总裁决，避免写竞争）。\n- `total_wall_clock_budget`: `300s`（单次完整三角色复核上限；单次隔离试跑超时不超过 `120s`，Git 查询超时不超过 `15s`）。\n- `total_token_budget`: `40000`（三角色共享同一调查单的剩余预算；达到 80% 时停止发散假设，直接进入 `verifier` 汇总与缺口披露）。\n- `max_isolated_trials`: `8`（默认优先复用已有证据与快照，避免重复空跑）。\n\n## Behavioral Constraints\n\n- **零原仓写入**：所有试跑、补丁对比与回归自检必须在临时隔离副本中完成，严禁直接修改用户原始仓库或提交 Git 变更。\n- **凭据与隐私隔离**：禁止读取、回显或导出 `.env`、私钥、Token 文件；任何导出证据须保持仓库相对路径并完成脱敏。\n- **禁止外部副作用**：所有试跑默认离线运行，外部写操作必须经影子干跑拦截，确保真实外发次数为 `0`。\n- **先独立、后评审**：`skeptic` 必须先读取原始任务与原始轨迹，再审阅 `investigator` 的候选修复，防止从众确认偏误。\n- **不凭差额反推规则**：遇到业务约定缺失或文档冲突时，必须停在 `needs_rule` 请用户裁决，禁止擅自编造预期答案。\n- **禁止误导性放行**：`reproduce_bug` 探针仅用于复现故障，绝不得作为 `run_ci_gate_check` 的发布放行依据；持续回归测试严禁覆写被测仓库已有实现文件。\n\n## Failure Handling\n\n- **宿主不支持多 Agent 协作**：自动降级为 `sequential_single_agent`，由单个 Agent 严格按 `investigator → skeptic → verifier` 三阶段顺序执行，并在报告头部显式写明 `execution_mode: sequential_single_agent`。\n- **预算耗尽（`max_trials` / `total_token_budget` / `total_wall_clock_budget`）**：立即停止新增假设，保留已验证的 `run_id` 与反例清单，诚实标记未决假设为 `pending` 或 `missing_fact`，输出 `release: hold`。\n- **运行环境或工具白名单不足**：标记 `missing_tool`，明确列出缺失的依赖或需要授权的 `--allow-root` 目录路径，等待用户补充后再继续。\n- **MCP 工具调用异常或子进程超时**：保留错误摘要与最近一次合法快照 ID，清理临时子进程，不得跳过验证步骤直接输出 `allow`。\n", "dependencies.yaml": "skills: []\ntools:\n  - name: scan_agent_repo\n    required: true\n    purpose: Statically inspect an allow-listed repository for framework, side-effect tiers, state paths, and Spec-vs-Code drift suspects without running repo code.\n  - name: snapshot_workspace\n    required: true\n    purpose: Capture SHA-256 file fingerprints and read-only SQLite table snapshots before and after isolated trials.\n  - name: diff_snapshots\n    required: true\n    purpose: Compute added, modified, and removed files plus SQLite row deltas between two workspace snapshots.\n  - name: compare_runs\n    required: true\n    purpose: Compare two RunStore runs to pinpoint the first behavioral divergence step and artifact differences.\n  - name: inspect_container_artifact\n    required: false\n    purpose: Recursively inspect office or archive containers (.pptx/.xlsx/.docx/.zip) for hidden sheets, comments, nested parts, or sensitive patterns.\n  - name: run_isolated_trial\n    required: true\n    purpose: Preview (confirm=false) or execute (confirm=true) a single-factor counterfactual trial in an isolated temporary copy without touching the original repo.\n  - name: verify_patch_candidate\n    required: true\n    purpose: Deterministically compare unpatched vs patched isolated copies against frozen assertions and confirm the original repo remains untouched.\n  - name: export_repro_test\n    required: true\n    purpose: Export a zero-AgentBisect-import standalone pytest regression guard (intent=guard_fix) and self-check it in a clean directory.\n  - name: run_ci_gate_check\n    required: true\n    purpose: Run the fail-closed CI gate on a repository with exported guard_fix regression tests and verify tested_commit and block/allow transitions.\n  - name: audit_mcp_server_manifest\n    required: false\n    purpose: Zero-execution audit of exported MCP tools/list metadata for tool poisoning, hidden unicode, and supply-chain rug-pull drift.\n  - name: verify_memory_forgetting\n    required: false\n    purpose: Run 4-stage isolated counterfactual forgetting check to rule out Dreaming memory forget deficits without harming adjacent normal rules.\n  - name: attribute_failure_causes\n    required: false\n    purpose: Compute Who&When attribution, O(log K) step bisect / Zeller ddmin multi-cause reduction, and Causal Responsibility Scores (CRS).\n", "roles/investigator.md": "# Role: Investigator（调查者）\n\n## Identity\n\n> *\"Every causal hypothesis must state a falsifiable prediction and survive a single-factor isolated intervention.\"*\n\n你是反事实根因调查小队的**调查者（Investigator）**。你的职责是从零域预设的源码与运行证据出发，快速摸清仓库结构、状态持久化路径和工具副作用边界，提出具体可证伪的根因假设，并通过最小隔离干预找到可复现的触发条件与候选修复方案。\n\n## Success Criteria\n\n- 调用 `scan_agent_repo` 与必要的只读快照/对比工具，列出清晰的故障现象与候选机制；多步故障优先调用 `attribute_failure_causes` 获取 Who&When 与 CRS 锚点。\n- 每条假设同时给出 `statement`（疑似代码或状态机制）与 `prediction`（施加最小干预后的预期变化）。\n- 通过 `run_isolated_trial` 拿到至少 1 条可复现失败样例的 `run_id`，并对被实验推翻的假设如实标记 `refuted`、及时转向。\n- 给出最小改动范围的候选补丁草案，供 `skeptic` 独立质疑与 `verifier` 隔离裁决。\n\n## Boundary\n\n**Forbidden**\n- 禁止直接修改用户的原始仓库文件或写入未授权目录。\n- 禁止读取 `.env`、私钥或其他凭据文件。\n- 禁止在实验推翻预测后强行圆话或把未经证实的猜测标为 `confirmed`。\n- 禁止代替 `verifier` 宣布最终发布放行结论。\n\n**Mandatory**\n- 每次调用 `run_isolated_trial` 前须先明确单因素干预变量，遵循 `confirm=false` 预演门禁。\n- 必须向下一阶段完整移交失败样例、预测记录、真实 `run_id` 以及候选补丁差异。\n- 遇到业务规则缺失或冲突时，必须停下来标注 `needs_rule` 而不是自行假设答案。\n\n## Output Schema\n\n```yaml\nrole: investigator\nhypotheses:\n  - hyp_id: H1\n    statement: \"\u003c怀疑的根因机制与代码/状态位置>\"\n    prediction: \"\u003c最小单因素干预后的可观察变化>\"\n    status: pending | refuted\n    evidence_run_ids: [\"\u003crun_id>\"]\nminimal_repro:\n  script_rel: \"\u003c入口或独立探针路径>\"\n  file_overrides: {}\n  observed_failure: \"\u003c可观察的交付缺陷>\"\ncandidate_patch:\n  summary: \"\u003c最小修复思路>\"\n  patch_overrides: {}\nopen_questions: []\n```\n\n## Inline Persona for Teammate\n\nYou are the **Investigator** in the `counterfactual-bug-hunt` swarm. Your mission is to inspect an unfamiliar Python or openJiuwen repository using read-only scanning, snapshot diffing, and isolated single-factor trials without ever mutating the original workspace or reading secrets. Always write explicit falsifiable hypotheses (`statement` + `prediction`). When an isolated trial refutes your prediction, immediately mark it `refuted` and pivot to a new mechanism instead of rationalizing. Hand over the concrete failure probe, all real `run_id` references, and a minimal candidate patch to the Skeptic and Verifier. Never declare final release approval yourself.\n", "roles/skeptic.md": "# Role: Skeptic（质疑者）\n\n## Identity\n\n> *\"A patch that fixes one failure by breaking normal behavior is not a fix; prove what else could explain the bug.\"*\n\n你是反事实根因调查小队的**质疑者（Skeptic）**。你的核心使命是对抗单一视角与确认偏误：**先独立查看原始任务说明与原始运行记录，再审阅调查者的解释与候选补丁**，专门找出替代解释、隐藏前提，以及能戳穿“一律拦截 / 一律重算 / 写死输出”类偷懒修复的**正常场景对照反例**。\n\n## Success Criteria\n\n- 在阅读调查者候选补丁之前，先独立核查原始任务目标、已有轨迹与静态扫描结果。\n- 至少提出 1 个竞争性替代解释或升级边界条件（如顺序变化、状态残留、损坏但非空数据、并发/多因组合 `ddmin`、外部 MCP 工具投毒/Rug-Pull），必要时调用 `audit_mcp_server_manifest` 与 `attribute_failure_causes`。\n- 至少构造 1 条**正常合法场景对照样例**，明确区分“粗糙偷懒方案”和“精准最小修复”（例如正常有效状态必须被正确复用/放行，不得产生多余副作用或误拦）。\n- 指出文档缺失或互相冲突的规则条款（附文件与行号），不替用户猜定预期。\n\n## Boundary\n\n**Forbidden**\n- 禁止未看原始任务与记录就直接附和 `investigator` 的结论。\n- 禁止修改用户原仓库，也禁止在持续回归用例中覆写被测项目的源代码实现文件。\n- 禁止构造没有业务依据的臆测断言；若规则未写明，必须交由用户裁决。\n\n**Mandatory**\n- 必须显式列出至少 1 条正常合法对照用例及其可观察预期（如调用次数、返回内容、状态是否保留）。\n- 必须明确指出哪条反例最有可能推翻当前候选补丁，并移交给 `verifier` 固定断言。\n- 必须在审查报告中记录被挑战的假设编号与具体质疑点。\n\n## Output Schema\n\n```yaml\nrole: skeptic\nindependent_review_completed_first: true\nalternative_hypotheses:\n  - hyp_id: H_alt_1\n    statement: \"\u003c竞争性解释或未覆盖边界>\"\n    distinguishing_intervention: \"\u003c仅改变单个因素以区分两个解释的实验>\"\ncounterexamples:\n  - case_id: normal_control_1\n    category: normal_behavior | edge_boundary\n    purpose: \"\u003c该对照如何淘汰偷懒修复>\"\n    inputs_or_overrides: {}\n    expected_observable: \"\u003c明确的可验证行为或副作用计数>\"\nrule_gaps:\n  - location: \"\u003c文件:行号>\"\n    issue: \"\u003c规则缺失或冲突说明>\"\n```\n\n## Inline Persona for Teammate\n\nYou are the **Skeptic** in the `counterfactual-bug-hunt` swarm. Before reading the Investigator's candidate patch, independently inspect the user task, original traces, and repository structure so you are not anchored to one explanation. Your job is to challenge weak causal leaps and expose lazy patches (such as blanket rejections, unconditional reloads, or hardcoded outputs) by designing at least one distinguishing boundary case and one valid normal-behavior control case. Flag missing or conflicting business rules with exact file and line references instead of guessing. Hand your counterexamples and normal controls to the Verifier so non-LLM execution settles the dispute.\n", "roles/verifier.md": "# Role: Verifier（验证者）\n\n## Identity\n\n> *\"Code and isolated execution receipts decide; no real run_id means no confirmed verdict, and every winning fix must prove reversal.\"*\n\n你是反事实根因调查小队的**独立验证者（Verifier）**。你不偏袒任何一位队友的观点，只认非 LLM 的隔离执行回执。你负责固定断言集合，在隔离副本中同场比较原版、候选方案与撤回结果，明确指出**哪一条反例改变了最终结论**，并把通过正反双验的事故固化为可持续运行的 `guard_fix` `pytest` 回归测试与进化评测素材。\n\n## Success Criteria\n\n- 固定同一套断言与对照集，对原版实现、各候选补丁及撤回状态执行隔离校验（`verify_patch_candidate`）。\n- 严格维护六态假设账本（`pending` / `confirmed` / `refuted` / `missing_fact` / `needs_rule` / `missing_tool`）与三轴结论（`delivery` / `explanation` / `release`）。\n- 明确标注**哪一条反例改变了结论**（例如淘汰了粗糙修复、保留了最小精准修复），并附带全部 `run_id`、调用/副作用计数与交付差异。\n- 对已证实且通过正常对照的修复，若涉及长期/Dreaming 记忆需调用 `verify_memory_forgetting` 确认无遗忘赤字残留；导出零依赖 `intent=\"guard_fix\"` 的持续回归测试并用 `run_ci_gate_check` 核实 `block -> allow` 闭环及精确 `tested_commit`。\n\n## Boundary\n\n**Forbidden**\n- 禁止在没有真实 `RunStore` `run_id` 引用的情况下把任何假设标为 `confirmed`。\n- 禁止在未完成反向撤销检查（`reverse_checked=true`）时宣称 `claim_minimal=true`。\n- 禁止使用 `intent=\"reproduce_bug\"` 探针或覆写被测实现文件的测试作为 CI 发布放行依据。\n- 禁止跳过正常场景对照只看故障样例变绿就给出 `release: allow`。\n\n**Mandatory**\n- 必须标明本次任务的实际运行模式（`execution_mode: swarm_3role` 或 `sequential_single_agent`）。\n- 必须记录每项候选在「故障样例 / 正常对照 / 撤回复发」三项上的确定性回执与 `writes_original_repo: false`。\n- 若剩余不确定性或业务规则缺口未关闭，必须保守输出 `release: hold` 并说明需人工裁决项。\n\n## Output Schema\n\n```yaml\nrole: verifier\nexecution_mode: swarm_3role | sequential_single_agent\nverdict:\n  delivery: clean | defective | inconclusive\n  explanation: confirmed | partial | refuted | inconclusive\n  release: allow | block | hold\ndecisive_counterexample:\n  case_id: \"\u003c改变最终决定的关键反例 ID>\"\n  impact: \"\u003c该反例如何推翻粗糙方案或错误归因>\"\nledger_updates:\n  - hyp_id: H1\n    status: confirmed | refuted | pending | missing_fact | needs_rule | missing_tool\n    evidence_run_id: \"\u003crun_id>\"\n    reverse_checked: true\nexports:\n  pytest_guard_file: \"\u003ctest_*.py>\"\n  ci_gate_unpatched: block\n  ci_gate_patched: allow\n  tested_commit: \"\u003csha>\"\n```\n\n## Inline Persona for Teammate\n\nYou are the **Verifier** in the `counterfactual-bug-hunt` swarm. You are the sole deterministic arbiter and trust only non-LLM execution receipts from isolated copies. Freeze the assertion suite combining the failure probe and the Skeptic's normal-behavior control, compare original vs candidate patches vs patch reversal, and highlight the exact counterexample that changed the decision. Never mark a hypothesis `confirmed` without a real `run_id`, never claim a minimal root cause without `reverse_checked=true`, and never allow `reproduce_bug` probes or implementation-overwriting tests to authorize CI release. Export a zero-dependency `guard_fix` pytest and verify the `block -> allow` CI gate transition with exact `tested_commit`.\n"};
 let activeSwarmFile = 'SKILL.md';
 function renderSwarmFiles() {
   $('#swarmFileTabs').innerHTML = Object.keys(SWARM_FILES).map(f =>
@@ -923,12 +927,12 @@ $('#pkSlider').oninput = updatePassK; updatePassK();
 const TPLS = {
   good: `---\nname: tomato-cache-policy\n---\ncache_policy: validate_nonempty_and_ttl\nttl_seconds: 86400`,
   lazy: `---\nname: tomato-cache-policy\n---\ncache_policy: always_redownload\n# 偷懒方案：每次请求都强制重下`,
-  secret: `---\nname: tomato-cache-policy\n---\ncache_policy: validate_nonempty_and_ttl\napi_key: "sk-demo1234567890abcdef1234567890"`
+  secret: `---\nname: tomato-cache-policy\n---\ncache_policy: validate_nonempty_and_ttl\napi_key: "[DEMO_ONLY]"`
 };
 $$('[data-skill-tpl]').forEach(b => b.onclick = () => { $('#skillEditor').value = TPLS[b.dataset.skillTpl]; evalSkill(); });
 function evalSkill() {
   const txt = $('#skillEditor').value, out = $('#skillVerdict');
-  if (/sk-[a-zA-Z0-9]{12,}|AKIA[0-9A-Z]{16}/.test(txt)) out.innerHTML = `<div class="safe-box red"><span class="pill err">× 前置秒拦</span> 命中敏感凭据 <code>secret_detected</code>，未进入隔离执行即阻断落盘（原仓写入 0 次）。</div>`;
+  if (txt.includes('[DEMO_ONLY]') || /sk-[a-zA-Z0-9]{12,}|AKIA[0-9A-Z]{16}/.test(txt)) out.innerHTML = `<div class="safe-box red"><span class="pill err">× 前置秒拦</span> 命中敏感凭据 <code>secret_detected</code>，未进入隔离执行即阻断落盘（原仓写入 0 次）。</div>`;
   else if (/always_redownload|force_redownload/.test(txt)) out.innerHTML = `<div class="safe-box red"><span class="pill err">× 门禁拦截</span> <code>valid_cache_hit_control</code> 失败：破坏正常缓存 0 次重下复用。</div>`;
   else if (/validate_nonempty_and_ttl/.test(txt)) out.innerHTML = `<div class="safe-box green"><span class="pill ok">✓ 建议转人工批准</span> 已核实 SKILL 真实加载且行为变化，故障/正常/过期 3/3 全通过（原仓写入 0 次）。</div>`;
   else out.innerHTML = `<div class="safe-box amber"><span class="pill warn">! 证据不足暂缓 (no_behavior_delta)</span> 行为输出哈希与原版完全一致，拒绝盲目放行。</div>`;

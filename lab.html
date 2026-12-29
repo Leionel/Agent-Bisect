@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>AgentBisect v0.9.0 · 离线交互工作台</title>
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./forensics.css">
+<style>
+@font-face{font-family:Space;src:url(./fonts/space.woff2);font-weight:300 700;font-display:swap}
+@font-face{font-family:BisectSans;src:url(./fonts/NotoSansSC.woff2);font-weight:100 900;font-display:swap}
+@font-face{font-family:Plex;src:url(./fonts/plex.woff2);font-display:swap}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7fc;color:#0f1d39;font:16px/1.6 Space,"Microsoft YaHei UI",BisectSans,sans-serif}
+.wrap{max-width:1180px;margin:auto;padding:0 28px}
+body>header{background:linear-gradient(135deg,#081124 0%,#0f1d39 58%,#162b54 100%);color:white;padding:25px 0 30px;border-bottom:1px solid rgba(132,175,255,.22)}
+.top,nav{display:flex;align-items:center;justify-content:space-between;gap:12px}
+a{text-decoration:none;color:inherit}
+.top-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.top b{font-size:23px}
+.top b span{color:#84afff}
+.ver-badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font:600 12px Plex,monospace;background:rgba(132,175,255,.18);border:1px solid rgba(132,175,255,.45);color:#dbeafe}
+.top a{font-size:15px;color:#e4ecff}
+header h1{font-size:clamp(26px,3.2vw,37px);margin:24px 0 8px;line-height:1.35}
+header p{color:#c8d7f1;margin:0;max-width:940px}
+.kpi-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:20px}
+.kpi-box{background:rgba(10,20,40,.65);border:1px solid rgba(148,179,235,.22);border-radius:12px;padding:12px 14px}
+.kpi-box b{display:block;font:700 20px/1.2 Plex,monospace;color:#fff;margin-bottom:3px}
+.kpi-box.ok b{color:#34d399}
+.kpi-box.blue b{color:#7cb2ff}
+.kpi-box span{font-size:12.5px;color:#b4c7e4}
+nav{justify-content:flex-start;padding:20px 0;flex-wrap:wrap}
+nav a{padding:10px 18px;border-radius:10px;font-weight:600;color:#284266}
+nav a[aria-current=page]{background:#1255ef;color:#fff}
+nav a:hover{box-shadow:inset 0 0 0 1px #6388df}
+.v09-tbl{width:100%;border-collapse:collapse;font-size:13.5px;margin:10px 0}
+.v09-tbl th,.v09-tbl td{padding:8px 10px;border-bottom:1px solid #e2ebf7;text-align:left;vertical-align:top}
+.v09-tbl th{font-size:12px;color:#516888;background:#f7faff;font-weight:600}
+.v09-note{background:#fff8e6;border:1px solid #f2cf7e;border-radius:10px;padding:10px 12px;font-size:13.5px;color:#6c4308;margin-top:10px}
+.v09-ok{background:#eafaf2;border:1px solid #a8e5c5;border-radius:10px;padding:10px 12px;font-size:13.5px;color:#0e5a36;margin-top:10px}
+.v09-code{background:#0d172c;color:#e4eeff;border-radius:10px;padding:12px 14px;font:12.5px/1.55 Plex,monospace;overflow:auto;margin:10px 0;white-space:pre-wrap}
+.v09-svg{margin:10px 0;padding:10px;border:1px solid #d5e1f1;border-radius:12px;background:#fff;overflow:auto}
+.v09-svg img{display:block;max-width:100%;height:auto}
+.v09-toggle{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.v09-toggle button{padding:7px 13px;border-radius:8px;border:1px solid #c3d5f0;background:#fff;color:#1d3557;font-weight:600;cursor:pointer}
+.v09-toggle button[aria-pressed=true]{background:#1255ef;border-color:#1255ef;color:#fff}
+footer{border-top:1px solid #d5e1f1;margin:32px 0;padding-top:20px;color:#566e8d;font-size:13.5px;line-height:1.7}
+@media(max-width:860px){.kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.wrap{padding:0 16px}nav{display:grid;grid-template-columns:1fr 1fr;gap:6px;text-align:center}nav a{padding:9px 8px}.top b{font-size:20px}.kpi-strip{grid-template-columns:1fr}}
+</style></head>
+<body><header><div class="wrap"><div class="top"><div class="top-left"><b>Agent<span>Bisect</span></b><span class="ver-badge">v0.9.0 · 纯 stdlib 核心</span></div><a href="./index.html">返回首页</a></div>
+<h1>这笔账，从哪一步算错了？</h1>
+<p>对比只改采集器和只改审核环节的结果，看看哪个方案能恢复正确金额。这里回放本地实验记录，无需密钥。</p>
+<div class="kpi-strip">
+  <div class="kpi-box ok"><b>644 / 644</b><span>Python 两轮去重 · Node 22/22</span></div>
+  <div class="kpi-box blue"><b>4 / 4 (7/7)</b><span>独立 wheel 零改动接入（含 12 工具 MCP）</span></div>
+  <div class="kpi-box ok"><b>31/31 · 0/8</b><span>同一批 39 个样本 · 两种运行时</span></div>
+  <div class="kpi-box blue"><b>2/3 · 0/3</b><span>12 月 29 日 Live 隔离试跑 · 全流程验收</span></div>
+</div>
+</div></header>
+<div class="wrap"><nav aria-label="体验入口"><a href="#v09">v0.9 实证总览</a><a href="#safe">安心模式</a><a href="#causal">因果调试</a><a href="#radar">换代雷达</a><a href="#workshop">装配与复盘</a></nav>
+<main></main><footer>用例在构建时运行，页面只回放结果。五 Agent 实验使用本地模型替身。MCP 两端复验同一批 39 个样本。<a href="https://github.com/Leionel/Agent-Bisect/blob/main/docs/V09_FINAL_RECHECK.md">核对终检报告 ↗</a></footer></div>
+<script src="./lab.js"></script></body></html>

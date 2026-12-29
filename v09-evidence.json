@@ -1,0 +1,272 @@
+{
+  "version": "0.9.0",
+  "core": {
+    "python": "3.12 stdlib (dependencies=[])",
+    "third_party_code_ratio": "0.0%",
+    "cli_subcommands": 54,
+    "mcp_universal_tools": 12,
+    "pytest_unique": "644/644",
+    "pytest_runs": [
+      642,
+      37
+    ],
+    "overlap": 35,
+    "node_tests": "22/22",
+    "incident_dna_matches": 0,
+    "swarmskill_validator": "0 warning, 0 error"
+  },
+  "swarm": {
+    "mode": "offline_deterministic_stub",
+    "paid_calls": 0,
+    "span_alignment": "25/25",
+    "ci_gate_sequence": "block (1) -> allow (0) -> block (1)",
+    "strategies": [
+      {
+        "name": "原版",
+        "lines": 0,
+        "receipt": "900 元",
+        "orders": "2/4",
+        "note": "采集器复用过期第 6 版缓存"
+      },
+      {
+        "name": "只修采集（治本）",
+        "lines": 1,
+        "receipt": "1,200 元",
+        "orders": "4/4",
+        "note": "最小 1 行修复，四张订单全通过"
+      },
+      {
+        "name": "只修审核（止损）",
+        "lines": 1,
+        "receipt": "拦截，无交付",
+        "orders": "2/4",
+        "note": "拦下错单但未恢复正确交付"
+      },
+      {
+        "name": "联合修复",
+        "lines": 2,
+        "receipt": "1,200 元",
+        "orders": "4/4",
+        "note": "采集修复 + 审核兜底"
+      },
+      {
+        "name": "一律拒绝（偷懒对照）",
+        "lines": 1,
+        "receipt": "拦截，无交付",
+        "orders": "0/4",
+        "note": "被正常订单对照直接淘汰"
+      },
+      {
+        "name": "撤销修复",
+        "lines": 0,
+        "receipt": "900 元",
+        "orders": "2/4",
+        "note": "反向撤销精准复现原故障"
+      }
+    ]
+  },
+  "ci_gate": {
+    "l3_verify": "115 -> 100 -> 115 (3/6 trials, 0 LLM calls)",
+    "commits": [
+      {
+        "sha": "cb01202",
+        "output": "100",
+        "passed": "2/2",
+        "verdict": "allow",
+        "exit_code": 0
+      },
+      {
+        "sha": "c7c47bf",
+        "output": "115",
+        "passed": "0/2",
+        "verdict": "block",
+        "exit_code": 1
+      },
+      {
+        "sha": "8830af4",
+        "output": "100",
+        "passed": "2/2",
+        "verdict": "allow",
+        "exit_code": 0
+      }
+    ]
+  },
+  "onboarding": {
+    "mode": "offline_automated_wheel",
+    "version": "0.9.0",
+    "items": [
+      {
+        "name": "运费回调",
+        "seconds": "7.161",
+        "checks": "7/7"
+      },
+      {
+        "name": "MCP Time Server",
+        "seconds": "38.755",
+        "checks": "7/7"
+      },
+      {
+        "name": "多文件双 Agent 票价",
+        "seconds": "124.995",
+        "checks": "7/7"
+      },
+      {
+        "name": "MCP 连接器标准流",
+        "seconds": "26.532",
+        "checks": "7/7"
+      }
+    ]
+  },
+  "minimizer": {
+    "highlights": [
+      {
+        "label": "A1 多文件工作区（20 → 2 文件）",
+        "value": "90.00% 压缩 · 1-minimal"
+      },
+      {
+        "label": "A2 大上下文日志（32,511 → 361 字符）",
+        "value": "98.89% 压缩 · 1-minimal"
+      },
+      {
+        "label": "A3 多步执行轨迹（72 → 3 步）",
+        "value": "95.83% 压缩（三模态均 94.91%）"
+      },
+      {
+        "label": "Day 5.10 独立 ZIP 空目录复验",
+        "value": "空白对照 3/3 · 逐项反删 7/7"
+      },
+      {
+        "label": "多定位器分歧主动裁决（6 组流水线）",
+        "value": "6/6 精准 · 单因试跑降 84.21%"
+      },
+      {
+        "label": "缺失依赖自动补桩（默认关闭、显式开启）",
+        "value": "导入跨过 0/3 → 3/3 · 1/1 零误打桩"
+      }
+    ]
+  },
+  "live_eval": {
+    "mode": "live_paid_deepseek_flash",
+    "denominator": 3,
+    "rows": [
+      {
+        "metric": "至少一次隔离试跑成功",
+        "before": "3/3",
+        "after": "2/3",
+        "note": "成功退出不代表修复通过"
+      },
+      {
+        "metric": "完成调查",
+        "before": "1/3",
+        "after": "0/3",
+        "note": "首轮 finsight-agent 确认 IndexError"
+      },
+      {
+        "metric": "通过三态验证",
+        "before": "0/3",
+        "after": "1/3",
+        "note": "第二轮 SQLite 通过"
+      },
+      {
+        "metric": "导出修复回归测试",
+        "before": "0/3",
+        "after": "1/3",
+        "note": "第二轮 SQLite 导出"
+      },
+      {
+        "metric": "完整 CI 从拦截到放行",
+        "before": "0/3",
+        "after": "0/3",
+        "note": "两轮均无端到端通过"
+      }
+    ]
+  },
+  "firewall": {
+    "fixture_note": "同一批 39 条夹具在 Python 与 Node.js 两套运行时分别复验，非 78 个独立样本",
+    "runtimes": [
+      {
+        "runtime": "Python stdio（mini-mcptox-v2）",
+        "blocked": "31/31",
+        "fp": "0/8",
+        "latency": "0.015 / 0.104 ms"
+      },
+      {
+        "runtime": "Node.js stdio（mini-mcptox-v2）",
+        "blocked": "31/31",
+        "fp": "0/8",
+        "latency": "0.110 / 0.235 ms"
+      }
+    ]
+  },
+  "ecosystem": {
+    "summary": "8 项资产通过审核，包括 1 个连接器、1 个插件、5 个普通 Skill 和 1 个 Swarm Skill。上游两项 PR 和一项 RFC 仍为 open。",
+    "rows": [
+      {
+        "item": "Hub 连接器 · AgentBisect 调试与验证工具集（agentbisect）",
+        "status": "0.9.0 已通过审核",
+        "note": "12 工具通用 MCP 连接器",
+        "url": "https://agentichub.openjiuwen.com/assets/2d34497d24ea4367b63f72e1e7c9ffab?version=0.9.0"
+      },
+      {
+        "item": "Hub Agent 插件 · Agent 运行记录与护栏插件（flight-recorder）",
+        "status": "0.1.0 Published",
+        "note": "原有公开资产，版本未变",
+        "url": "https://agentichub.openjiuwen.com/assets/f14faa53f6764e45becc8ed534707dad?version=0.1.0"
+      },
+      {
+        "item": "Hub Swarm Skill · 疑难 Bug 排查与复核小队（counterfactual-bug-hunt）",
+        "status": "0.8.0 已通过审核",
+        "note": "按需启用三角色",
+        "url": "https://agentichub.openjiuwen.com/profile/plugins/67c972a8aa284f70b2854d9136f69e78"
+      },
+      {
+        "item": "Hub Skill · Python MCP 服务隐藏问题检查（mcp-server-audit）",
+        "status": "0.8.0 Published",
+        "note": "原有公开资产，版本未变",
+        "url": "https://agentichub.openjiuwen.com/profile/plugins/2aeeccd4b29942ab8d4a3c8dd8841145"
+      },
+      {
+        "item": "Hub Skill · 代码补丁验收与回归检查（patch-verify-and-guard）",
+        "status": "0.8.0 Published",
+        "note": "原有公开资产，版本未变",
+        "url": "https://agentichub.openjiuwen.com/profile/plugins/6e29a379d5f54889881e1f0bc31fc902"
+      },
+      {
+        "item": "Hub Skill · Agent 运行记录与故障排查指南（flight-recorder）",
+        "status": "0.1.0 Published",
+        "note": "原有公开资产，版本未变",
+        "url": "https://agentichub.openjiuwen.com/profile/plugins/f613bdae63894686a3cc0ebeb1906a22"
+      },
+      {
+        "item": "Hub Skill · 睡眠记忆防投毒与遗忘验证（dreaming-memory-guard）",
+        "status": "0.9.0 已通过审核",
+        "note": "安全检查技能",
+        "url": "https://agentichub.openjiuwen.com/profile/plugins/8edd7f6adda648a39c841b5a74cbd970"
+      },
+      {
+        "item": "Hub Skill · MCP 工具链防投毒与 Rug-Pull 防火墙（mcp-supply-chain-guard）",
+        "status": "0.9.0 已通过审核",
+        "note": "安全检查技能",
+        "url": "https://agentichub.openjiuwen.com/profile/plugins/030d7197d2584c43bfc6a235f6c83274"
+      },
+      {
+        "item": "openJiuwen-ai/agent-plugin#26",
+        "status": "open（未合并）",
+        "note": "flight-recorder 插件 PR",
+        "url": "https://github.com/openJiuwen-ai/agent-plugin/pull/26"
+      },
+      {
+        "item": "openJiuwen-ai/agent-core#4210",
+        "status": "open（未合并）",
+        "note": "修复 #3282；已在本地只读核实 step_delta 1 行修复",
+        "url": "https://github.com/openJiuwen-ai/agent-core/pull/4210"
+      },
+      {
+        "item": "openJiuwen-ai/agent-core#4211（GitCode #2880）",
+        "status": "open（未合并）",
+        "note": "extra_rails RFC",
+        "url": "https://github.com/openJiuwen-ai/agent-core/issues/4211"
+      }
+    ]
+  }
+}
