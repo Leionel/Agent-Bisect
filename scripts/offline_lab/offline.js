@@ -26,7 +26,7 @@ function renderV09Overview(host){
   host.innerHTML=`<div class="fx wb-page">
     <div class="fx-intro">
       <h1>AgentBisect v0.9.0 · 实证总览与核心能力看板</h1>
-      <p>汇集 Day 5–5.11 全部离线确定性实测、构建期实时回放样本与 Live 付费复测诚实边界。切换顶部导航可继续体验安心模式、因果分叉调试、换代雷达与装配复盘。</p>
+        <p>对照 1,200 元订单的五种处理方式，再看 SQLite 补丁为何通过单测却被拦截。上方各页提供可切换的演示样例。</p>
     </div>
     <div class="fx-grid">
       <section class="fx-card fx-wide">
@@ -43,7 +43,7 @@ function renderV09Overview(host){
       </section>
 
       <section class="fx-card">
-        <div class="fx-line"><small>DAY 5.8 &amp; 5.10 · 持续护航与独立 CI 门禁</small><span class="fx-pill green">allow/0 → block/1 → allow/0</span></div>
+        <div class="fx-line"><small>账单 · 0.9.0 安装态复验</small><span class="fx-pill green">allow/0 → block/1 → allow/0</span></div>
         <h2>从错误账单（115→100→115）到发布拦截</h2>
         <p>L3 候选修改三态验真使用 <strong>3/6 试跑、0 模型调用</strong>；一键沉淀保护规则后，修改 <code>invoice.py</code> 即由持续调查助手（Advisor）与独立 <code>ci-gate</code> 精准标出同一条测试的复发。</p>
         <table class="v09-tbl">
@@ -52,7 +52,7 @@ function renderV09Overview(host){
             ${ev.ci_gate.commits.map(c=>`<tr><td><code>${v09Esc(c.sha)}</code></td><td>${v09Esc(c.output)}</td><td>${v09Esc(c.passed)}</td><td><strong>${v09Esc(c.verdict)}</strong> (${c.exit_code})</td></tr>`).join('')}
           </tbody>
         </table>
-        <h3 style="margin:14px 0 6px;font-size:15px">4/4 独立 Wheel 零源码改动接入（全项 7/7）</h3>
+        <h3>0.9.0 独立接入 4/4</h3><p>自动化流程在离线缓存下各运行一次。从创建环境计时，到首次调查及导出完成，含缺失依赖恢复，不含构建和首次下载。</p>
         <table class="v09-tbl">
           <thead><tr><th>接入链路</th><th>首次调查</th><th>检查项</th></tr></thead>
           <tbody>
@@ -79,16 +79,16 @@ function renderV09Overview(host){
       </section>
 
       <section class="fx-card fx-wide">
-        <div class="fx-line"><small>DAY 5.11 · 陌生外部仓 LIVE BEFORE vs AFTER</small><span class="fx-pill yellow">Live 付费实测 · DeepSeek 34/34 零丢包</span></div>
-        <h2>冻结 3 个陌生外部仓复测：真实进展与 0/3 全验收诚实边界</h2>
-        <p>严格只读、零仓库特化、零重发，固定 <code>tomato-reviewer@b01d9578</code>、<code>src/sqlite@6f7c7f06</code>、<code>finsight-agent@b01d9578</code>。有效隔离试跑由 <code>2/3</code> 提升至 <code>3/3</code>，单目标耗时由 <code>114–201s</code> 降至 <code>68–73s</code>。</p>
+        <div class="fx-line"><small>外部项目 · 两轮付费模型实测</small><span class="fx-pill yellow">12 月 29 日 · 32 次请求，收到 31 次响应</span></div>
+        <h2>写入测试通过了，为什么 SQLite 补丁仍被拦截？</h2>
+        <p>模型改动了写语句识别逻辑，把 382 行的文件重写为 92 行。原先失败的测试通过了，但读取、写入等 6 个对外工具也被删除。门禁比较新旧工具清单后拒绝放行。</p>
         <table class="v09-tbl">
-          <thead><tr><th>指标（分母恒为 3，Wilson 95% 区间）</th><th>Day 5 (Before)</th><th>Day 5.11 (After)</th><th>说明</th></tr></thead>
+        <thead><tr><th>同一批冻结外仓</th><th>12 月 27 日</th><th>12 月 29 日</th><th>核验说明</th></tr></thead>
           <tbody>
             ${ev.live_eval.rows.map(r=>`<tr><td>${v09Esc(r.metric)}</td><td>${v09Esc(r.before)}</td><td><strong>${v09Esc(r.after)}</strong></td><td>${v09Esc(r.note)}</td></tr>`).join('')}
           </tbody>
         </table>
-        <div class="v09-note"><strong>诚实边界披露（不掩饰）：</strong>全验收（三态验真通过 / <code>guard_fix</code> 导出 / CI <code>1→0</code> 闭环）仍为 <strong>0/3 [0.0%, 56.1%]</strong>。实测暴露两条高价值工程边界：(1) <code>auto_stub_missing</code> 仅补桩未安装顶层包，不自动覆盖已安装包的子模块/子符号版本漂移；(2) <code>day5_common.clean()</code> 盘符正则将历史 JSON 中的 <code>e:&#92;n</code> 误替换为 <code>&lt;LOCAL_PATH&gt;</code>，导致 <code>sqlite</code> 第 10 轮二次验真被 AST 安全审核器拦下。</div>
+        <div class="v09-note">SQLite 原版、补丁、撤销的业务测试退出码为 <strong>1 / 0 / 1</strong>，完整 CI 均为 1。两轮均为三个项目各跑一次。第二轮有一次连接中断未重发，服务端处理状态未知。</div>
       </section>
 
       <section class="fx-card fx-wide">
@@ -104,7 +104,7 @@ function renderV09Overview(host){
       </section>
 
       <section class="fx-card fx-wide">
-        <div class="fx-line"><small>ECOSYSTEM · Hub 8 项公开资产与上游开源状态</small><span class="fx-pill yellow">4 Published · 4 Under review · 上游均 open</span></div>
+        <div class="fx-line"><small>ECOSYSTEM · Hub 8 项公开资产与上游开源状态</small><span class="fx-pill green">Hub 8/8 已通过审核 · 上游均 open</span></div>
         <h2>openJiuwen Agentic Hub（8 项公开资产）&amp; 上游 PR / RFC 状态</h2>
         ${ev.ecosystem.summary?`<p>${v09Esc(ev.ecosystem.summary)}</p>`:''}
         <table class="v09-tbl">

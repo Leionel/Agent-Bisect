@@ -777,7 +777,7 @@ def detect_expo_root(explicit: str | Path | None = None) -> Path | None:
         return p if p.is_dir() else None
     candidates = [
         (ROOT.parent / "Agentbisect-expo").resolve(),
-        Path("../external-projects").resolve(),
+        (ROOT.parent.parent / "Agentbisect-expo").resolve(),
     ]
     for cand in candidates:
         if cand.is_dir():

@@ -1,7 +1,7 @@
 # 上游开源 PR / RFC 审稿核实记录与回应材料（Day 5.9 只读审计）
 
 > **诚实状态声明（Honest Disclosure）**
-> - 本文档基于 Day 5 留档的 GitHub API 快照（`output/day5/`、`evidence/day5/upstream.json`）及对本机 4 个上游只读副本（`../external-projects\*`）的核查整理而成。
+> - 本文档基于 Day 5 留档的 GitHub API 快照（`output/day5/`、`evidence/day5/upstream.json`）及对本机 4 个上游只读副本（`../../Agentbisect-expo/*`）的核查整理而成。
 > - 截至核查时点：**`openJiuwen-ai/agent-core` PR #4210、RFC #4211 与 `openJiuwen-ai/agent-plugin` PR #26 均为 `open`（`merged: false`）**；本文档**不声称任何 PR 已合并，也未自动向 GitHub 发帖**。
 > - 严守只读审计红线：本轮核查**未修改**任何上游本地仓库文件与主仓业务源码，4 个上游本地仓 `git status --porcelain` 复核全空（见文末第 5 节）。
 
@@ -29,7 +29,7 @@
 ### 2.2 关键审计纠偏：为什么 Day 5 未在工作目录看到步骤级函数，而实际上游 `HEAD` 中真实存在
 
 > **重要发现（纠正 Day 5 `V09_DAY5_EVALUATION.md:86` 与 `evidence/day5/upstream.json` 的工作树盲区）**
-> 1. `../external-projects\openjiuwen-agent-core` 是通过 **sparse-checkout** 检出的本地副本，`git sparse-checkout list` 仅包含：
+> 1. `../../Agentbisect-expo/openjiuwen-agent-core` 是通过 **sparse-checkout** 检出的本地副本，`git sparse-checkout list` 仅包含：
 >    - `openjiuwen/core/session/vcs`
 >    - `tests/unit_tests/core/session/vcs`
 > 2. 因此 `openjiuwen/core/session/checkpointer/` 未落盘到该本地副本的工作树（`Test-Path` 为 `False`，默认 `git grep` 也只扫工作树）。Day 5 记录仅检索了已检出的 VCS 目录，因此写下了“在 `7977c53` 的 VCS 模块中没有找到评论所列的步骤级函数”（`V09_DAY5_EVALUATION.md:86`、`evidence/day5/upstream.json`）。
@@ -206,19 +206,19 @@
 1. **插件单测**：
    ```powershell
    $env:PYTHONDONTWRITEBYTECODE='1'
-   .\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -v ../external-projects\openjiuwen-agent-plugin\tests\plugins\flight-recorder\test_flight_recorder_plugin.py
+   python -B -m pytest -p no:cacheprovider -v ../../Agentbisect-expo/openjiuwen-agent-plugin/tests/plugins/flight-recorder/test_flight_recorder_plugin.py
    ```
    - **实测结果**：`8 passed, 6 warnings in 20.79s`（退出码 `0`；6 条 warning 均来自上游依赖 `anyio` / `openjiuwen` 的 deprecation 提示）。
 2. **官方三层插件校验（L0 / L1 / L2 热加载）**：
    ```powershell
    $env:PYTHONDONTWRITEBYTECODE='1'
-   Push-Location ../external-projects\openjiuwen-agent-plugin
-   .\.venv\Scripts\python.exe -B scripts/validate.py --only flight-recorder --require-hot-load
+   Push-Location ../../Agentbisect-expo/openjiuwen-agent-plugin
+   python -B scripts/validate.py --only flight-recorder --require-hot-load
    ```
    - **实测结果**：L0 `PASS (0 error(s), 0 warning(s))`、L1 `PASS (0 error(s), 0 warning(s))`、L2 `PASS (0 error(s), 0 warning(s))`（3 个 Tool 与 2 个 Rail 全部无参实例化成功），`RESULT: PASS`，退出码 `0`。
 3. **Catalog 一致性检查**：
    ```powershell
-   .\.venv\Scripts\python.exe -B scripts/catalog.py --check
+   python -B scripts/catalog.py --check
    ```
    - **实测结果**：`catalog OK: 3 个插件，无漂移`，退出码 `0`。
 
@@ -280,7 +280,7 @@
 
 | 本地仓库路径 | 当前分支 | `HEAD` Commit SHA | `git status --porcelain` |
 | --- | --- | --- | --- |
-| `../external-projects\mcp-servers` | `main` | `6f7c7f069e7d44991ab205ea3fad221f746d2dd5` | `<EMPTY>`（干净） |
-| `../external-projects\openjiuwen-agent-core` | `fix/vcs-diff-context-delete` | `7977c53c592b2ac24cb6e64479b80c851bb43cb5` | `<EMPTY>`（干净） |
-| `../external-projects\openjiuwen-agent-plugin` | `feat/add-flight-recorder-plugin` | `99be6a49ad417877e54c573e23a2d8638c0ed0b8` | `<EMPTY>`（干净） |
-| `../external-projects\openjiuwen-agent-store` | `main` | `b01d95783d6d1cc4776f7ac0957c04379a861bce` | `<EMPTY>`（干净） |
+| `../../Agentbisect-expo/mcp-servers` | `main` | `6f7c7f069e7d44991ab205ea3fad221f746d2dd5` | `<EMPTY>`（干净） |
+| `../../Agentbisect-expo/openjiuwen-agent-core` | `fix/vcs-diff-context-delete` | `7977c53c592b2ac24cb6e64479b80c851bb43cb5` | `<EMPTY>`（干净） |
+| `../../Agentbisect-expo/openjiuwen-agent-plugin` | `feat/add-flight-recorder-plugin` | `99be6a49ad417877e54c573e23a2d8638c0ed0b8` | `<EMPTY>`（干净） |
+| `../../Agentbisect-expo/openjiuwen-agent-store` | `main` | `b01d95783d6d1cc4776f7ac0957c04379a861bce` | `<EMPTY>`（干净） |

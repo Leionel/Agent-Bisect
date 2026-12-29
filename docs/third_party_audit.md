@@ -1,61 +1,60 @@
-# AgentBisect 第三方代码占比与开源合规声明（FAQ Q40）
+# AgentBisect 0.9.0 · 第三方源码、依赖与数据说明
 
-**审计日期**：2026-12-23  
-**原始统计证据**：`evidence/Swarm-1225/code_audit.json`  
-**仓库许可协议**：Apache License 2.0（见根目录 [LICENSE](../LICENSE)）
+2026 年 12 月 29 日复核。项目许可证见 [Apache License 2.0](../LICENSE)。[逐文件统计与摘要](evidence/final090/source-inventory.json)和[复核脚本](../tools/audit_sources.py)随源码发布。
 
----
+## 一、随仓源码
 
-## 1. 有效代码量与第三方代码占比结论
+按项目源码清单、文件来源标记及本地依赖整文件比对，本次未识别出随仓复制或改写的第三方源码。按已识别的第三方有效行计，**0 / 75,687，约为 0.0%**。该结果是项目自查。哈希相同比对能发现整文件一致，不能排除未标注的片段复用或改写。
 
-按非空、非注释有效代码行口径统计仓库内 `src/`、`plugins/`、`tests/`、`tools/`、`scripts/`、`examples/`、`hub/` 全部源码文件（`.py` / `.js` / `.mjs` / `.css` / `.html`，排除 `.git`、`.venv`、`__pycache__`、`runs/` 等生成物）：
+| 目录 | 文件数 | 物理行 | 有效行 |
+|---|---:|---:|---:|
+| `src/` | 127 | 50,095 | 45,854 |
+| `plugins/` | 7 | 867 | 755 |
+| `tests/` | 100 | 21,830 | 18,464 |
+| `tools/` | 6 | 1,701 | 1,523 |
+| `scripts/` | 22 | 7,744 | 6,990 |
+| `examples/` | 32 | 2,439 | 2,101 |
+| `hub/` | 0 | 0 | 0 |
+| 合计 | 294 | 84,676 | 75,687 |
 
-| 统计维度 | 文件数 | 总行数 | 有效代码行 | 其中第三方抄入/改写代码行 | 第三方代码占比 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `src/agentbisect/`（核心与 Web 前端） | 91 | 27,853 | 25,797 | 0 | 0.0% |
-| `plugins/flight-recorder/`（原生插件） | 5 | 497 | 422 | 0 | 0.0% |
-| `tests/`（自动化测试） | 50 | 8,112 | 6,827 | 0 | 0.0% |
-| `tools/`（验包与宿主联调脚本） | 5 | 1,546 | 1,379 | 0 | 0.0% |
-| `scripts/`（压测与外部基准脚本） | 3 | 974 | 869 | 0 | 0.0% |
-| `examples/`（合成演示靶场） | 16 | 1,361 | 1,195 | 0 | 0.0% |
-| **合计** | **170** | **40,343** | **36,489** | **0** | **0.0%** |
+统计 .py、.js、.mjs、.html、.css 文件。包含源码、工具、测试、演示和静态站模板，排除虚拟环境、缓存、外部依赖和构建输出。hub 目录中的配置与说明文件没有以上后缀。有效行按去空行和纯注释行统计，保留文档字符串和代码与注释混排行。该规则为近似统计，不进行语言级解析。相比上次 170 文件的历史清单，本次包含后续版本新增内容。与终检初查的 292 文件相比，新增网站首页模板和核验脚本各一份。
 
-按语言有效行分布：Python `.py` `29,276` 行 · JavaScript `.js/.mjs` `5,219` 行 · CSS `.css` `1,745` 行 · HTML `.html` `249` 行。
+在干净检出中，按 [README](../README.md#运行) 安装完整依赖后可复核。
 
-**合规结论**：本作品仓库中**无任何复制/内嵌（vendored）的第三方源码文件**，第三方代码占有效代码量比例为 **`0.0%`**，远低于大赛 FAQ Q40 规定的 **`≤ 30%`** 上限；且前端采用零构建原生 ES Modules + 手写 CSS，未打包任何第三方 JS/CSS 框架源码。
+```powershell
+& .\.venv\Scripts\python.exe -B tools/audit_sources.py --site-packages .\.venv\Lib\site-packages --out "$env:TEMP\agentbisect-sources.json"
+```
 
----
+- 清单记录逐文件行数和统一换行后的 SHA-256。与本地 183 个分发包 RECORD 中的 22,022 个同类源码条目比对，非空整文件相同数为 0。4 个空的 Python 包标记文件分别与 519 个空条目相同，均为 0 有效行。安装环境不同会改变依赖条目数。
+- 署名和来源标记的文本扫描只命中核验脚本本身的规则。外仓使用公开仓库冻结样本开展测量，完整外仓代码及其依赖环境不随作品分发。模型由服务方提供，项目未打包模型权重。
 
-## 2. 随仓库分发的第三方非代码静态资源（离线字体）
+## 二、随仓静态资源
 
-为支持离线工作台在无外网环境下正常排版，仓库内置了 4 个开源字体子集文件，并完整保留对应的原始许可文件：
+以下均为字体子集，单列为非源码资源。字体与授权文本保存在 [web/fonts](../src/agentbisect/web/fonts/) 下，体验站随实际使用的字体发布相应许可。
 
-| 资源文件 | 大小 | 来源与用途 | 开源协议 | 随附许可文件 |
-| --- | ---: | --- | --- | --- |
-| `src/agentbisect/web/fonts/NotoSansSC.woff2` | 138,452 B | Google Noto Sans SC 离线中文字体 | SIL OFL 1.1 | `OFL-Noto.txt` |
-| `src/agentbisect/web/fonts/NotoSerifSC.woff2` | 175,592 B | Google Noto Serif SC 离线衬线字体 | SIL OFL 1.1 | `OFL-Noto.txt` |
-| `src/agentbisect/web/fonts/plex.woff2` | 14,904 B | IBM Plex Mono 等宽字体 | SIL OFL 1.1 | `OFL-Plex.txt` |
-| `src/agentbisect/web/fonts/space.woff2` | 22,288 B | Space Grotesk 标题字体 | SIL OFL 1.1 | `OFL-Space.txt` |
+| 文件 | 字节 | 许可文件 |
+|---|---:|---|
+| NotoSansSC.woff2 | 138,452 | OFL-Noto.txt |
+| NotoSerifSC.woff2 | 175,592 | OFL-Noto.txt |
+| plex.woff2 | 14,904 | OFL-Plex.txt |
+| space.woff2 | 22,288 | OFL-Space.txt |
 
----
+## 三、通过包管理器安装的依赖
 
-## 3. 声明式第三方运行时依赖（通过包管理器安装，不内嵌源码）
+核心包的 `dependencies=[]`。工作台、原生运行时、MCP、Office 和测试需要相应扩展。下表取自本机分发元数据和包内许可文件。完整选择与依赖清单见 [pyproject.toml](../pyproject.toml) 和 [Windows 锁定清单](../requirements-win-py312.txt)。
 
-`pyproject.toml` 核心包 `dependencies = []`（纯 Python 3.12 标准库即可运行核心诊断、快照、二分、脱敏、CI 门禁、v3 轨迹解析与 RSI 导出）；可选功能按需声明以下直接依赖（详见 `pyproject.toml` 与锁定清单 `requirements-win-py312.txt`）：
+| 分发包 | 本次版本 | 许可标记 | 用途 |
+|---|---|---|---|
+| openjiuwen | 0.1.22 | Apache-2.0 | 执行、会话、Rail 与检查点 |
+| mcp | 1.30.0 | MIT | 12 工具 stdio 连接器 |
+| starlette / uvicorn | 1.10.0 / 0.58.0 | BSD-3-Clause | 本地工作台 |
+| PyYAML / python-dotenv | 6.0.5 / 1.2.4 | MIT / BSD-3-Clause | 配置与环境变量 |
+| python-pptx / openpyxl | 1.0.2 / 3.1.5 | MIT / MIT | Office 样本生成和核验 |
+| XlsxWriter / lxml | 3.3.6 / 6.2.1 | BSD-2-Clause / BSD-3-Clause | 工作簿和 XML 处理 |
+| pytest | 9.2.0 | MIT | 独立测试和回归验证 |
 
-| 直接依赖 | 锁定版本 | 常见开源协议 | 所属 Optional Extra | 用途说明 |
-| --- | --- | --- | --- | --- |
-| `openjiuwen[observability]` | `0.1.22` | Apache-2.0 | `openjiuwen`, `all` | 官方 Agent 运行时、DeepAgentRail、检查点与可观测轨迹集成 |
-| `mcp` | `1.30.0` | MIT | `mcp`, `all` | Model Context Protocol 本地 stdio 服务端（9 通用工具） |
-| `starlette` | `1.10.0` | BSD-3-Clause | `web`, `all` | 本地工作台轻量 HTTP 路由与安全中间件 |
-| `uvicorn` | `0.58.0` | BSD-3-Clause | `web`, `all` | 本机回环 ASGI 服务 |
-| `pyyaml` | `6.0.5` | MIT | `mcp`, `web`, `openjiuwen`, `all` | YAML 配置与 Skill Frontmatter 解析 |
-| `python-dotenv` | `1.2.4` | BSD-3-Clause | `web`, `openjiuwen`, `all` | 读取本地 `.env` 模型配置（绝不写入日志或证据包） |
-| `python-pptx` / `openpyxl` / `xlsxwriter` / `lxml` | `1.0.2` / `3.1.5` / `3.3.6` / `6.2.1` | MIT / BSD-2-Clause / BSD-3-Clause | `office`, `all` | 办公交付场景合成演示文档生成与 XML 校验 |
-| `pytest` | `>=8,<10` | MIT | `test` | 运行自动化回归与导出的零依赖独立测试 |
+## 四、数据与外传边界
 
-## 4. 数据隐私与外传边界声明（FAQ Q41）
+本地工作台默认只监听回环地址。检查点、文件差分和导出的报告可能包含用户业务内容，应在分享前检查和脱敏。示例使用合成输入。静态体验站只回放内置样例，不需要模型凭据。
 
-- 工作台默认仅监听 `127.0.0.1`，所有文件追踪、快照与实验默认本地离线执行，**不主动联网外传任何用户文件、路径或凭据**。
-- 仅在用户主动勾选确认「使用真实模型（live）」或手动添加公开远程 Git 仓库（只读分支/提交号，不下载源码）时发生明确可控的网络请求。
-- 所有导出证据页（`bundle.html`）与轨迹导入默认开启敏感信息脱敏扫描，禁止将 `.env`、密钥、`tracking.json` 或未审查运行目录打入提交包。
+安装依赖、访问外链及读取远程仓库需要网络。启用真实模型调查时，所选任务的脱敏上下文会发给配置的模型服务，可能产生费用。12 月 29 日外仓复测使用 DeepSeek，未把模型请求计入离线测试。录制、补丁验证与外仓试跑使用本地副本，无法替代操作系统级沙箱。运行外部代码前应检查来源和权限。

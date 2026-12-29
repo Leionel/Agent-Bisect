@@ -33,7 +33,7 @@ if str(ROOT / "src") not in sys.path:
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from agentbisect.ci_gate import _run_repro_pytest  # noqa: E402
+from agentbisect.ci_gate import run_ci_gate  # noqa: E402
 from day5_common import PaidRunStopped, clean, digest, freeze, rate, save  # noqa: E402
 from eval_external_day5 import TARGETS, as_dict, verify_tree, wire_tools  # noqa: E402
 from run_external_benchmark import run_benchmark  # noqa: E402
@@ -855,6 +855,41 @@ def _copy_repo_for_patched_check(src_repo: Path, dst_dir: Path) -> None:
     shutil.copytree(src_repo, dst_dir, ignore=_ignore)
 
 
+def _gate_snapshot(repo: Path, test: Path, label: str) -> dict[str, Any]:
+    """Run the CLI's release policy on real commits in the disposable checkout."""
+    def git(*args: str) -> str:
+        return subprocess.check_output(
+            ["git", "-C", str(repo), "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+             "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false",
+             "-c", "core.hooksPath=" + str(repo.parent / "no-hooks"), *args],
+            stdin=subprocess.DEVNULL, text=True, encoding="utf-8", timeout=30,
+            env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+        ).strip()
+
+    if label == "baseline":
+        git("init", "-q")
+    git("add", "-f", "-A")
+    git("commit", "-q", "--allow-empty", "-m", label)
+    head = git("rev-parse", "HEAD")
+    report = run_ci_gate(repo, repro_tests=[test], require_regression=True)
+    if report["tested_commit"] != head or report["dirty"] is not False or git("status", "--porcelain"):
+        raise ValueError("isolated CI snapshot changed or could not be verified")
+    repro, = report["repro_results"]
+    checks = report["checks"]
+    # The gate can skip contract comparison when history is unavailable.
+    # A patched result must have actually compared its parent to count.
+    compared = label == "baseline" or checks.get("contract_diff") == "pass"
+    return {
+        "returncode": report["exit_code"],
+        "release": report["verdict"]["release"],
+        "passed": report["exit_code"] == 0 and report["verdict"]["release"] == "allow" and compared,
+        "checks": checks,
+        "tested_commit": head,
+        "repro_exit": repro["returncode"],
+        "breaking_count": len((report.get("contract_diff") or {}).get("breaking", [])),
+    }
+
+
 def verify_export_artifact(
     export_path: Path,
     repo: Path,
@@ -865,28 +900,27 @@ def verify_export_artifact(
     zero_imports = ("import agentbisect" not in src) and ("from agentbisect" not in src)
     sha = hashlib.sha256(src.encode("utf-8")).hexdigest()
 
-    unpatched_pytest = _run_standalone_pytest(export_path, repo)
-    unpatched_gate = _run_repro_pytest(export_path, repo)
-
     patched_pytest = None
     patched_gate = None
-    if patched_overrides:
-        with tempfile.TemporaryDirectory(prefix="ab_d511_patched_") as td:
-            staged = Path(td) / repo.name
-            _copy_repo_for_patched_check(repo, staged)
-            staged_root = staged.resolve()
+    with tempfile.TemporaryDirectory(prefix="ab_d511_gate_") as td:
+        staged_root = Path(td).resolve() / "project"
+        _copy_repo_for_patched_check(repo, staged_root)
+        unpatched_gate = _gate_snapshot(staged_root, export_path, "baseline")
+        unpatched_pytest = _run_standalone_pytest(export_path, staged_root)
+        if patched_overrides:
             for rel_s, content in patched_overrides.items():
                 norm_rel = rel_s.strip().replace("\\", "/")
                 dest = (staged_root / norm_rel).resolve()
-                if not dest.is_relative_to(staged_root):
+                if not dest.is_relative_to(staged_root) or ".git" in dest.relative_to(staged_root).as_posix().lower().split("/"):
                     raise ValueError(f"patched override escapes temp copy: {rel_s}")
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_text(content, encoding="utf-8")
+            patched_gate = _gate_snapshot(staged_root, export_path, "candidate")
             patched_pytest = _run_standalone_pytest(export_path, staged_root)
-            patched_gate = _run_repro_pytest(export_path, staged_root)
 
     return {
         "sha256": sha,
+        "file_sha256": hashlib.sha256(export_path.read_bytes()).hexdigest(),
         "zero_imports": zero_imports,
         "standalone_unpatched": unpatched_pytest,
         "ci_gate_unpatched": unpatched_gate,
@@ -1248,9 +1282,14 @@ def aggregate_day511_results(
         # Evaluate acceptance criteria for this target
         has_export = len(export_rows) > 0
         has_guard_fix_export = any(e.get("intent") == "guard_fix" for e in export_rows)
-        has_ci_1_to_0 = any(
+        has_ci_1_to_0 = candidate_fix_summary["verified"] and any(
             e.get("intent") == "guard_fix"
             and e.get("verification")
+            and e.get("test_digest") == e["verification"]["file_sha256"]
+            and e["verification"]["standalone_unpatched"]["returncode"] == 1
+            and (e["verification"].get("standalone_patched_isolated") or {}).get("returncode") == 0
+            and e["verification"]["ci_gate_unpatched"]["repro_exit"] == 1
+            and (e["verification"].get("ci_gate_patched_isolated") or {}).get("repro_exit") == 0
             and (e["verification"].get("ci_gate_unpatched") or {}).get("passed") is False
             and (e["verification"].get("ci_gate_unpatched") or {}).get("returncode") == 1
             and (e["verification"].get("ci_gate_patched_isolated") or {}).get("passed") is True

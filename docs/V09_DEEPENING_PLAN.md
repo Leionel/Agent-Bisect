@@ -123,7 +123,7 @@ flowchart TB
 
 ## 五、外部盲测第 3 仓选型矩阵（实测 L1 扫描支撑）
 
-以下候选仓均来自本地 `../external-projects\` 实测 `intake.scan_repo()` 输出（零 `agentbisect` 导入、全程只读）：
+以下候选仓均来自本地 `..\external-projects\` 实测 `intake.scan_repo()` 输出（零 `agentbisect` 导入、全程只读）：
 
 | 选型角色 | 仓库路径（相对 `Agentbisect-expo/`） | Python 文件数 | 分类 / 框架 | MCP/工具数 | L1 漂移疑点 | 典型缺失依赖（前 5） | 评估建议 |
 | --- | --- | ---: | --- | ---: | ---: | --- | --- |

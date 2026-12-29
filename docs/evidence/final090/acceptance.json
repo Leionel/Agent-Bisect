@@ -1,0 +1,179 @@
+{
+  "version": "0.9.0",
+  "wheel_sha256": "6ff0e9ba651421e2ec4973b091487465de68c85aa279760cc371ef363bcb1fb9",
+  "files_verified": 165,
+  "onboarding": [
+    {
+      "case": "A",
+      "checks": {
+        "clean_install": true,
+        "first_investigation_under_300s": true,
+        "detect": true,
+        "positive_control": true,
+        "source_unchanged": true,
+        "missing_dependency_recovered": true,
+        "independent_pytest": true
+      },
+      "first_investigation_seconds": 7.161,
+      "total_seconds": 15.212,
+      "installer_retries": [],
+      "passed": true
+    },
+    {
+      "case": "B",
+      "checks": {
+        "clean_install": true,
+        "first_investigation_under_300s": true,
+        "detect": true,
+        "positive_control": true,
+        "source_unchanged": true,
+        "missing_dependency_recovered": true,
+        "independent_pytest": true
+      },
+      "first_investigation_seconds": 38.755,
+      "total_seconds": 52.47,
+      "installer_retries": [],
+      "passed": true
+    },
+    {
+      "case": "C",
+      "checks": {
+        "clean_install": true,
+        "first_investigation_under_300s": true,
+        "detect": true,
+        "positive_control": true,
+        "source_unchanged": true,
+        "missing_dependency_recovered": true,
+        "independent_pytest": true
+      },
+      "first_investigation_seconds": 124.995,
+      "total_seconds": 133.891,
+      "installer_retries": [],
+      "passed": true
+    },
+    {
+      "case": "D",
+      "checks": {
+        "clean_install": true,
+        "first_investigation_under_300s": true,
+        "detect": true,
+        "positive_control": true,
+        "source_unchanged": true,
+        "missing_dependency_recovered": true,
+        "independent_pytest": true
+      },
+      "first_investigation_seconds": 26.532,
+      "total_seconds": 33.753,
+      "installer_retries": [],
+      "passed": true
+    }
+  ],
+  "offline_cached": true,
+  "platform": "Windows",
+  "python": "3.12.9",
+  "uv": "uv 0.6.6 (c1a0bb85e 2025-03-12)",
+  "pytest": {
+    "initial_suite": 642,
+    "focused": 37,
+    "overlap": 35,
+    "unique_passed": 644,
+    "collected": 644,
+    "new_cases": [
+      "tests/test_day511_release_gate.py::test_release_requires_full_gate[preserved-tool]",
+      "tests/test_day511_release_gate.py::test_release_requires_full_gate[removed-tool]"
+    ]
+  },
+  "node": {
+    "passed": 22,
+    "failed": 0,
+    "skipped": 0
+  },
+  "installed_gate": [
+    {
+      "stage": "correct",
+      "amounts": {
+        "100": 100,
+        "173": 173
+      },
+      "tested_commit": "cb012026e6263ed92eeb303f2007a9eb063b351d",
+      "release": "allow",
+      "exit": 0,
+      "dirty": false,
+      "pytest_codes": [
+        0,
+        0
+      ]
+    },
+    {
+      "stage": "regression",
+      "amounts": {
+        "100": 115,
+        "173": 188
+      },
+      "tested_commit": "c7c47bfb88725ce5fed8d603daab6d41e96f3eed",
+      "release": "block",
+      "exit": 1,
+      "dirty": false,
+      "pytest_codes": [
+        1,
+        1
+      ]
+    },
+    {
+      "stage": "restored",
+      "amounts": {
+        "100": 100,
+        "173": 173
+      },
+      "tested_commit": "8830af484d91fc384a08a27db614fbc65c1d1f41",
+      "release": "allow",
+      "exit": 0,
+      "dirty": false,
+      "pytest_codes": [
+        0,
+        0
+      ]
+    }
+  ],
+  "sqlite_cli": {
+    "frozen_tree": "3d3e78f91290ca8942da900c75fdd78cc74d05bd",
+    "raw_digest": "82b9ee313cc0dbbb65827f2ea26f0708d0aca39acf21fe2712a0c906993a1cb5",
+    "lf_digest": "cb5d9111806169649839064ff9256a3c94efe7089c971fd2d5fa0cc18b8fe5d1",
+    "original_unchanged": true,
+    "steps": [
+      {
+        "label": "original",
+        "exit": 1,
+        "pytest": [
+          1
+        ],
+        "breaking_count": 0,
+        "verdict": "block",
+        "commit": "1d1e0832998cab0365a6edfbea8c3ee94eacfb5d",
+        "tree": "0bcbd6c380917e5e414c97c916bf865823545de9"
+      },
+      {
+        "label": "patched",
+        "exit": 1,
+        "pytest": [
+          0
+        ],
+        "breaking_count": 6,
+        "verdict": "block",
+        "commit": "ce4fa9767296e189684a035cd1e6cea1e62c06f3",
+        "tree": "8c1bc57958a68e0de4bf0fadd3034c3facf4f62d"
+      },
+      {
+        "label": "reverted",
+        "exit": 1,
+        "pytest": [
+          1
+        ],
+        "breaking_count": 0,
+        "verdict": "block",
+        "commit": "51a37eadbd3577f8454ee9ad35623f008ec7b20e",
+        "tree": "0bcbd6c380917e5e414c97c916bf865823545de9"
+      }
+    ]
+  }
+}

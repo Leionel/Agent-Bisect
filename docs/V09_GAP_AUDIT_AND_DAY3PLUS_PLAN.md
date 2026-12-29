@@ -168,7 +168,7 @@
   - `docs/ECOSYSTEM_CONTRIBUTION.md` 仍停在 `244 passed / 9 工具 / 5 文件 SwarmSkill`，实盘 `counterfactual-bug-hunt/` 已有 **8 个**文件；
   - `docs/V09_DEEPENING_PLAN.md:68` 写 `tests/fixtures/mini_mcptox/`，按 §1.2 #3 落盘或改文案；
   - `SKILL.md:73` 写 `"9 个工具"`，改为 `"12 个工具"`。
-- [ ] **录屏脱敏**：遮蔽或替换本机路径（`<用户目录>`、`<竞赛目录>`）与任何密钥环境变量。
+- [ ] **录屏脱敏**：遮蔽或替换本机路径（如用户主目录与工作目录）与任何密钥环境变量。
 
 ### Day 7（24h 纯封板红线）
 - [ ] 核查 `pyproject.toml` `package-data` 是否完整打入新增 YAML / MD / DNA / 前端资源。

@@ -14,7 +14,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from agentbisect.sanitize import sanitize_payload, scan_for_secrets  # noqa: E402
+from agentbisect.sanitize import sanitize_text, scan_for_secrets  # noqa: E402
 
 # Separate request slots; an existing reservation is never sent a second time.
 LIMITS = {"t1": (3, 13), "t2": (12, 3), "t4": (10, 1)}
@@ -44,16 +44,40 @@ def rate(hits, n):
     }
 
 
-def clean(payload):
-    payload, _ = sanitize_payload(payload, workspace_root=ROOT.parent)
+_SECRET_FIELD = re.compile(r"(?i)(?:[a-z0-9_]+_)?(?:api_?key|password|access_token|secret)")
 
+
+def _unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate field in serialized history")
+    return result
+
+
+def clean(payload):
     def scrub(obj):
         if isinstance(obj, dict):
-            return {scrub(k): scrub(v) for k, v in obj.items()}
-        if isinstance(obj, list):
+            return {
+                scrub(str(k)): "<REDACTED>" if isinstance(v, str) and _SECRET_FIELD.fullmatch(str(k))
+                else scrub(v)
+                for k, v in obj.items()
+            }
+        if isinstance(obj, (list, tuple)):
             return [scrub(x) for x in obj]
         if not isinstance(obj, str):
             return obj
+        # Tool arguments and results may be JSON strings inside the chat payload.
+        # Decode before path matching so an escaped newline after a one-letter
+        # Python variable cannot be mistaken for a Windows drive prefix.
+        if obj.lstrip().startswith(("{", "[")):
+            try:
+                nested = json.loads(obj, object_pairs_hook=_unique_fields)
+            except json.JSONDecodeError:
+                pass  # Plain text or incomplete JSON still needs redaction.
+            else:
+                cleaned = scrub(nested)
+                return obj if cleaned == nested else json.dumps(cleaned, ensure_ascii=False)
+        obj, _ = sanitize_text(obj, workspace_root=ROOT.parent)
         obj = re.sub(
             r'(?i)(?<![a-z])[a-z]:[\\/][^\s"<>]*|/(?:tmp|private/tmp|mnt|opt|home|Users)/[^\s"<>]*',
             "<LOCAL_PATH>",

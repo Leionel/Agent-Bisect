@@ -4,6 +4,7 @@ unified postmortem entry) and SwarmSkill 0.8.0 validator compliance (0 warnings,
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -21,9 +22,11 @@ from agentbisect.regression_suite import build_postmortem_markdown
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SKILL_DIR = REPO_ROOT / "src" / "agentbisect" / "skills" / "counterfactual-bug-hunt"
-VALIDATOR_SCRIPT = Path(
-    r"..\evidence\1223\swarm\jiuwenswarm\resources\agent\workspace"
-    r"\skills\workswarm-builtin\references\capabilities\swarmskill-creator\scripts\validate_swarmskill.py"
+_HOST = Path(os.environ.get("AGENTBISECT_SWARM_ROOT") or REPO_ROOT.parent / "evidence" / "1223")
+VALIDATOR_SCRIPT = (
+    (_HOST / "swarm" if (_HOST / "swarm").is_dir() else _HOST)
+    / "jiuwenswarm/resources/agent/workspace/skills/workswarm-builtin"
+    / "references/capabilities/swarmskill-creator/scripts/validate_swarmskill.py"
 )
 
 

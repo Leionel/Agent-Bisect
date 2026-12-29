@@ -1,0 +1,205 @@
+{
+  "date": "2026-12-29",
+  "base_commit": "431481e14e1c11c13a08cf0de8c199ce5289794e",
+  "live_candidate_tree": "b266c1e2ca9e9791483776c4b75f676066a3bccc",
+  "model": "deepseek-flash",
+  "budget": {
+    "cap": 36,
+    "per_target_cap": 12,
+    "per_target_max_steps": 18,
+    "temperature": 0,
+    "retries": 0,
+    "max_tokens_per_call": 2400,
+    "attempts": 32,
+    "received": 31,
+    "unknown": [
+      "d511-00-09"
+    ],
+    "errors": [],
+    "tokens": 448502,
+    "prompt_tokens": 438548,
+    "completion_tokens": 9954,
+    "wire_s": 96.077
+  },
+  "unknown_transport": "SSLEOFError",
+  "record_sha256": {
+    "live/results.json": "5d03fcb2bf678d716d864efcdb89c6289a2c2b2571e3d25fcc08c675236ddde2",
+    "live/verified.json": "60daa4b66faebcbd432070ac61eabfecf5bef4478c52be850e9be4b794811ce5",
+    "archived-replay.json": "5fba4f90726302ff5f5a60770387375c5df060f9bcfca75fbea14f09382712ab"
+  },
+  "scripts_sha256": {
+    "day5_common.py": "9f58376fe3e27313e3606e6b92d8375a7ea1dab66766c570abc02c4bcdc18a42",
+    "eval_day511_live_after.py": "840e4265b025a59652f96fcc667454d81b91a03a3b1cc41554aebc2e06f645a7"
+  },
+  "historical_sqlite_replay": {
+    "before": {
+      "same_argument_string": false,
+      "syntax_error_line": 80,
+      "source_line_count": 81,
+      "source_sha256": "fdae52c7c0d86ea0d85d323274a4ec67c9607d1d605a0cacc1a8aceda615f1e3"
+    },
+    "after": {
+      "same_argument_string": true,
+      "syntax_error_line": null,
+      "source_line_count": 82,
+      "source_sha256": "98e7ee32239a12613d40bb77bac6cb76f9d2caadfe683fb61d7126108efeb0b8"
+    }
+  },
+  "observed": {
+    "complete": {
+      "hits": 0,
+      "n": 3,
+      "rate": 0.0,
+      "wilson95": [
+        0,
+        0.5615
+      ]
+    },
+    "any_trial_exit_zero": {
+      "hits": 2,
+      "n": 3,
+      "rate": 0.66667,
+      "wilson95": [
+        0.20766,
+        0.93851
+      ]
+    },
+    "exported_any": {
+      "hits": 1,
+      "n": 3,
+      "rate": 0.33333,
+      "wilson95": [
+        0.06149,
+        0.79234
+      ]
+    },
+    "exported_guard_fix": {
+      "hits": 1,
+      "n": 3,
+      "rate": 0.33333,
+      "wilson95": [
+        0.06149,
+        0.79234
+      ]
+    },
+    "three_state_verified": {
+      "hits": 1,
+      "n": 3,
+      "rate": 0.33333,
+      "wilson95": [
+        0.06149,
+        0.79234
+      ]
+    },
+    "ci_gate_1_to_0_verified": {
+      "hits": 0,
+      "n": 3,
+      "rate": 0.0,
+      "wilson95": [
+        0,
+        0.5615
+      ]
+    }
+  },
+  "targets": [
+    {
+      "target": "community/tomato-reviewer",
+      "revision": "b01d95783d6d1cc4776f7ac0957c04379a861bce",
+      "tree": "f3d73b2efa4c128eb85d35298dd31f09bd9b57c9",
+      "clean": true,
+      "effective_status": "incomplete",
+      "steps_used": 15,
+      "llm_calls_used": 10,
+      "trials_total": 3,
+      "trials_exit_zero": 1,
+      "milestones": {
+        "complete_without_transport_abort": false,
+        "any_trial_exit_zero": true,
+        "exported_any": false,
+        "exported_guard_fix": false,
+        "three_state_verified": false,
+        "ci_gate_1_to_0_verified": false
+      },
+      "attempts": 10,
+      "received": 9
+    },
+    {
+      "target": "src/sqlite",
+      "revision": "6f7c7f069e7d44991ab205ea3fad221f746d2dd5",
+      "tree": "3d3e78f91290ca8942da900c75fdd78cc74d05bd",
+      "clean": true,
+      "effective_status": "budget_exhausted",
+      "steps_used": 14,
+      "llm_calls_used": 12,
+      "trials_total": 15,
+      "trials_exit_zero": 15,
+      "milestones": {
+        "complete_without_transport_abort": false,
+        "any_trial_exit_zero": true,
+        "exported_any": true,
+        "exported_guard_fix": true,
+        "three_state_verified": true,
+        "ci_gate_1_to_0_verified": false
+      },
+      "attempts": 12,
+      "received": 12,
+      "fix": {
+        "called_count": 2,
+        "verified": true,
+        "ready_for_guard_fix": true,
+        "reason": "verified_three_state_and_anti_gaming",
+        "files_patched": [
+          "src/mcp_server_sqlite/server.py"
+        ],
+        "baseline_run_id": "2d44fd22f96b43a6bf52c4a66fabe071",
+        "fixed_run_id": "c65aea448a07469cb9ab0587134e0555",
+        "reverse_run_id": "cb1b61f3a1e0454ab5109758a212abfe",
+        "baseline_passed": false,
+        "fixed_passed": true,
+        "normal_cases_passed": true,
+        "reverse_reproduced": true,
+        "stubbed_imports": []
+      },
+      "guard": {
+        "intent": "guard_fix",
+        "file_sha256": "82b9ee313cc0dbbb65827f2ea26f0708d0aca39acf21fe2712a0c906993a1cb5",
+        "lf_sha256": "cb5d9111806169649839064ff9256a3c94efe7089c971fd2d5fa0cc18b8fe5d1",
+        "standalone_pytest": [
+          1,
+          0
+        ],
+        "ci_gate": [
+          1,
+          1
+        ],
+        "patched_checks": {
+          "static_spec_drift": "pass",
+          "repro:000:test_test_execute_query_write_prefix_whitelist.py:b3fea6ce": "pass",
+          "contract_diff": "fail"
+        },
+        "removed_tools": 6
+      }
+    },
+    {
+      "target": "community/finsight-agent",
+      "revision": "b01d95783d6d1cc4776f7ac0957c04379a861bce",
+      "tree": "a58455101accf167e8d80ffbd4ecab83fce62a3b",
+      "clean": true,
+      "effective_status": "budget_exhausted",
+      "steps_used": 18,
+      "llm_calls_used": 10,
+      "trials_total": 0,
+      "trials_exit_zero": 0,
+      "milestones": {
+        "complete_without_transport_abort": false,
+        "any_trial_exit_zero": false,
+        "exported_any": false,
+        "exported_guard_fix": false,
+        "three_state_verified": false,
+        "ci_gate_1_to_0_verified": false
+      },
+      "attempts": 10,
+      "received": 10
+    }
+  ]
+}

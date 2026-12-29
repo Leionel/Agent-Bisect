@@ -60,9 +60,9 @@ evidence/phase2/external_benchmark/<slug>/
 ### 离线预检（零模型费用，先验证流程与冻结信息）
 
 ```powershell
-Set-Location .
+# 在仓库根目录执行。外部项目示例存放在同级的 external-projects 目录。
 .\.venv\Scripts\python.exe scripts\run_external_benchmark.py `
-  --repo ../external-projects\mcp-servers\src\sqlite `
+  --repo ..\external-projects\mcp-servers\src\sqlite `
   --slug mcp-server-sqlite `
   --output ..\evidence\phase2\external_benchmark\mcp-server-sqlite `
   --mode offline
@@ -74,14 +74,14 @@ Set-Location .
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\run_external_benchmark.py `
-  --repo ../external-projects\mcp-servers\src\sqlite `
+  --repo ..\external-projects\mcp-servers\src\sqlite `
   --slug mcp-server-sqlite-live `
   --output ..\evidence\phase2\external_benchmark\mcp-server-sqlite-live `
   --mode live --confirm-live `
   --provider openai --max-llm-calls 8 --max-steps 12
 
 .\.venv\Scripts\python.exe scripts\run_external_benchmark.py `
-  --repo ../external-projects\openjiuwen-agent-store\community\tomato-reviewer `
+  --repo ..\external-projects\openjiuwen-agent-store\community\tomato-reviewer `
   --slug tomato-reviewer-live `
   --output ..\evidence\phase2\external_benchmark\tomato-reviewer-live `
   --mode live --confirm-live `

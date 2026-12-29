@@ -1,0 +1,2116 @@
+{
+  "files": 294,
+  "lines": 84676,
+  "effective": 75687,
+  "groups": {
+    "src": {
+      "files": 127,
+      "lines": 50095,
+      "effective": 45854
+    },
+    "plugins": {
+      "files": 7,
+      "lines": 867,
+      "effective": 755
+    },
+    "tests": {
+      "files": 100,
+      "lines": 21830,
+      "effective": 18464
+    },
+    "tools": {
+      "files": 6,
+      "lines": 1701,
+      "effective": 1523
+    },
+    "scripts": {
+      "files": 22,
+      "lines": 7744,
+      "effective": 6990
+    },
+    "examples": {
+      "files": 32,
+      "lines": 2439,
+      "effective": 2101
+    },
+    "hub": {
+      "files": 0,
+      "lines": 0,
+      "effective": 0
+    }
+  },
+  "sources": [
+    {
+      "path": "src/agentbisect/__init__.py",
+      "sha256_lf": "6cf84f635e36d4555c13edc9b096157c37e538e136bfc7bd0d4f8ca72493326f",
+      "lines": 4,
+      "effective": 3,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/__main__.py",
+      "sha256_lf": "6905bc54c83f321fc6daca43e349b77e7bf8f5ef1b1ee9f5ca98786cdb40a0dd",
+      "lines": 1224,
+      "effective": 1175,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/a2a_audit.py",
+      "sha256_lf": "e766b7af936266e3b5c225ce83768c5cb40ae1a0c047224f85ab69224a9d1cda",
+      "lines": 757,
+      "effective": 666,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/ablation.py",
+      "sha256_lf": "a36cff0e4064cec74fee10876839d6885b8d8a71a9fc2429c4815fd9d9e179e3",
+      "lines": 80,
+      "effective": 69,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/advisor.py",
+      "sha256_lf": "e0027d384d5c53d63df8c4626d8c7e8df82f4d3398d85dee10621212bed52607",
+      "lines": 375,
+      "effective": 339,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/advisor_runner.py",
+      "sha256_lf": "c40fd645e9554ea97c7cc51777625666b312374d6c5680c2132f476c1a09b5aa",
+      "lines": 119,
+      "effective": 108,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/agent.py",
+      "sha256_lf": "9c04fd4fb6c0b955641ada7631ec94762bc8720698050e38adf98f41fc67acbb",
+      "lines": 266,
+      "effective": 238,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/anti_gaming.py",
+      "sha256_lf": "d41ccf4d77a6f2bb90c33020f93ebb1a201abc6330882ffa97663d84d18d08e3",
+      "lines": 1152,
+      "effective": 1018,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/artifacts.py",
+      "sha256_lf": "dad587c7f38d964074e6b0fbc69ec3e051c83d220d1c872e7045931ba3910ce1",
+      "lines": 469,
+      "effective": 419,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/assistant.py",
+      "sha256_lf": "46f921ef040dc951e1acbed52512247ad767927c23408b321e872b54b6bdfe63",
+      "lines": 86,
+      "effective": 73,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/auto_harness.py",
+      "sha256_lf": "fb58687056fe92d34f50890f442fa735c6a3195b61be722b2ea4229330410a9e",
+      "lines": 224,
+      "effective": 201,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/auto_stub.py",
+      "sha256_lf": "954f8f8be6fcdd7bea5e8ac477bc4697d77a6501b530e2cd66309d1506faf699",
+      "lines": 546,
+      "effective": 457,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/behavior_memory.py",
+      "sha256_lf": "31cfd53841de16a6cdbe0d0578e27783200705cf58633b7c60b21604664cd968",
+      "lines": 354,
+      "effective": 320,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/bisect_git.py",
+      "sha256_lf": "16a37f99b000b335427c2d2aa4eb02cd6109c46e424765984b28c815cf1c354b",
+      "lines": 323,
+      "effective": 292,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/bundle.py",
+      "sha256_lf": "29e2176b95ef5bccd01ae9358cda1c860730d26910619297a8b1d283e153b16f",
+      "lines": 230,
+      "effective": 205,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/causal_dag.py",
+      "sha256_lf": "eeecd3b7a4280bf88099f0f7ab9019a89b88bb15e862492a6867856ab02f6412",
+      "lines": 739,
+      "effective": 642,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/causal_roles.py",
+      "sha256_lf": "07b94e1058482aaec60ae381dd70c9214e9583602dd2755b85c487f949b6f78b",
+      "lines": 298,
+      "effective": 263,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/chaos.py",
+      "sha256_lf": "b0858ec292941d674159251b6bb1c13fc22ce6a1024d287c2d8d0b6f82184fb1",
+      "lines": 276,
+      "effective": 253,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/checkpoint.py",
+      "sha256_lf": "2c44f8692c937b6992785d3a723eb109d863445cb27f610e973c74fbc2b68017",
+      "lines": 267,
+      "effective": 222,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/checkpoint_fork.py",
+      "sha256_lf": "b5b5cf6b0999f1925ea2c8f9cae5769e5d395a5968cbf7f15412d376bd5aa3ae",
+      "lines": 120,
+      "effective": 109,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/checks.py",
+      "sha256_lf": "d75cbd899d1ff4f1b41982e1a1e0d454653a6e3ee8db4e83b008164b91689892",
+      "lines": 309,
+      "effective": 266,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/ci_gate.py",
+      "sha256_lf": "131cc3b2b623f9c566dbc961b5c3d7e7b933228e36f4bd6928a52d924ed2c037",
+      "lines": 1068,
+      "effective": 984,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/code_compete.py",
+      "sha256_lf": "7a32ad1b0ed7c3008ed6b2e586e59e551b7a7b5691057711335db591ce38fc67",
+      "lines": 124,
+      "effective": 111,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/compete.py",
+      "sha256_lf": "1d208cbe0041c892146ce16903a16857d5d35294b22ce7d2218b8e0b2099f7d6",
+      "lines": 246,
+      "effective": 227,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/connector.py",
+      "sha256_lf": "e8e2475fd0f31a14c6ef5b9cfb8d8adaecff41d0fa16b3ecd131a59b91bfa79f",
+      "lines": 786,
+      "effective": 722,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/contract_diff.py",
+      "sha256_lf": "8a18c15a137091c2f4e7218a2bb3d7f9b7bbb94d20385669e045a1c545723218",
+      "lines": 238,
+      "effective": 210,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/custom_lab.py",
+      "sha256_lf": "551cddc60d879c3d6b2e2e3a85b29bfa96d4db1a50a1b74b872acc0f7f22e12b",
+      "lines": 209,
+      "effective": 184,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/demo.py",
+      "sha256_lf": "449ae944113c7bff4f6a5c710886aa826f2dd26c31b98a079f1121ac277f10a8",
+      "lines": 100,
+      "effective": 91,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/diagnose.py",
+      "sha256_lf": "6fe2f5c52e0f7a44ad957b700f7db59cc3aec0dce14a8f5a89f61e700c70f9e6",
+      "lines": 624,
+      "effective": 561,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/disagreement.py",
+      "sha256_lf": "482c599edfba674421691ba9fe89fa41f20047a25b7c7b2e8669294e3394c14d",
+      "lines": 585,
+      "effective": 515,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/evolution_gate.py",
+      "sha256_lf": "ff7b35bd90731383474187cc2c8a902cc7db3741f7947d6dee09e651a2d67dc6",
+      "lines": 383,
+      "effective": 353,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/excel.py",
+      "sha256_lf": "ebcf53ffdb32b675795f96255fcd55b88c27418e2a8fc3f565d94ec649b9a291",
+      "lines": 62,
+      "effective": 55,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/experiment_planner.py",
+      "sha256_lf": "0c6e9ea7b670d94abbcc054a5a94d8b9643714558a760b900dba0e2c95001573",
+      "lines": 841,
+      "effective": 753,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/export_checks.py",
+      "sha256_lf": "920b077b9f88270f500c0321a8d4a09c2bc72fac34b21456e55ee3a9a7332016",
+      "lines": 109,
+      "effective": 100,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/folder_picker.py",
+      "sha256_lf": "b2a2917631a3b81ab452dc4bffc56f9340d8ea3d3c5455d82ab495429ef6093d",
+      "lines": 42,
+      "effective": 35,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/folder_snapshots.py",
+      "sha256_lf": "572de8d0b7663a5e09e6591daf4d247ba7e85af0c3c3e3108dd8321b9eb6be81",
+      "lines": 261,
+      "effective": 225,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/handoff.py",
+      "sha256_lf": "df14d39159d8124d6b571793181fcae8dd06fcfc9568aeed3443036ca1d86bf2",
+      "lines": 200,
+      "effective": 169,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/handoff_view.py",
+      "sha256_lf": "85960adae5b2510945d3b35f686a74d31b19f35e12f62d80b09cf39f068c6044",
+      "lines": 63,
+      "effective": 61,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/incident_dna.py",
+      "sha256_lf": "079be82fa2f6ac5ffc2ecbeb70210a67cafab671da978ef61b3b92db81a03b28",
+      "lines": 1056,
+      "effective": 937,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/inject/__init__.py",
+      "sha256_lf": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lines": 0,
+      "effective": 0,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/inject/sitecustomize.py",
+      "sha256_lf": "be72fffe5f5a6bbb5d79c48804349f045b747b916573d06ba13334c24152cefc",
+      "lines": 195,
+      "effective": 158,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/intake.py",
+      "sha256_lf": "9edad70d1f1bc2915e280d481b2b29895adae4605ba738e8639dc943907e1033",
+      "lines": 1199,
+      "effective": 1097,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/investigate.py",
+      "sha256_lf": "bf7cb3033e4f4c8fdf27bf125e445b62845aff8c28748a2943032a1c765d83e3",
+      "lines": 234,
+      "effective": 213,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/investigator.py",
+      "sha256_lf": "753ab06f936c06cce01db2f1b0e6aa108a5e2466447d4eb6602f2619639cf344",
+      "lines": 2101,
+      "effective": 1965,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/jiuwen.py",
+      "sha256_lf": "48cec8b355978fa8f8aafa8abe4b8b68c6b892def543dd7a372f0e2c0a918935",
+      "lines": 145,
+      "effective": 123,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/judge.py",
+      "sha256_lf": "644f02c95185bfe836a7c7f4500c324f7f0115307c6a131165706741c1a93f43",
+      "lines": 142,
+      "effective": 124,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/lab_callbacks.py",
+      "sha256_lf": "41bfb1def264e0475432386876adbfca28facb55e390d16259578ababa5194c9",
+      "lines": 165,
+      "effective": 142,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/lineage.py",
+      "sha256_lf": "0678ef530609d57045aded3087a79c23486cf1570d68790b64d5731c9fff303c",
+      "lines": 172,
+      "effective": 155,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/mcp_audit.py",
+      "sha256_lf": "fe0a74b83a419ce9f9773f4525e5764d4e5a3dc776bb84e98b4f2c6a0fa2ea8c",
+      "lines": 561,
+      "effective": 493,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/mcp_proxy.py",
+      "sha256_lf": "097a2f187e3c692e58a7692534ddacb382e328f48e5a5006d583f229f29cafb3",
+      "lines": 938,
+      "effective": 854,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/mcptox_bench.py",
+      "sha256_lf": "96aeb54f277fe5bfc85415079498880031f9ff19a64939437e01e7f4853b0da7",
+      "lines": 461,
+      "effective": 423,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/memory_guard.py",
+      "sha256_lf": "e434beb63fc0b51396b6b68753a21f5e77018913ba94474ce2f83d5e76bf95c9",
+      "lines": 1549,
+      "effective": 1402,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/memory_lab.py",
+      "sha256_lf": "9f35a22ea34d25e52579bdaac82b0c2be626439bff78f919f92afb6578959d11",
+      "lines": 101,
+      "effective": 87,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/migration_radar.py",
+      "sha256_lf": "0f3dbb358fb36d94a1d08d814a3970e1bb400f0a812ea900cd9cf55213fbe345",
+      "lines": 658,
+      "effective": 602,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/minimizer.py",
+      "sha256_lf": "011b84f08b7454d09589124f983e35876abcff9e0bea8dec28bf6cab2ce47f85",
+      "lines": 1124,
+      "effective": 993,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/minimizer_replay.py",
+      "sha256_lf": "467bf3a2a47c64f7cdaba726c6698751afae797aca9f2f9f3b0bbf1d561d90cd",
+      "lines": 223,
+      "effective": 203,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/office.py",
+      "sha256_lf": "0d957084a485024dc8cde76e16d6f8b006efcb36509180a0e103447f042d9ba4",
+      "lines": 250,
+      "effective": 225,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/offline.py",
+      "sha256_lf": "19617136bec5cad229d00f2aee9b3238e7cee7985e3185ee0931d110a71b0e63",
+      "lines": 43,
+      "effective": 37,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/operators.py",
+      "sha256_lf": "38a758d6d201978e8d5366ab82adf5272d4b31cec8fc7d7fce698a0709f49d98",
+      "lines": 309,
+      "effective": 272,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/otel_adapter.py",
+      "sha256_lf": "15710811c2f4c8a4bb45a3394f47c6d44f80bced1fd76de315e807afcd04289a",
+      "lines": 519,
+      "effective": 459,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/parts.py",
+      "sha256_lf": "32ae5d886954f04a7b80464be2e0ca6a1ac8cf401e2f6322e6d68d4951c36398",
+      "lines": 205,
+      "effective": 184,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/patch_compete.py",
+      "sha256_lf": "a55ef4e342de6789cebf71f83a5ca3363c11a1979e44c1a76989fff02cc134f0",
+      "lines": 756,
+      "effective": 687,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/pipeline.py",
+      "sha256_lf": "adba7af4e7cc6ac7510ee02478e19a25a34efb2657fd142a59a4fa6cebdd1f57",
+      "lines": 578,
+      "effective": 515,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/policy.py",
+      "sha256_lf": "1d2cbb3bbae43285c207029014d2646bcc0af2a56b7addf3385818640a699682",
+      "lines": 111,
+      "effective": 96,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/postmortem.py",
+      "sha256_lf": "cd29836087cfb4b7a9f509331d5858f7f424eece83d90dab87a8db5bb102afac",
+      "lines": 544,
+      "effective": 499,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/preflight.py",
+      "sha256_lf": "15bb02f58f5856a1998899ad7748b6688522b14e2c5526d469eb30bcc41914e4",
+      "lines": 81,
+      "effective": 68,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/protection.py",
+      "sha256_lf": "b01f894c5f4ebeaf3ca7f0a2af541db964b7db7be425e0c9e33443cb0353482c",
+      "lines": 83,
+      "effective": 76,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/provenance.py",
+      "sha256_lf": "96ea2a3b1d7092b70d36c8c623340ae6044ac67115400f0817ede3b37a77f778",
+      "lines": 375,
+      "effective": 326,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/rail.py",
+      "sha256_lf": "fc2cf402b241a63db27e7c8a61de50ebe35a7fbe4c697bc58e2c35f42b662820",
+      "lines": 596,
+      "effective": 546,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/regression_suite.py",
+      "sha256_lf": "87fca78c014f6c367458b050fa239e3e26367afe85dfed033312f3b1b85437cc",
+      "lines": 174,
+      "effective": 156,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/relay.py",
+      "sha256_lf": "9e9ac7b375bcc9639c5b37e33e105509a54b15582f9afa59a7f1b1180e8075a4",
+      "lines": 70,
+      "effective": 60,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/replay.py",
+      "sha256_lf": "99bf0bc970c4462c3f46198a51bd635d15d9b900df402a1314cad65e9fa6b0af",
+      "lines": 206,
+      "effective": 179,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/report.html",
+      "sha256_lf": "356d4bb1dd86efc3dd7a6cd52ca84683a05fb7e2a40da3fb6e8dbfc54e300c1a",
+      "lines": 120,
+      "effective": 120,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/report.py",
+      "sha256_lf": "d2f096574ca0365b1c20387f43c7fdf876b034953e8ca4e48401a9b84b0e4cdc",
+      "lines": 33,
+      "effective": 30,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/repro_export.py",
+      "sha256_lf": "64a40943be7943046fdb65287e73c3fcb0d84ab438aac446a6ebe7ffac22112b",
+      "lines": 603,
+      "effective": 540,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/review.html",
+      "sha256_lf": "ed59e449b3ef174251f12a43d8f7bcd05acec977209dd411bbbf0be4499e850b",
+      "lines": 107,
+      "effective": 107,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/review.py",
+      "sha256_lf": "aafdaaa462fa06b0b7058f75a788203c51f7df2bee1e2014dfbf8b6600e48b11",
+      "lines": 16,
+      "effective": 14,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/runner.py",
+      "sha256_lf": "e38b6113b020b7ac402ce390c583bf14f3cda82776fc15a16bac57175dbca9f2",
+      "lines": 159,
+      "effective": 141,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/runs.py",
+      "sha256_lf": "877071cd70be2239671cc67f8ec9cb6efec360acaa0c8c313ae463c2fd8465ff",
+      "lines": 615,
+      "effective": 556,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/sandbox.py",
+      "sha256_lf": "bd8c8e4918e1ccc673d2b09a364be429fb89cd18f3b70ad1bfc54ac87c40b5d9",
+      "lines": 220,
+      "effective": 191,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/sanitize.py",
+      "sha256_lf": "c7467ef5fef29d6095b25de1fe0482336592cc95c0c19a13ba7f645d012bfb3c",
+      "lines": 255,
+      "effective": 227,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/sdk.py",
+      "sha256_lf": "0c4be85ccba1698fb9a9b7d9ce7e7084a3157973e65524ec18d1dece61d0d3b9",
+      "lines": 329,
+      "effective": 323,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/security_utils.py",
+      "sha256_lf": "aac197d359136787980223536952475868ee8bdf2bd1d4d22d73cf9a4a86dcb2",
+      "lines": 295,
+      "effective": 259,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/shadow_replay.py",
+      "sha256_lf": "9d5ae5f88248f9eecbfe6afaf1ff05e5ecafe7d43cbc65ca72601b6a2bf19298",
+      "lines": 348,
+      "effective": 307,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/staging.py",
+      "sha256_lf": "2f7b8a6e89bb646e17a6011059a9a1c6292452039b4c3281fd253470a058d3f7",
+      "lines": 155,
+      "effective": 137,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/step_bisect.py",
+      "sha256_lf": "5fc4ab95207945644d3b035d68e0895d41a2b7bfe5153e9fa78dc2b495053028",
+      "lines": 994,
+      "effective": 888,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/swarm_bridge.py",
+      "sha256_lf": "5d6c6876b76dbbb5c09488c0776854613f9b641041aade4699ffd413b85b15e4",
+      "lines": 1007,
+      "effective": 906,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/swarm_incident.py",
+      "sha256_lf": "3cf0fa1e89e8bd9b160d089bc1ab6ada27735c86973b7bf3a5fdaa4da302a1b1",
+      "lines": 147,
+      "effective": 130,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/task.py",
+      "sha256_lf": "4292127299bb130e271a0874d3542166a98f33f1b7532d495e2caecff23cfbd2",
+      "lines": 167,
+      "effective": 157,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/trace.py",
+      "sha256_lf": "ce4d6eacf8f3775e527269187006b8b9722ff77bb8a6ab21b99a5b8efbf76e0a",
+      "lines": 302,
+      "effective": 276,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/tracking.py",
+      "sha256_lf": "f59e40caccc020f7dc1d14d70be52c936ad75a7095063d953d76daa44545513f",
+      "lines": 456,
+      "effective": 422,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/upstream.py",
+      "sha256_lf": "344f5351e7fabeb358f23cb5f9b347e77816b9a404404db2efa4f14d514d9ad7",
+      "lines": 94,
+      "effective": 84,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/agent-plan.js",
+      "sha256_lf": "1ebcb22c58cf13d6df9bfbd1a22b586201bcc5c7b6c4b09811b10f7009f20021",
+      "lines": 137,
+      "effective": 133,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/app.css",
+      "sha256_lf": "9831b73e574facc850960e608e093f9f513edcc7e3391a4136d704465bd81d91",
+      "lines": 746,
+      "effective": 737,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/app.js",
+      "sha256_lf": "bac8797a7d351dc885370a05533e5bb1a375aa85ef670aea55dc3b3b2d91a739",
+      "lines": 575,
+      "effective": 572,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/command_palette.js",
+      "sha256_lf": "671ea0020b7517b2e3a723e7f38074fb3f5373798b3364477cf708d1f9b19038",
+      "lines": 244,
+      "effective": 232,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/connect.css",
+      "sha256_lf": "2b02f13224696c58fcf42a12a2d106187277c201c88413b4a1ead43c1ea224c4",
+      "lines": 907,
+      "effective": 861,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/conversation.js",
+      "sha256_lf": "1770463ef5b6e3d5faec2b6b4e9a3ddaa75e2d3241dfe22ad0d5bb6c5a8e0cf6",
+      "lines": 89,
+      "effective": 88,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/evolution_gate_panel.js",
+      "sha256_lf": "1fefc039b59d227d460a4a41ccb5a94a53ab6947d9e2024f1ad99ec094724dc2",
+      "lines": 148,
+      "effective": 136,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/forensics.css",
+      "sha256_lf": "07e3e696c8d35be66026c99f4cffd865ea9b040ee16deecd8920145fa114c146",
+      "lines": 177,
+      "effective": 177,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/forensics.js",
+      "sha256_lf": "9504740f55430eda6d539a2d86047cd0f6116e3b47420274ebe8b484902c74fa",
+      "lines": 613,
+      "effective": 590,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/guide.css",
+      "sha256_lf": "75d8d0f32457136e23f7e485fabcf15749627190c73973ddc320cbeb6a61e32f",
+      "lines": 129,
+      "effective": 128,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/guide.js",
+      "sha256_lf": "204e7718b69e947ee981132ed7ab79e7b17536e2e43c10edfe444d789aa980b7",
+      "lines": 366,
+      "effective": 355,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/icons.js",
+      "sha256_lf": "a8acfbfc332550fb5a4aa21a3d0e0c5988f26e3a51b17fbb0b64b4888f335cf4",
+      "lines": 26,
+      "effective": 26,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/index.html",
+      "sha256_lf": "7926a560c888f0cc349223cf80c792e6b899302abfbd51c775df69209ed476a1",
+      "lines": 23,
+      "effective": 23,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/investigation.js",
+      "sha256_lf": "d1491534625b4bf2f5b61ff8ab66c76ce8f9e06c2cd759e600e6a75206eeb100",
+      "lines": 180,
+      "effective": 178,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/investigator_panel.js",
+      "sha256_lf": "1ba594395f430f28e56bbc92f7e58db96f058e653114fadf577287eade7424bf",
+      "lines": 857,
+      "effective": 822,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/labs.css",
+      "sha256_lf": "b1e174f370e68b170ac537e0c719b0dbad250e810a9db561a4a0342255c0a8e2",
+      "lines": 53,
+      "effective": 53,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/labs.js",
+      "sha256_lf": "96b521d96016f3a5e23c9591b1c7b6614a7b985eead691b3e5e73aad94b13371",
+      "lines": 138,
+      "effective": 133,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/minimizer.js",
+      "sha256_lf": "27469d611e48145ccbf45acd3d34fe6311f643696ddb576d1e4fd17bcfa5c2c5",
+      "lines": 182,
+      "effective": 177,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/model.js",
+      "sha256_lf": "6f0f8739f72cb7c776b4e69208af765e4954d39d4b2d6898969406e7ea7d4c4b",
+      "lines": 64,
+      "effective": 64,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/patch_compete_panel.js",
+      "sha256_lf": "0792e90ef1a7e87442f974f7e81274f0e18b90e31de713a9ad3c250e0b9e3f8e",
+      "lines": 415,
+      "effective": 397,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/preflight.js",
+      "sha256_lf": "0ad64bfdb65bf0a22a5e271d62afea279a898ace4c1f074950e30a922fd78f3a",
+      "lines": 133,
+      "effective": 128,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/protection.js",
+      "sha256_lf": "39ecec2c3659cd7ac7c601f32ae9da4b71988b7512316d2e879a71d61ad407ae",
+      "lines": 83,
+      "effective": 79,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/relay.js",
+      "sha256_lf": "3920b52c09237867b34df73d6116c21aabae56dca0c93d21cb9a1541468f9810",
+      "lines": 162,
+      "effective": 158,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/safe_mode.js",
+      "sha256_lf": "ffca0e646a27cc637124ec9f52d375c607e715c00a5800892f6116c386ac0008",
+      "lines": 652,
+      "effective": 620,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/sdk_view.js",
+      "sha256_lf": "134ea9c1fc89b1e3fb8c6cb079008d21b41f647d20e2b532b98a26bbf9fa94c7",
+      "lines": 67,
+      "effective": 66,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/shared.js",
+      "sha256_lf": "f6209d87106bba29244d3174a527c61bf7eae5b6c7f3e69d0ce79262272e9acc",
+      "lines": 22,
+      "effective": 21,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/tracking.js",
+      "sha256_lf": "46a6d19ebe7bf74b58a399d7d816724568d958809022ed1a06eff222a68d4637",
+      "lines": 733,
+      "effective": 724,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/trial_evidence.js",
+      "sha256_lf": "201cd0d8bbf43c8c4e4050ec4879c3971b2816df7e963832bb2d2326d415a8ff",
+      "lines": 78,
+      "effective": 73,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/workspace.css",
+      "sha256_lf": "9d37876232222bb7b9ca2f188f2efb5000e1524ece254ff07036fec4d315799a",
+      "lines": 261,
+      "effective": 257,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/web/workspace.js",
+      "sha256_lf": "7461f62dbcb0a358f8730d56744fd535675763cfa074e3cd52b5f40c898f7f75",
+      "lines": 668,
+      "effective": 663,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/whowhen_adapter.py",
+      "sha256_lf": "e0289207041d4015b26b3e4a3c505c950957fb83831561dda7eb2aeba825c0f9",
+      "lines": 747,
+      "effective": 648,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/workbench.py",
+      "sha256_lf": "cc6776443d9825e7c9ea94484876546a8c8aecb42edd0ad6d09dcd9fa6523aa5",
+      "lines": 2603,
+      "effective": 2481,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/workbench_demos.py",
+      "sha256_lf": "72c32a894dc3553fb4a48c781a62f197a2c528986711e37cf30540cfae62976c",
+      "lines": 452,
+      "effective": 419,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/workbench_forensics.py",
+      "sha256_lf": "62cfe762aef6fe5beb4eaaba36d84b14a048060bc62a36ffccc358eba2ea87ed",
+      "lines": 660,
+      "effective": 590,
+      "markers": []
+    },
+    {
+      "path": "src/agentbisect/workspace.py",
+      "sha256_lf": "98b9c3f1f427fab20b40b495fba3fc235bed59088926e884d5fa4f252e43bf23",
+      "lines": 200,
+      "effective": 180,
+      "markers": []
+    },
+    {
+      "path": "plugins/flight-recorder/rails/evolution_gate_rail.py",
+      "sha256_lf": "f03ac8e744c584bef9d2f3c4323a6e719b3f0c322f418a9853a9b5a0d1b9c172",
+      "lines": 172,
+      "effective": 149,
+      "markers": []
+    },
+    {
+      "path": "plugins/flight-recorder/rails/flight_recorder_rail.py",
+      "sha256_lf": "f3c03873220357f2458d126b992e73c4d63e5f2ab5cab5da4b0c5ec9d8d63f9d",
+      "lines": 128,
+      "effective": 106,
+      "markers": []
+    },
+    {
+      "path": "plugins/flight-recorder/rails/memory_guard_rail.py",
+      "sha256_lf": "74a33f997904b4d69f446954d25333656b958e05398823a03ade507640f3df79",
+      "lines": 278,
+      "effective": 253,
+      "markers": []
+    },
+    {
+      "path": "plugins/flight-recorder/tools/audit_mcp_tool.py",
+      "sha256_lf": "fa2640b5ce336e12a152347b230a1d5d53e20f4400992255428318003c0cb214",
+      "lines": 92,
+      "effective": 80,
+      "markers": []
+    },
+    {
+      "path": "plugins/flight-recorder/tools/check_delivery_tool.py",
+      "sha256_lf": "66539b65af2e9ea752fa39af266e51bf23d0562e3d9d63d530e8b0c1c5deef6b",
+      "lines": 84,
+      "effective": 74,
+      "markers": []
+    },
+    {
+      "path": "plugins/flight-recorder/tools/diff_runs_tool.py",
+      "sha256_lf": "c666e9479d8e1b24eadcc1b51f726a9a6d4dc36162426419bfd21158eb5a7a3a",
+      "lines": 62,
+      "effective": 52,
+      "markers": []
+    },
+    {
+      "path": "plugins/flight-recorder/tools/sqlite_readback_tool.py",
+      "sha256_lf": "faf66d688bf2a3dea1ff35e29cdaed061a2b56197b287235bd21d4ff78c9a8e0",
+      "lines": 51,
+      "effective": 41,
+      "markers": []
+    },
+    {
+      "path": "tests/conftest.py",
+      "sha256_lf": "4a40d9e81d65f258e524d67002008135724cc2758f2a485460f85e7ea968b2f9",
+      "lines": 32,
+      "effective": 22,
+      "markers": []
+    },
+    {
+      "path": "tests/day510_protection.test.mjs",
+      "sha256_lf": "f434bd6e0a647e881a34cf5dfbb286c9d1071d2b9063343799b0c41b5d661ce5",
+      "lines": 81,
+      "effective": 77,
+      "markers": []
+    },
+    {
+      "path": "tests/day510_swarm.test.mjs",
+      "sha256_lf": "cff5d183282263e1e8c8f71cdc7284d87da19956c40bc0e3d014a0f27b7af021",
+      "lines": 21,
+      "effective": 20,
+      "markers": []
+    },
+    {
+      "path": "tests/day57_swarm.test.mjs",
+      "sha256_lf": "0be172cd60f6d2e59bfc68c4f62e56d62d53b2a24cebd97b446d1831b953583b",
+      "lines": 55,
+      "effective": 52,
+      "markers": []
+    },
+    {
+      "path": "tests/day58_advisor.test.mjs",
+      "sha256_lf": "3ae3b10285a7c1858b90ae39137dbd1788e2ccf4c254cc5946d6a8b5b62695a0",
+      "lines": 26,
+      "effective": 25,
+      "markers": []
+    },
+    {
+      "path": "tests/fixtures/dev_note_agent/main.py",
+      "sha256_lf": "d0b17b2718a59c0ef5b16eeff753658d52b1ddedf0261e4e6da972807429374d",
+      "lines": 125,
+      "effective": 108,
+      "markers": []
+    },
+    {
+      "path": "tests/forensics.test.mjs",
+      "sha256_lf": "4db3e2dc5307c5601d8bc4c9c0b9e6c034561efb6fb2a350541218834bee9af2",
+      "lines": 32,
+      "effective": 29,
+      "markers": []
+    },
+    {
+      "path": "tests/guide.test.mjs",
+      "sha256_lf": "3ec3795fe7d9cc5afb19cf778f61c2d1051de1bfa7b7fb3a400df5a64629b55b",
+      "lines": 58,
+      "effective": 56,
+      "markers": []
+    },
+    {
+      "path": "tests/test_checkpoint.py",
+      "sha256_lf": "07dcbd574710ca053e1329a038cafb75e4a1fed1510554c6ae89786b600ed5a9",
+      "lines": 195,
+      "effective": 161,
+      "markers": []
+    },
+    {
+      "path": "tests/test_ci_gate_safety_regressions.py",
+      "sha256_lf": "59f04456675f0571f49f7b93a6d13030c253e5c6f0474eee2e6df894ef23b285",
+      "lines": 119,
+      "effective": 95,
+      "markers": []
+    },
+    {
+      "path": "tests/test_code_review.py",
+      "sha256_lf": "9a0ed22bbacb856a7b6a667f0f8a4c234292ef8b2e6b0d38e79ea7b7959b962f",
+      "lines": 66,
+      "effective": 60,
+      "markers": []
+    },
+    {
+      "path": "tests/test_compete.py",
+      "sha256_lf": "ef93da92f7f4a21f06c1df963d5655aac6af374c09885efab2ac79305b9d0bfc",
+      "lines": 147,
+      "effective": 126,
+      "markers": []
+    },
+    {
+      "path": "tests/test_connect.py",
+      "sha256_lf": "3a4ee1473aa153e1547248e2096f1dbf7f80774212be1bd581e286e6f9091aff",
+      "lines": 220,
+      "effective": 187,
+      "markers": []
+    },
+    {
+      "path": "tests/test_connector.py",
+      "sha256_lf": "28d12d4d222f507339e21dee7fa65fa962a40e78056b217400f4b5763d3cf297",
+      "lines": 68,
+      "effective": 56,
+      "markers": []
+    },
+    {
+      "path": "tests/test_current_regression.py",
+      "sha256_lf": "ae7a3f64dab1e91552f2873bb329e10c9a870748ca6305f44ef2fcfe80a61d96",
+      "lines": 134,
+      "effective": 118,
+      "markers": []
+    },
+    {
+      "path": "tests/test_day2_l2_mcp.py",
+      "sha256_lf": "76c8da8297d8b9753877e7f2e51df5c4993e4b2c614b2efe3506b8f915caaa29",
+      "lines": 314,
+      "effective": 255,
+      "markers": []
+    },
+    {
+      "path": "tests/test_day3_evolution_and_tomato_loop.py",
+      "sha256_lf": "0796ee1f79915fb98c866d4335c3c82c18bac0fb21f1c7ef213b8fe67c36f9bc",
+      "lines": 95,
+      "effective": 77,
+      "markers": []
+    },
+    {
+      "path": "tests/test_day3_l3_mcp2.py",
+      "sha256_lf": "e7603339864951436459d83d7076d24acbe55bf704cbb25db314102a5e3f2163",
+      "lines": 346,
+      "effective": 285,
+      "markers": []
+    },
+    {
+      "path": "tests/test_day4_l3ui_mcp3_swarm.py",
+      "sha256_lf": "fda668b6ba6fda26eb5ba8ff6ac26876c443c5429f42e7a232095b49af65f0e2",
+      "lines": 254,
+      "effective": 229,
+      "markers": []
+    },
+    {
+      "path": "tests/test_day510_callbacks.py",
+      "sha256_lf": "8ad7457d53fc1cf670f40a679457ec899cd09a7810377a7f216283fce5edcdd4",
+      "lines": 88,
+      "effective": 72,
+      "markers": []
+    },
+    {
+      "path": "tests/test_day510_investigation.py",
+      "sha256_lf": "5814123e615d6faa5b258b391895c672d2f6238e196e6e386c41e1f47f9b31ab",
+      "lines": 221,
+      "effective": 195,
+      "markers": []
+    },
+    {
+      "path": "tests/test_day510_minimizer.py",
+      "sha256_lf": "e64fbdd8159beb1a727a8415e6787f1770f68d08391fc09fe5aa8dfbe0013319",
+      "lines": 160,
+      "effective": 142,
+      "markers": []
+    },
+    {
+      "path": "tests/test_day510_protection.py",
+      "sha256_lf": "afab755ee661cdbb8be5e2fc2093ac4c9d8e3e5874f8d7d03fcebd95dac5703c",
+      "lines": 125,
+      "effective": 111,
+      "markers": []
+    },
+    {
+      "path": "tests/test_day511_release_gate.py",
+      "sha256_lf": "170d367f8586c8b9547c574472516d029b07ef05986009bc00a1ddaf4b360303",
+      "lines": 38,
+      "effective": 34,
+      "markers": []
+    },
+    {
+      "path": "tests/test_day5_evaluations.py",
+      "sha256_lf": "c5f0c746518fc0f789ba0225325c6dc21371a05da7b1d7d1e80abf8700522492",
+      "lines": 254,
+      "effective": 217,
+      "markers": []
+    },
+    {
+      "path": "tests/test_day5_history_redaction.py",
+      "sha256_lf": "0eb91d9d3ed62991722953dea979193b84c66e31e15a23c6b324f75e501ca26b",
+      "lines": 45,
+      "effective": 37,
+      "markers": []
+    },
+    {
+      "path": "tests/test_day5c.py",
+      "sha256_lf": "ba8102e82626d6dd206a7e41d1ffabdb7178ded6cec5c68db684a631f3be28c8",
+      "lines": 137,
+      "effective": 116,
+      "markers": []
+    },
+    {
+      "path": "tests/test_ddmin_multi_cause.py",
+      "sha256_lf": "3dd3f2fc3756e7d50df40ccea5d55211109c2d9451bf9b6970fc8c823584b859",
+      "lines": 112,
+      "effective": 91,
+      "markers": []
+    },
+    {
+      "path": "tests/test_deepening_wave1.py",
+      "sha256_lf": "31bff50b288b585ff5a72236ee81fdfb1881e1ff2347dc671f7c63101e577661",
+      "lines": 283,
+      "effective": 229,
+      "markers": []
+    },
+    {
+      "path": "tests/test_deepening_wave2.py",
+      "sha256_lf": "3974c8646a20126f70a8197e366b7c021e7df9da17e855b503f16e4b4bca09ee",
+      "lines": 158,
+      "effective": 124,
+      "markers": []
+    },
+    {
+      "path": "tests/test_exp_v08_prototypes.py",
+      "sha256_lf": "c934975c1ff4df134a3fc9fb479d8ac242900de86991e953e2622dfbaf6e87a0",
+      "lines": 517,
+      "effective": 455,
+      "markers": []
+    },
+    {
+      "path": "tests/test_external_benchmark_harness.py",
+      "sha256_lf": "4eb50076223a5b84754e1d4959a85362889f6870611b5556f1199d49273f91f2",
+      "lines": 91,
+      "effective": 79,
+      "markers": []
+    },
+    {
+      "path": "tests/test_handoff.py",
+      "sha256_lf": "ad9220fd20aaef13af09fed9155e79334d4019ac4be57837d5527d260a216b99",
+      "lines": 63,
+      "effective": 53,
+      "markers": []
+    },
+    {
+      "path": "tests/test_intake_and_verdict.py",
+      "sha256_lf": "fc6e98c938fc4ebd37670d1ae8664095716d9cab30f93a762777e7a675281005",
+      "lines": 249,
+      "effective": 213,
+      "markers": []
+    },
+    {
+      "path": "tests/test_investigation.py",
+      "sha256_lf": "6a6792319465023acdcad94de986a79e80d6deadf1fed377dc546658aa2f8fee",
+      "lines": 179,
+      "effective": 150,
+      "markers": []
+    },
+    {
+      "path": "tests/test_m0.py",
+      "sha256_lf": "e9e8f642609432b2ed8ea14634f7d335ce3e0614596b3a4c5b25b5fb35266e40",
+      "lines": 59,
+      "effective": 52,
+      "markers": []
+    },
+    {
+      "path": "tests/test_m1.py",
+      "sha256_lf": "2b7016cc8bf0a83a7f6efb1bc7ab46062cde126352287d876552568c6ebe15a1",
+      "lines": 99,
+      "effective": 82,
+      "markers": []
+    },
+    {
+      "path": "tests/test_mcp_v2_and_skills.py",
+      "sha256_lf": "184d344e691efbe4582027429ea6f0774c83f476f2b2abf0b01113c1946adbbb",
+      "lines": 258,
+      "effective": 225,
+      "markers": []
+    },
+    {
+      "path": "tests/test_memory_lab.py",
+      "sha256_lf": "af61230c537079358da22b13a45878d082a25ad1548a391d04d4ac23a47f0300",
+      "lines": 54,
+      "effective": 51,
+      "markers": []
+    },
+    {
+      "path": "tests/test_office.py",
+      "sha256_lf": "878e62b92e6d14bac9050cc63135e652967e4b9dc0ce3cb1af7d746499f11b55",
+      "lines": 140,
+      "effective": 119,
+      "markers": []
+    },
+    {
+      "path": "tests/test_p0_1_repro_bridge.py",
+      "sha256_lf": "abd6e2d3b5b5deb7fffde7d062dd4f94b5c90d3cf0a846d908ffcb2b5518bc24",
+      "lines": 237,
+      "effective": 206,
+      "markers": []
+    },
+    {
+      "path": "tests/test_p0_2_l1_l3_bridge.py",
+      "sha256_lf": "ec1cbe5e5dd05cdd87d4d70b041d9c9f57864fe88cdceed4bafee9a0fabdc1c7",
+      "lines": 177,
+      "effective": 156,
+      "markers": []
+    },
+    {
+      "path": "tests/test_p0_3_workbench_export.py",
+      "sha256_lf": "a8405af37bcffc632cdab709a13adac8c3923ee3913f1fb228c6ac8cb724e41f",
+      "lines": 130,
+      "effective": 111,
+      "markers": []
+    },
+    {
+      "path": "tests/test_p1_1_patch_compete.py",
+      "sha256_lf": "82daea1a7f913ac2bea7ea107f25166cbad0092f495a70cf23df392730059499",
+      "lines": 269,
+      "effective": 228,
+      "markers": []
+    },
+    {
+      "path": "tests/test_p1_2_bisect.py",
+      "sha256_lf": "4a917e74575e8b641e289102b7e0734b01f25d587853f43d9d5c7c2dd0295a94",
+      "lines": 162,
+      "effective": 135,
+      "markers": []
+    },
+    {
+      "path": "tests/test_p1_3_shadow_replay.py",
+      "sha256_lf": "115ab7f803be4f6193da9b5acc6fe25ae139caf9a6133eeca205af2c591ed3dc",
+      "lines": 140,
+      "effective": 109,
+      "markers": []
+    },
+    {
+      "path": "tests/test_p1_4_memory_evolution.py",
+      "sha256_lf": "d54cb79491a8fdbbc059a22835a39a60102f7d11422eaa7b03afbda9a14c0c1e",
+      "lines": 127,
+      "effective": 104,
+      "markers": []
+    },
+    {
+      "path": "tests/test_p1_integration.py",
+      "sha256_lf": "e6649e1fa2b5af3049617b3f6b6f85e7c84884205fdbfb68adec8d51959c909f",
+      "lines": 295,
+      "effective": 245,
+      "markers": []
+    },
+    {
+      "path": "tests/test_p2_3_ci_gate_cli.py",
+      "sha256_lf": "80bd34af6a0b82dc02739e3737577361fe272d0ab22af8ba1188ab17bd569ee8",
+      "lines": 131,
+      "effective": 108,
+      "markers": []
+    },
+    {
+      "path": "tests/test_p2_4_workbench_and_plugin.py",
+      "sha256_lf": "ba6455b265de71c497d4d660aba72272220bd207003d98267e5e3d8be9ecfd3f",
+      "lines": 272,
+      "effective": 219,
+      "markers": []
+    },
+    {
+      "path": "tests/test_p2_5_blind_repos.py",
+      "sha256_lf": "648004e2c30503607d3119653156c1d0317d93c7eab5d02651e4bf03312314b4",
+      "lines": 181,
+      "effective": 148,
+      "markers": []
+    },
+    {
+      "path": "tests/test_p2_core_foundations.py",
+      "sha256_lf": "e57a43fc211dd9d97040ea4bea49f6c3f9cdb8910c151b5377b2b532437248c5",
+      "lines": 192,
+      "effective": 159,
+      "markers": []
+    },
+    {
+      "path": "tests/test_parts.py",
+      "sha256_lf": "f8e5569ee6d4c5585ba4cf65bf5aaf023153d8dbc880ea83c4b8ab6e9e320d02",
+      "lines": 100,
+      "effective": 81,
+      "markers": []
+    },
+    {
+      "path": "tests/test_phase2_probe_and_mcp_scan.py",
+      "sha256_lf": "06282d961a031556a5ff7d23c894ad8d889b46a16ad096ad5cced6064e298d14",
+      "lines": 149,
+      "effective": 133,
+      "markers": []
+    },
+    {
+      "path": "tests/test_pre_acceptance_parity.py",
+      "sha256_lf": "c44cd99bacaa81f36566f7fc45435ae5bf759ce7490adea88474fae521c67b27",
+      "lines": 291,
+      "effective": 230,
+      "markers": []
+    },
+    {
+      "path": "tests/test_pre_day6_fixes.py",
+      "sha256_lf": "a58d6152827a365cca6a8a6382572d2bccefe6195580b4651ae115d6c28f0d7a",
+      "lines": 168,
+      "effective": 144,
+      "markers": []
+    },
+    {
+      "path": "tests/test_preflight.py",
+      "sha256_lf": "2c7c002f3519101caa637698ad95f5603392e8cab5520b7c8a48efd21d5b6b09",
+      "lines": 135,
+      "effective": 110,
+      "markers": []
+    },
+    {
+      "path": "tests/test_relay.py",
+      "sha256_lf": "601405b82d72cb88707c80feda3d2914736a9e6cbed93260dcb47ea8f191ddeb",
+      "lines": 160,
+      "effective": 137,
+      "markers": []
+    },
+    {
+      "path": "tests/test_sdk_research.py",
+      "sha256_lf": "67d0dc5205b1279bb11c7de03f4092ee389f896d9785ffaa4d4ba1a3d4607714",
+      "lines": 174,
+      "effective": 142,
+      "markers": []
+    },
+    {
+      "path": "tests/test_sdk_workbench.py",
+      "sha256_lf": "75c15535fbea8027868ca9779cc2735dba0e25cc067027ce5500f769e7b2c017",
+      "lines": 117,
+      "effective": 94,
+      "markers": []
+    },
+    {
+      "path": "tests/test_security_hardening_stitch.py",
+      "sha256_lf": "2d56ed03fcdbb7ffac5f31061eafdbec4899a618405989d4085388fecc160585",
+      "lines": 152,
+      "effective": 123,
+      "markers": []
+    },
+    {
+      "path": "tests/test_security_utils.py",
+      "sha256_lf": "2ef67521b1947df4701ee1a52ab750f294a07faf16ad36f29caecf87c583a471",
+      "lines": 264,
+      "effective": 195,
+      "markers": []
+    },
+    {
+      "path": "tests/test_stage1_integration.py",
+      "sha256_lf": "48efdc564969458932bc47ff3c6e0de4865a9c57292c1d87c2ba3eae87b69936",
+      "lines": 206,
+      "effective": 174,
+      "markers": []
+    },
+    {
+      "path": "tests/test_swarm_bridge_and_rsi.py",
+      "sha256_lf": "b3a9f2f8a108dac467b6e999df4a148b01317695a003473307310e78f736959b",
+      "lines": 446,
+      "effective": 393,
+      "markers": []
+    },
+    {
+      "path": "tests/test_trip.py",
+      "sha256_lf": "e6fbb85acf5259d3850dc4a385f4d773b1a7155b6ab63ee3de3270821bfa01ff",
+      "lines": 14,
+      "effective": 13,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_d510_swarm_trajectory.py",
+      "sha256_lf": "6527a3c5bb770804b99390968016c42d5de3a06d1504ccab3cabff84588953fe",
+      "lines": 172,
+      "effective": 149,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_d511_live_eval.py",
+      "sha256_lf": "7e023ce5f6a59290727998e389c3e3b6840c9e490750fefdc5ceefdb3332fcea",
+      "lines": 302,
+      "effective": 239,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_d56_auto_stub.py",
+      "sha256_lf": "d26b285b76d2f29178849ea06dbc81857253dba81d007c93d33b54604c1f8265",
+      "lines": 423,
+      "effective": 349,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_d56_disagreement.py",
+      "sha256_lf": "9276bad2c31d22457dbac582c38cdf2776deda4c32584c9731dec37a3fb7d4fa",
+      "lines": 454,
+      "effective": 365,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_d56_experiment_planner.py",
+      "sha256_lf": "4df67ec131cb5fcad744bbd57538cb702b3e4befebe856a62d6f269a1a8a2bb9",
+      "lines": 569,
+      "effective": 453,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_d56_investigator_autonomy.py",
+      "sha256_lf": "dc0e0ccdaedb9fddd10d8b0e195d93594d6dbfb1ac666dbe520a7fbc4cd50934",
+      "lines": 765,
+      "effective": 657,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_d57_causal_roles.py",
+      "sha256_lf": "fe8cb8604385957542df985bad70efd6cda36e2084fbae8f95aaac2ce7efb300",
+      "lines": 191,
+      "effective": 153,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_d57_swarm_incident.py",
+      "sha256_lf": "ff180a9075b8205542921cb836382ae3fb422f6e0d77756d96641fb322464d67",
+      "lines": 94,
+      "effective": 85,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_d57_swarm_runtime.py",
+      "sha256_lf": "a677e2b5e0541a814749c4ff44d9b9ad4c751958e60b26abbdb94e2c0f04c348",
+      "lines": 142,
+      "effective": 122,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_d58_advisor.py",
+      "sha256_lf": "018fddf61916c0d09fd9df260d09c18d48c560f5bedbdeed437792c5955e22af",
+      "lines": 172,
+      "effective": 153,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_d58_lab.py",
+      "sha256_lf": "c24d21bd3ebaa66b0f765e9e65a0c327de057ce259053ea36970f1594efa8331",
+      "lines": 164,
+      "effective": 144,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_d58_onboarding.py",
+      "sha256_lf": "6af40b56fb6a02fd0b9de3edb450405b2ac31c99d9c3c1424638caa2bde276f9",
+      "lines": 47,
+      "effective": 39,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_d59_benchmarks.py",
+      "sha256_lf": "4d06f7e227eb078b09d2a578ef7453137e2fb8b574301ed3bce7a15e8765b39b",
+      "lines": 227,
+      "effective": 183,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_d59_cli_sdk_workbench.py",
+      "sha256_lf": "950aa69cd91f36baf70106703ce17e0a2abb84b148f8dd3b72d9852c93de5e7e",
+      "lines": 403,
+      "effective": 360,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_d59_minimizer.py",
+      "sha256_lf": "f0a018d0930de286478499d83ed5dc194dee3a1ec3ae0dfb1a3f181ff955005d",
+      "lines": 547,
+      "effective": 423,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_day1_firewall_and_mcptox.py",
+      "sha256_lf": "f5f6600ae957b0ec6841c1ba5f17998b1689c2eeb698ef964d944d3a7ba0ee81",
+      "lines": 771,
+      "effective": 651,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_day2_memory_guard_and_dna.py",
+      "sha256_lf": "51224d21eaa4e0ae1622b23bf7b3463a22f8df92c3a5cb93e3b34fec3dce1e49",
+      "lines": 914,
+      "effective": 815,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_day3_bisect_hardening.py",
+      "sha256_lf": "b72979c724e6fa93bacb103ffba74e9f5cea877d9b4f96d6f0193156db32b3e0",
+      "lines": 316,
+      "effective": 259,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_day3_crs_otel_radar_postmortem.py",
+      "sha256_lf": "f034ba74c67438236498adef482ab209d2304501f7a89acd76dc91ce0519b629",
+      "lines": 336,
+      "effective": 293,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_day3_otel_hardening.py",
+      "sha256_lf": "749b47e49bd5e2a1c59aefedaeb9b3c7b2db70e6f9db9861e1e23b9d1a75a453",
+      "lines": 336,
+      "effective": 299,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_day3_postmortem_and_skill.py",
+      "sha256_lf": "edf381bdc8b9a5becf047449e528110a7f62281f1870fd7e9bac9dced899d6ad",
+      "lines": 212,
+      "effective": 190,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_day3_radar_hardening.py",
+      "sha256_lf": "8acf2e2503677d79c39c1905a42b72e5f5cbcc88ca32493b2b90e9e2aa70196f",
+      "lines": 323,
+      "effective": 264,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_p0_incident_dna.py",
+      "sha256_lf": "8eb500d3e950dd5e044bf2beaa570296dd4054af72cd9e3bdb92be59a5ff0619",
+      "lines": 313,
+      "effective": 259,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_w2a_a2a_audit.py",
+      "sha256_lf": "266f85ad525598880816d4c01022f05bedfaca757039e4e79377ff82ebf32f8e",
+      "lines": 282,
+      "effective": 233,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_w2a_anti_gaming.py",
+      "sha256_lf": "a54e90c1424ff261d5bd58c377cc732e8a4e152e56f56414bd8285ec658d9c52",
+      "lines": 562,
+      "effective": 484,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_w2a_ci_closure.py",
+      "sha256_lf": "4a74e36ef4d76484126a0e308314c3d59013c20cb56652c04fce3b67180e150b",
+      "lines": 355,
+      "effective": 300,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_w2a_provenance.py",
+      "sha256_lf": "68dfe3d0d86b8fe84f663e69ace08db57c79679abe7d697e4325acf0524345fd",
+      "lines": 231,
+      "effective": 187,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_w2b_causal_dag.py",
+      "sha256_lf": "7c56a539528d6f363e53fff19187fe4f8b232fa65c10e4418d7743849eb6fb22",
+      "lines": 289,
+      "effective": 257,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_w2b_pipeline_and_asi.py",
+      "sha256_lf": "f56d440ff061835f4a76c49ce61f4d1c1132e3eb81e4b5fcc9c8a4008d187ff0",
+      "lines": 453,
+      "effective": 395,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_w2b_shared_memory.py",
+      "sha256_lf": "44a1a6716c2d52b068a05d6ee77cb77c9554e1361b2b8a9f920628861b0630ee",
+      "lines": 402,
+      "effective": 349,
+      "markers": []
+    },
+    {
+      "path": "tests/test_v09_w2b_whowhen_adapter.py",
+      "sha256_lf": "eced998b31095ca448f257ecff3fb8b2e3d50776b8500914fb7e6e076aa41761",
+      "lines": 294,
+      "effective": 255,
+      "markers": []
+    },
+    {
+      "path": "tests/test_workbench.py",
+      "sha256_lf": "a8004451aec3ab351efa7800c252c803660a0bc59fbb1fd8343a03135aeda925",
+      "lines": 77,
+      "effective": 67,
+      "markers": []
+    },
+    {
+      "path": "tests/test_workbench_forensics.py",
+      "sha256_lf": "a6538d9efbbad5cee20524410b8ae77763fd53f1186257eb1a389cdd7e9942fd",
+      "lines": 145,
+      "effective": 123,
+      "markers": []
+    },
+    {
+      "path": "tests/test_workspace.py",
+      "sha256_lf": "e317e4240cd7ee510b59b1ac81d8c120cb9337a2144b620077d16a6c3fa4c61e",
+      "lines": 111,
+      "effective": 100,
+      "markers": []
+    },
+    {
+      "path": "tests/tracking.test.mjs",
+      "sha256_lf": "ae8663002e6213dbe923d8724ccb605f5b7f56f55e671d7508ec4fa5a65b53e2",
+      "lines": 29,
+      "effective": 28,
+      "markers": []
+    },
+    {
+      "path": "tools/audit_corpus.py",
+      "sha256_lf": "fa687b5082e9adb5e938747d9767182c2885e3a8d30d60067752bfc9860b5a7d",
+      "lines": 46,
+      "effective": 41,
+      "markers": []
+    },
+    {
+      "path": "tools/audit_sources.py",
+      "sha256_lf": "1353ed1cc1ffe0db19fef214f737a20e3bac89ed2a79b8e24a3430d91058e55f",
+      "lines": 111,
+      "effective": 101,
+      "markers": [
+        19,
+        20
+      ]
+    },
+    {
+      "path": "tools/verify_swarm.py",
+      "sha256_lf": "3c746e606e11717190036c817b734d6d8ab3aa17786d314a05497e9cc1056216",
+      "lines": 402,
+      "effective": 350,
+      "markers": []
+    },
+    {
+      "path": "tools/verify_swarm_day2_bridge.py",
+      "sha256_lf": "c8877a30fa6076437bec3b8e13e3796e4f32e6926157899d9ff3172e20380034",
+      "lines": 155,
+      "effective": 140,
+      "markers": []
+    },
+    {
+      "path": "tools/verify_tomato_day3_loop.py",
+      "sha256_lf": "31ad2396008012589451f058c40e558d4e5167afe239b2030de140b3955ea3ce",
+      "lines": 753,
+      "effective": 666,
+      "markers": []
+    },
+    {
+      "path": "tools/verify_wheel.py",
+      "sha256_lf": "b9b62422ef0356d1ea9db5cf3f43a455e74b3abf6375ebfc60a6e2bb352127e0",
+      "lines": 234,
+      "effective": 225,
+      "markers": []
+    },
+    {
+      "path": "scripts/build_day4_pages.py",
+      "sha256_lf": "83e323b9fd3327594abbf1766637adaa601d77503749b3b667661ddac5d39234",
+      "lines": 275,
+      "effective": 256,
+      "markers": []
+    },
+    {
+      "path": "scripts/day5_common.py",
+      "sha256_lf": "9f58376fe3e27313e3606e6b92d8375a7ea1dab66766c570abc02c4bcdc18a42",
+      "lines": 229,
+      "effective": 197,
+      "markers": []
+    },
+    {
+      "path": "scripts/eval_day511_live_after.py",
+      "sha256_lf": "840e4265b025a59652f96fcc667454d81b91a03a3b1cc41554aebc2e06f645a7",
+      "lines": 1520,
+      "effective": 1380,
+      "markers": []
+    },
+    {
+      "path": "scripts/eval_day59_minimizer_and_autonomy.py",
+      "sha256_lf": "c4211cbc934c37f477ebe346ff14f4b560149bed2b8e5132ee76856fc21a8fc0",
+      "lines": 1537,
+      "effective": 1365,
+      "markers": []
+    },
+    {
+      "path": "scripts/eval_external_day5.py",
+      "sha256_lf": "b863181247fb2e38b031a5af720622b45e6a7280ccb6ee7f6166dcfbd1fbd2b1",
+      "lines": 244,
+      "effective": 218,
+      "markers": []
+    },
+    {
+      "path": "scripts/eval_rsi_before_after.py",
+      "sha256_lf": "b7a39a809e44714c2de99a594e268b08008c171d93605b79f4f316af4853b866",
+      "lines": 191,
+      "effective": 172,
+      "markers": []
+    },
+    {
+      "path": "scripts/eval_single_vs_swarm.py",
+      "sha256_lf": "8d95bf755935d6ec0c2ba7e3bcc4e4ec2d6104992fbc09f7a224fd2c01bc51d8",
+      "lines": 254,
+      "effective": 240,
+      "markers": []
+    },
+    {
+      "path": "scripts/eval_upstream_holdout.py",
+      "sha256_lf": "93a88c420cc671f1f3fa813e5229503799e4f9febf57f50f27588134e2519aec",
+      "lines": 87,
+      "effective": 80,
+      "markers": []
+    },
+    {
+      "path": "scripts/eval_whowhen_and_mcptox.py",
+      "sha256_lf": "89d6cd6166b3021dacdd3649a81e8febc1530c354adfc9fb9eb69273b736c71b",
+      "lines": 225,
+      "effective": 205,
+      "markers": []
+    },
+    {
+      "path": "scripts/generate_p2_evidence.py",
+      "sha256_lf": "53faf98da34e971700da7e7e19c765b9c7d57580403957766cc60b0143ec9c5a",
+      "lines": 450,
+      "effective": 403,
+      "markers": []
+    },
+    {
+      "path": "scripts/offline_lab/index.html",
+      "sha256_lf": "adfe2f05c0803fc4273610922fea5febc6ed522b63cf7e100ffbfe944c8ebf27",
+      "lines": 960,
+      "effective": 876,
+      "markers": []
+    },
+    {
+      "path": "scripts/offline_lab/lab.html",
+      "sha256_lf": "6f438da630340c17fede4ce8f420ea636f54fb631a1647cfcd9374856c0a1a0a",
+      "lines": 63,
+      "effective": 63,
+      "markers": []
+    },
+    {
+      "path": "scripts/offline_lab/offline.js",
+      "sha256_lf": "6209385e5b1b4681a7a924eadfa68b7f037510299557492ebed34cf22af44635",
+      "lines": 150,
+      "effective": 139,
+      "markers": []
+    },
+    {
+      "path": "scripts/recheck_sqlite_case.py",
+      "sha256_lf": "55794e9d6be44540aadcc0177b5224f01f5e28ecafcc8b1c26b961d638317bde",
+      "lines": 54,
+      "effective": 49,
+      "markers": []
+    },
+    {
+      "path": "scripts/run_external_benchmark.py",
+      "sha256_lf": "153e9af57b07318142556443c79c7a7526ae9396fee7672fccef0f7c2e8f3155",
+      "lines": 398,
+      "effective": 364,
+      "markers": []
+    },
+    {
+      "path": "scripts/soak_test.py",
+      "sha256_lf": "bf02d147414975fbcda9ad2c2d462a502a7c936307c65545eb721ee3e76ee62e",
+      "lines": 153,
+      "effective": 129,
+      "markers": []
+    },
+    {
+      "path": "scripts/sqlite_contract_probe.py",
+      "sha256_lf": "aab53db7d5d9834ace9549d97c747df1244b8bd420561aff661e8c5095f3fd25",
+      "lines": 64,
+      "effective": 54,
+      "markers": []
+    },
+    {
+      "path": "scripts/summarize_day5.py",
+      "sha256_lf": "4aa33823bca297ee9a5d3abc478eaab8b0d35440712d23fb0133a7936c997ca6",
+      "lines": 226,
+      "effective": 209,
+      "markers": []
+    },
+    {
+      "path": "scripts/verify_day5_assets.py",
+      "sha256_lf": "585ecc48397b2d64c9282093cc28aad91cf7a86515b74e2a0c3cad655edbe0d1",
+      "lines": 119,
+      "effective": 109,
+      "markers": []
+    },
+    {
+      "path": "scripts/verify_external_dev_onboarding.py",
+      "sha256_lf": "5a0b5eddfe2e01e6b7be5b747fe9bc93e4ec88a59924d89e45bd872377ba30c8",
+      "lines": 309,
+      "effective": 273,
+      "markers": []
+    },
+    {
+      "path": "scripts/verify_sqlite_case.py",
+      "sha256_lf": "206ca48f1e2d05fa2199bd3dca1a6f39529ded5be66e7d7e5ab957b4aabe44e7",
+      "lines": 226,
+      "effective": 202,
+      "markers": []
+    },
+    {
+      "path": "scripts/verify_swarm_incident.py",
+      "sha256_lf": "2c1eea8c9557c0adc8bf13789796b159cc000da85dc11e5c4c334d85f88c8f9b",
+      "lines": 10,
+      "effective": 7,
+      "markers": []
+    },
+    {
+      "path": "examples/__init__.py",
+      "sha256_lf": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lines": 0,
+      "effective": 0,
+      "markers": []
+    },
+    {
+      "path": "examples/external_onboarding/check_fare.py",
+      "sha256_lf": "562426a503c184213d819fef87b345b52b687fd1a073d2c6eed2332e6a40b9aa",
+      "lines": 105,
+      "effective": 92,
+      "markers": []
+    },
+    {
+      "path": "examples/external_onboarding/check_freight.py",
+      "sha256_lf": "aed28540370e9723562d999ba92718b2d42be326abe9c50b3473ad3731a58e53",
+      "lines": 34,
+      "effective": 25,
+      "markers": []
+    },
+    {
+      "path": "examples/external_onboarding/check_mcp.py",
+      "sha256_lf": "a7125a5d3aeba362ab49da90714a25afe6c26e368ff3703c4421c7dfd318f482",
+      "lines": 60,
+      "effective": 53,
+      "markers": []
+    },
+    {
+      "path": "examples/external_onboarding/fare_project/billing.py",
+      "sha256_lf": "2aaa9a76800281daaa6c196dc293093b14202a4314834064037e5af3cfa2f17f",
+      "lines": 6,
+      "effective": 4,
+      "markers": []
+    },
+    {
+      "path": "examples/external_onboarding/fare_project/fare.py",
+      "sha256_lf": "06b7fb324647bd2513d25048ef7e38f0f05ff5762f2bcf944a1f986d81d18fb5",
+      "lines": 11,
+      "effective": 8,
+      "markers": []
+    },
+    {
+      "path": "examples/external_onboarding/fare_project/handoff.py",
+      "sha256_lf": "902c24f6c109b0641a67e5460d1d14746d1ed165a23fa619e5aae230ebe21e7f",
+      "lines": 5,
+      "effective": 3,
+      "markers": []
+    },
+    {
+      "path": "examples/external_onboarding/freight.py",
+      "sha256_lf": "c2d1a12ac3f5d6fd74bdc11d90cf5f88c62e75c263e6542b5984dc001bee05f2",
+      "lines": 10,
+      "effective": 6,
+      "markers": []
+    },
+    {
+      "path": "examples/external_onboarding/time_probe.py",
+      "sha256_lf": "a45caad10626f90ce5d2bd1650c128f6c7d6a2b32a90b52bdf1ec102c1234311",
+      "lines": 67,
+      "effective": 58,
+      "markers": []
+    },
+    {
+      "path": "examples/release_repo/__init__.py",
+      "sha256_lf": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lines": 0,
+      "effective": 0,
+      "markers": []
+    },
+    {
+      "path": "examples/release_repo/benchmark.py",
+      "sha256_lf": "a51eeb55b5b76858b30a063d81811ede2082818c7383be7366423aa7d6d0270f",
+      "lines": 77,
+      "effective": 69,
+      "markers": []
+    },
+    {
+      "path": "examples/release_repo/bootstrap.py",
+      "sha256_lf": "a2968447f7e51e396992138471f1afb6f455c50654eeac46e2d3a723a15aefc6",
+      "lines": 33,
+      "effective": 24,
+      "markers": []
+    },
+    {
+      "path": "examples/release_repo/contract.py",
+      "sha256_lf": "0e9128f986e86ffbcce8914ae5bb26d7e1f3f74deb7103fc955fc5e17c022146",
+      "lines": 84,
+      "effective": 74,
+      "markers": []
+    },
+    {
+      "path": "examples/release_repo/executor.py",
+      "sha256_lf": "fbf61b26880f860c64cebbffff8b068f1c92564780f50d61a3497efae7a0dc46",
+      "lines": 50,
+      "effective": 40,
+      "markers": []
+    },
+    {
+      "path": "examples/release_repo/memory.py",
+      "sha256_lf": "279f8fbf81257c58b14d5e58eea2d467271eb38795a5760f6efb636af11e7665",
+      "lines": 112,
+      "effective": 101,
+      "markers": []
+    },
+    {
+      "path": "examples/release_repo/natural.py",
+      "sha256_lf": "100739d0263592960d6d4cb9f8278591fb2816c666f21d7f01963cebca344d35",
+      "lines": 88,
+      "effective": 80,
+      "markers": []
+    },
+    {
+      "path": "examples/release_repo/preflight.py",
+      "sha256_lf": "3707e86e38c95cb3f1da9028a017fce3a8a2ec4e83e331c889fa14370854798f",
+      "lines": 149,
+      "effective": 128,
+      "markers": []
+    },
+    {
+      "path": "examples/release_repo/relay.py",
+      "sha256_lf": "4c0340fdbb06c9bb306dc86eec453585d4749baa859d50baf4a2c349a7bcaa5c",
+      "lines": 183,
+      "effective": 165,
+      "markers": []
+    },
+    {
+      "path": "examples/release_repo/review.py",
+      "sha256_lf": "3bf24bda21b4cfdfa4367395cb67288d6fa43e8cf8c44ff8b97e51ae95df6f43",
+      "lines": 60,
+      "effective": 54,
+      "markers": []
+    },
+    {
+      "path": "examples/research_agent/__init__.py",
+      "sha256_lf": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lines": 0,
+      "effective": 0,
+      "markers": []
+    },
+    {
+      "path": "examples/research_agent/app.py",
+      "sha256_lf": "21a6a810fac5fd398ceca0f44e16e6ec121234618175c2d65d555cd64b087bc4",
+      "lines": 297,
+      "effective": 262,
+      "markers": []
+    },
+    {
+      "path": "examples/swarm_incident_demo/__init__.py",
+      "sha256_lf": "23d5cd07199847a4085fc8eaf517dd763386199612cd5f52c59762eeec4defdd",
+      "lines": 1,
+      "effective": 1,
+      "markers": []
+    },
+    {
+      "path": "examples/swarm_incident_demo/business.py",
+      "sha256_lf": "653f107f9e965d593ff88867095de732f6be3a86a9d40d75285981d15977fd4a",
+      "lines": 122,
+      "effective": 82,
+      "markers": []
+    },
+    {
+      "path": "examples/swarm_incident_demo/experiment.py",
+      "sha256_lf": "7c9796be51adc09b763c9ad3d3effc0bd4c6629c496a15524279a00890efc454",
+      "lines": 267,
+      "effective": 238,
+      "markers": []
+    },
+    {
+      "path": "examples/swarm_incident_demo/host.py",
+      "sha256_lf": "9d1685323ca3ddf37ad2e584f6fd65b17663340ac3600594b2a1ae6e52433f6b",
+      "lines": 125,
+      "effective": 106,
+      "markers": []
+    },
+    {
+      "path": "examples/swarm_incident_demo/patches.py",
+      "sha256_lf": "d3f8c2adb73581379fe493e7405a447c2485e38f33110f60987dc27e8926572c",
+      "lines": 22,
+      "effective": 19,
+      "markers": []
+    },
+    {
+      "path": "examples/swarm_incident_demo/receipt.py",
+      "sha256_lf": "e858f39c23e8fa35dd626f65dd3d73454fbb94717aa360be682d5c839e9074ea",
+      "lines": 15,
+      "effective": 10,
+      "markers": []
+    },
+    {
+      "path": "examples/swarm_incident_demo/recheck.py",
+      "sha256_lf": "d669af20a6174e26b3787d5f9c7c79328da52bddfd8d68a05147592df2e8555f",
+      "lines": 56,
+      "effective": 52,
+      "markers": []
+    },
+    {
+      "path": "examples/swarm_incident_demo/runtime.py",
+      "sha256_lf": "a7c93d56d44701fc73be54b5dfec6b8120b321d0f15df46cf526082e2702eab5",
+      "lines": 172,
+      "effective": 149,
+      "markers": []
+    },
+    {
+      "path": "examples/trip_agent/__init__.py",
+      "sha256_lf": "00996361de348631a553d2940c642b21235a745f7b868f6293de0c519f397ca1",
+      "lines": 1,
+      "effective": 1,
+      "markers": []
+    },
+    {
+      "path": "examples/trip_agent/app.py",
+      "sha256_lf": "6e7b2c40b614995b48fb4579da9b3298dab2a7f03c58ea1898c9dc3bca1adce3",
+      "lines": 89,
+      "effective": 78,
+      "markers": []
+    },
+    {
+      "path": "examples/trip_agent/evaluate.py",
+      "sha256_lf": "b3d793ae026b0e47a880c70aea46ad4388f81214d407aca32f32c88a7783ecd8",
+      "lines": 138,
+      "effective": 119,
+      "markers": []
+    }
+  ],
+  "records": {
+    "packages": 183,
+    "compared_entries": 22022,
+    "empty_match_counts": {
+      "examples/__init__.py": 519,
+      "examples/release_repo/__init__.py": 519,
+      "examples/research_agent/__init__.py": 519,
+      "src/agentbisect/inject/__init__.py": 519
+    },
+    "nonempty_matches": []
+  }
+}
