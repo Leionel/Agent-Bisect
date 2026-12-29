@@ -1,4 +1,6 @@
-# Day 5.7 · 五个 Agent 把 1,200 元报成了 900 元
+# 五个智能体为什么把 1,200 元报成了 900 元
+
+[文档索引](../README.md) · [安装与环境](../USAGE.md)
 
 采购单 PO-41 要求读取第 7 版明细。采集器按订单号复用了第 6 版，分析器正确算出了 500 + 400，审核员只检查明细非空和总额非负，交付器据此生成了一份金额错误的本地回执。
 
@@ -17,24 +19,24 @@ python -m agentbisect causal-roles --recorded
 在仓库根目录，实跑需安装项目的 `openjiuwen,test` 可选依赖。以下三种入口任选其一，每次输出到新的空目录。
 
 ```powershell
-# 自备可信的 JiuwenSwarm 源码及依赖，或使用本次验证的本地宿主目录
-python -m agentbisect causal-roles --swarm-root ../evidence/1223 --output ../output/day57/my-swarm
+# 自备可信的 JiuwenSwarm 源码及依赖，把下方路径替换为实际目录
+python -m agentbisect causal-roles --swarm-root ../JiuwenSwarm --output ../runs/my-swarm
 # 环境中已经安装 JiuwenSwarm 及其依赖
-python -m agentbisect causal-roles --installed-swarm --output ../output/day57/my-installed
+python -m agentbisect causal-roles --installed-swarm --output ../runs/my-installed
 # 仅运行五个 openJiuwen Agent，应用直接按序调用，不经过 JiuwenSwarm
-python -m agentbisect causal-roles --output ../output/day57/my-local
+python -m agentbisect causal-roles --output ../runs/my-local
 ```
 
-[独立脚本](../scripts/verify_swarm_incident.py) 接受相同参数。`--swarm-root` 可指向含 `jiuwenswarm/runtime/session` 的源码根目录，也可指向含 `swarm/`、`agent-gateway/`、`agent-protocol/` 与额外依赖的本地快照。显式指定宿主时，加载失败会报错。工作台用启动进程的环境变量指定源码路径，未设置时会检查已安装的 JiuwenSwarm，两者都没有时显示本地顺序调用。
+[独立脚本](../../scripts/verify_swarm_incident.py) 接受相同参数。`--swarm-root` 可指向含 `jiuwenswarm/runtime/session` 的源码根目录，也可指向含 `swarm/`、`agent-gateway/`、`agent-protocol/` 与额外依赖的本地快照。显式指定宿主时，加载失败会报错。工作台用启动进程的环境变量指定源码路径，未设置时会检查已安装的 JiuwenSwarm，两者都没有时显示本地顺序调用。
 
 ```powershell
-$env:AGENTBISECT_SWARM_ROOT = (Resolve-Path ../evidence/1223).Path
-python -m agentbisect web --port 18768 --output ../output/day57/ui
+$env:AGENTBISECT_SWARM_ROOT = (Resolve-Path ../JiuwenSwarm).Path
+python -m agentbisect web --port 18768 --output ../runs/ui
 ```
 
 ## 如何分清引入、传播和漏检
 
-[通用分析器](../src/agentbisect/causal_roles.py) 接收确定性的步骤、每步的原操作、候选修复和局部检查，以及最终交付判定。它重复原始运行，把干净前缀交给原操作，再分别从原始检查点只修一步，撤销干预并复查正常对照。没有唯一源头、结果不稳定或证据不足时返回 `missing_fact`，不强行分配角色。业务契约由[示例项目](../examples/swarm_incident_demo/business.py)提供，使用者接自己的流水线时需要提供可安全重放的操作和判据。
+[通用分析器](../../src/agentbisect/causal_roles.py) 接收确定性的步骤、每步的原操作、候选修复和局部检查，以及最终交付判定。它重复原始运行，把干净前缀交给原操作，再分别从原始检查点只修一步，撤销干预并复查正常对照。没有唯一源头、结果不稳定或证据不足时返回 `missing_fact`，不强行分配角色。业务契约由[示例项目](../../examples/swarm_incident_demo/business.py)提供，使用者接自己的流水线时需要提供可安全重放的操作和判据。
 
 | 节点 | 判定 | 本次证据 |
 | --- | --- | --- |
@@ -77,4 +79,4 @@ $env:AGENTBISECT_TARGET_REPO = (Resolve-Path policies/origin).Path
 python -m pytest -q guard/test_swarm_receipt.py
 ```
 
-包内 `incident.json` 和 `roles.svg` 保存原始五轮的结果。独立复查只重新执行业务逻辑，不启动 Agent 或访问网络。CLI 原始输出还包含 `agents/<方案>/workspace/` 的交接文件、`agents/<方案>/store/` 的运行记录和启用宿主时的 `host/` 轨迹库。仓库内的[预录证据](../src/agentbisect/recordings/swarm_incident.json)来自这次宿主实跑。后续实跑会生成新的运行编号和包摘要。
+包内 `incident.json` 和 `roles.svg` 保存原始五轮的结果。独立复查只重新执行业务逻辑，不启动 Agent 或访问网络。CLI 原始输出还包含 `agents/<方案>/workspace/` 的交接文件、`agents/<方案>/store/` 的运行记录和启用宿主时的 `host/` 轨迹库。仓库内的[预录证据](../../src/agentbisect/recordings/swarm_incident.json)来自这次宿主实跑。后续实跑会生成新的运行编号和包摘要。

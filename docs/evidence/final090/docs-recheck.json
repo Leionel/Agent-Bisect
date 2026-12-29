@@ -1,0 +1,77 @@
+{
+  "compared_to": "71a965e136a6888536e2f5250089f819f0315f1928537c7114b165f13cd949c1",
+  "wheel": {
+    "wheel": "agentbisect-0.9.0-py3-none-any.whl",
+    "sha256": "d803ffc4539f2d2f37206268c5f58a48af40d1689644b158fdbc8a7735910356",
+    "offline": true,
+    "steps": [
+      {
+        "name": "venv",
+        "exit": 0,
+        "expected": 0
+      },
+      {
+        "name": "install",
+        "exit": 0,
+        "expected": 0
+      },
+      {
+        "name": "dependencies",
+        "exit": 0,
+        "expected": 0
+      },
+      {
+        "name": "source_isolation",
+        "exit": 0,
+        "expected": 0
+      },
+      {
+        "name": "pytest",
+        "exit": 0,
+        "expected": 0
+      },
+      {
+        "name": "inspect_incident",
+        "exit": 0,
+        "expected": 0
+      },
+      {
+        "name": "compare_nested_parts",
+        "exit": 0,
+        "expected": 0
+      },
+      {
+        "name": "selfcheck",
+        "exit": 0,
+        "expected": 0
+      },
+      {
+        "name": "fork_continuous",
+        "exit": 0,
+        "expected": 0
+      },
+      {
+        "name": "fork_rebuilt",
+        "exit": 2,
+        "expected": 2
+      }
+    ],
+    "python": "3.12.9",
+    "pytest": "91 passed, 9 warnings in 126.43s (0:02:06)",
+    "warning_types": [
+      "PydanticDeprecatedSince20",
+      "PytestRemovedIn10Warning",
+      "SADeprecationWarning",
+      "SyntaxWarning"
+    ],
+    "incident_hits": 8,
+    "temp_removed": true,
+    "passed": true
+  },
+  "entry_differences": [
+    "agentbisect-0.9.0.dist-info/METADATA",
+    "agentbisect-0.9.0.dist-info/RECORD"
+  ],
+  "payload_entries_verified": 165,
+  "offline_build_and_check_seconds": 211.828
+}

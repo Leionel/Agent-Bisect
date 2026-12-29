@@ -18,12 +18,12 @@ uvx --python 3.12 --from . agentbisect quickstart --output runs/first
 
 ## 一笔少算了 300 元的订单
 
-五个智能体把 1,200 元报成了 900 元。只改审核规则能拦住错单，改采集器的缓存版本检查才能恢复正确金额。下图来自真实 openJiuwen 运行时的预录实验，模型使用本地确定性替身。[查看对照实验](docs/V09_DAY57_SWARM_INCIDENT.md)
+五个智能体把 1,200 元报成了 900 元。只改审核规则能拦住错单，改采集器的缓存版本检查才能恢复正确金额。下图来自真实 openJiuwen 运行时的预录实验，模型使用本地确定性替身。[查看对照实验](docs/guides/swarm.md)
 
 ![工作台标出错误引入、传播与漏检节点，并对比修复方案](docs/assets/swarm-roles.png)
 
 ## 深入使用
 
-- [排查自己的项目](docs/V09_DAY58_ADVISOR_SDK.md) · [导出回归测试并接入 CI](docs/V09_DAY510_ACCEPTANCE.md)
-- [使用指南与命令参考](docs/USAGE.md) · [openJiuwen 集成与社区资产](docs/ECOSYSTEM_CONTRIBUTION.md)
+- [排查自己的项目](docs/guides/diagnose.md) · [导出回归测试并接入 CI](docs/guides/regression.md)
+- [文档索引](docs/README.md) · [使用指南与命令参考](docs/USAGE.md) · [openJiuwen 集成与社区资产](docs/ECOSYSTEM_CONTRIBUTION.md)
 - [复现实验与评测范围](docs/V09_RELEASE_SUMMARY.md) · [依赖、源码与数据说明](docs/third_party_audit.md)

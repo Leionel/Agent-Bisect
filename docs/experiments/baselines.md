@@ -1,10 +1,10 @@
-# Day 5 实测与交接
+# 单智能体、协作复核与安全检查
 
 2026-12-26 · 基线 `d3e5eb3` 加本轮工作区改动 · Windows / CPython 3.12.9 / openJiuwen 0.1.22 / pytest 9.2.0 / Node.js 24.16.0
 
-**建议保留单 Agent 默认入口。** 现有配对样本尚未显示三角色能提高命中率。优先解决失败试跑缺少错误摘要、传输中断显示已完成、日志归因步号偏差这三个问题。前两项已在实测后修复，第三项仍待改进。本轮没有用修复后的代码重发付费请求。
+[原始记录和置信区间](../evidence/day5/results.json) · [外仓评测方法](protocol.md) · [后续复测](../V09_FINAL_RECHECK.md)
 
-[四表结果、运行编号、置信区间、验证器输出和包摘要](./evidence/day5/results.json) · [核验协议](./EXTERNAL_BENCHMARK_PROTOCOL.md) · [Day 5 清单](./V09_GAP_AUDIT_AND_DAY3PLUS_PLAN.md)
+完整配对的四组任务中，单智能体选对 4 组，三角色选对 3 组。因此默认入口仍使用单智能体，用户可以按需发起独立复核。
 
 ## 预算与分母
 
@@ -79,31 +79,11 @@
 
 这是同一批样本的两次跨运行时验证。没有合并成 78 个独立样本，未覆盖外部完整基准。
 
-## 生态校验与交接
 
-- 官方 `validate_swarmskill.py` 校验 `counterfactual-bug-hunt`，退出 0，0 warning、0 error。两个独立 Skill 校验了元数据、压缩包内容回读、路径与脱敏。Hub MCP 0.9.0 包的本地安装命令完成握手并列出 12 个唯一工具，未逐个执行所有工具，未上传 Hub。
-- [修复 PR #4210](https://github.com/openJiuwen-ai/agent-core/pull/4210)、[RFC #4211](https://github.com/openJiuwen-ai/agent-core/issues/4211)、[插件 PR #26](https://github.com/openJiuwen-ai/agent-plugin/pull/26) 在核验时均为 open。当前插件提交为 `99be6a4`，已有审查正文指向旧提交 `313a92a`。没有重复发帖或声称已合并。
-- [#4210 的步骤恢复意见](https://github.com/openJiuwen-ai/agent-core/pull/4210#discussion_r5013305942) 仍待核实。在 `7977c53` 的 VCS 模块中没有找到评论所列的步骤级函数。临时副本执行空与非空上下文的 MessageDelta JSON 往返及删除均通过，不能代替步骤检查点测试。
-- 本地原始日志和验包目录在工作区上级的 `output/day5/`，脱敏逐项记录在 `evidence/day5/`。只分发已检查的报告与结果。不要将原始试跑工作区、公开轨迹原文、SDK 日志或本机配置放入提交包。
+## 离线复验
 
-### 代码与工作台验收
-
-- 两轮末次定向回归分别通过 28/28、37/37，各 6 条警告，均无失败或跳过。范围有重叠，不合计为独立测试。早一轮 35 项中的 CLI 冒烟测试触发 30 秒超时，按原超时单跑通过，随后纳入 37 项通过。没有执行全仓测试。
-- 在 SQLite 调查工作区的独立副本操作导出，列表由 1 条增加到 2 条，两条均显示空目录自检通过。复现来源、断言用途与发布门禁分开标注。仅安装调查单而没有运行索引时，项目链接提示找不到项目。挂载对应运行记录后可从调试入口打开。
-- 顶部项目菜单沿用蓝白配色，按工作区和示例分组。在 390、800、1440 像素宽度检查菜单展开，复核鼠标选择、方向键移动、回车切换及 Esc 返回焦点。旧浏览器保留原生选择框。
-- 上游四个本地仓库均以 `git status --porcelain` 复核为空。校验包可在 `output/day5/hub/` 查看。完整调查工作区留在本机，不放入分发包。
-
-### 离线复核
-
-从仓库根目录、已安装项目和测试依赖的环境执行。下面的命令均不发送模型请求。汇总依赖本轮本地原始记录。干净检出可直接查看随仓结果并运行确定性测试。
+以下测试使用随仓样例和本地数据，不调用在线模型。汇总脚本的完整输入还需要原始外仓和实验记录。
 
 ```powershell
 python -B -m pytest -p no:cacheprovider -q tests/test_day5_evaluations.py tests/test_v09_w2a_anti_gaming.py tests/test_p0_1_repro_bridge.py tests/test_phase2_probe_and_mcp_scan.py
-python -B -m pytest -p no:cacheprovider -q --disable-warnings --tb=short tests/test_day5_evaluations.py tests/test_exp_v08_prototypes.py tests/test_p0_3_workbench_export.py tests/test_day4_l3ui_mcp3_swarm.py tests/test_v09_w2b_whowhen_adapter.py tests/test_ci_gate_safety_regressions.py
-python -B scripts/eval_single_vs_swarm.py --out ../output/day5/recheck/single
-python -B scripts/eval_rsi_before_after.py --out ../output/day5/recheck/rsi
-python -B scripts/eval_whowhen_and_mcptox.py --dataset ../output/day5/hf --manifest ../output/day5/hf-manifest.json --out ../output/day5/recheck/public
-python -B scripts/summarize_day5.py --base ../output/day5 --evidence ../evidence/day5 --out ../output/day5/recheck/results.json
 ```
-
-外部实验入口为 `scripts/eval_external_day5.py`。在线执行需要独立授权及显式账本。模型建议的每个可执行探针和导出均先落盘供审阅，未通过审核不执行。本批次已结束，未知回执不得重发。

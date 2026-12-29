@@ -1,4 +1,6 @@
-# Day 5.8 · 改完代码，先查什么
+# 用自己的项目排查故障
+
+[文档索引](../README.md) · [安装与环境](../USAGE.md)
 
 在「项目 → 文件与仓库」添加已在本机的项目，修改代码后点「立即检查」。持续调查助手会列出关联的调查、建议运行的检查、失效规则及耗时估计。也可以开启每五分钟检查。自动检查只读取变更和历史记录，点击「运行」才会在临时副本中执行代码。
 
@@ -36,7 +38,7 @@ for check in report["recommended_checks"]:
 
 ### 三个回调完成反事实验证
 
-[运费程序](../examples/external_onboarding/freight.py)按每开始一公斤收取 5 元。1,001 克的费用本应为 10 元。以下示例在仓库根目录运行。
+[运费程序](../../examples/external_onboarding/freight.py)按每开始一公斤收取 5 元。1,001 克的费用本应为 10 元。以下示例在仓库根目录运行。
 
 ```python
 from pathlib import Path
@@ -57,14 +59,14 @@ with TemporaryDirectory() as work:
     assert verify_provenance_receipt(receipt, report_payload=report)["valid"]
 ```
 
-[三个回调的完整实现](../examples/external_onboarding/check_freight.py)分别在副本中应用干预、读取交付物、返回 `(是否满足规则, 说明)`。空字典代表原版。回调只操作传入的工作目录，避免网络、外部写入和不稳定时钟。实验室比较原版、干预和撤销，使用 ddmin 缩减因素集，验证逐一删除后不能继续缩减。回执采用未签名的 in-toto Statement v1，可核对内容完整性。
+[三个回调的完整实现](../../examples/external_onboarding/check_freight.py)分别在副本中应用干预、读取交付物、返回 `(是否满足规则, 说明)`。空字典代表原版。回调只操作传入的工作目录，避免网络、外部写入和不稳定时钟。实验室比较原版、干预和撤销，使用 ddmin 缩减因素集，验证逐一删除后不能继续缩减。回执采用未签名的 in-toto Statement v1，可核对内容完整性。
 
-需要比较补丁时，用 `lab.patch_candidate()` 提取文本改动，向 `lab.compete()` 提供正常、事故、防偷懒和变体四类输入。[可运行的四关示例](../tests/test_v09_d58_lab.py)还演示了如何拒绝常量输出。导出独立 pytest 可直接使用 `lab.export_pytest(output_dir)` 保留这三个回调。也可同时指定 `script_rel` 和 `assertions` 追加脚本检查。`compete` 会对通过脚本断言的候选再检查业务回调。运行时设置 `AGENTBISECT_TARGET_REPO` 指向当前待测目录，不能靠旧副本获得通过。
+需要比较补丁时，用 `lab.patch_candidate()` 提取文本改动，向 `lab.compete()` 提供正常、事故、防偷懒和变体四类输入。[可运行的四关示例](../../tests/test_v09_d58_lab.py)还演示了如何拒绝常量输出。导出独立 pytest 可直接使用 `lab.export_pytest(output_dir)` 保留这三个回调。也可同时指定 `script_rel` 和 `assertions` 追加脚本检查。`compete` 会对通过脚本断言的候选再检查业务回调。运行时设置 `AGENTBISECT_TARGET_REPO` 指向当前待测目录，不能靠旧副本获得通过。
 
 ### 异步回调、反向致错与重复验证
 
 三个回调都可以是 `async def`。脚本中用 `lab.run(factors, mode="fix", repeats=3)`，异步调用方用 `await lab.run_async(factors, mode="break", repeats=3)`。前者要求失败、通过、原样失败，后者要求通过、失败、原样通过。每个边界和缩减探针都重做三次。结果、规则说明或交付物摘要不一致时，报告 `unstable_repeats`，不确认根因。三组边界试验独立于 `max_trials`，该预算按缩减探针的实际试跑次数分配，`trials_executed` 包含两者。
 
-回调导出会把可读的 Python 函数源码、标准库导入和引用的简单常量写进测试文件。仅使用允许分享的源码和公开常量。对无法取出源码、引用非标准库对象或带装饰器的回调会明确报错。默认用空干预检查当前仓库，不会把候选修复偷偷应用到测试里。一个干净的环境只需装 pytest，并提供业务程序自身依赖。[可运行的异步示例](../tests/test_day510_callbacks.py)覆盖致错、修复、波动及回调否决。
+回调导出会把可读的 Python 函数源码、标准库导入和引用的简单常量写进测试文件。仅使用允许分享的源码和公开常量。对无法取出源码、引用非标准库对象或带装饰器的回调会明确报错。默认用空干预检查当前仓库，不会把候选修复偷偷应用到测试里。一个干净的环境只需装 pytest，并提供业务程序自身依赖。[可运行的异步示例](../../tests/test_day510_callbacks.py)覆盖致错、修复、波动及回调否决。
 
-[Day 5.10 安装包与 MCP 调查实测](V09_DAY510_ACCEPTANCE.md) · [Day 5.8 三类接入历史基线](V09_EXTERNAL_ONBOARDING_REPORT.md)
+[安装包与 MCP 调查实测](regression.md) · [三类接入的历史基线](../experiments/installation.md)

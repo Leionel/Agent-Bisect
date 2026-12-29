@@ -1,8 +1,10 @@
-# Day 5.10 · 从一次调查到持续回归
+# 从错误账单到持续回归
+
+[文档索引](../README.md) · [安装与环境](../USAGE.md)
 
 **账单应为 100 元，实际却是 115 元。** 工作台在副本里验证修改，撤回后错误再次出现。把调查单和补丁对撞台各自导出的测试拿到三个干净的 Git 提交上，两个测试都在错误版本失败，在修复版本通过。
 
-[逐项实测记录](evidence/day510/acceptance.json) · [三个缩减样本的复跑记录](evidence/day59/replay_day510.json) · [独立接入](#独立安装)
+[逐项实测记录](../evidence/day510/acceptance.json) · [三个缩减样本的复跑记录](../evidence/day59/replay_day510.json) · [独立接入](#独立安装)
 
 ## 从错误账单到发布拦截
 
@@ -30,7 +32,7 @@ agentbisect ci-gate ./billing --store-root ./workbench --changed invoice.py --re
 | `0f1b57c` | 115 | 0/2 | block | 1 |
 | `8ea791f` | 100 | 2/2 | allow | 0 |
 
-对已验证文件的内容改动会触发 `modified_since_verified`，提示复核。缺少旧摘要的规则依据变更清单提示复核。项目间隔离经验，只有明确标成全局的经验可共享。文件改动本身不会被当成已证实的复发。实现及自动化用例见 [项目归属和复发](../tests/test_day510_protection.py)、[试跑与独立回归](../tests/test_day510_investigation.py)。
+对已验证文件的内容改动会触发 `modified_since_verified`，提示复核。缺少旧摘要的规则依据变更清单提示复核。项目间隔离经验，只有明确标成全局的经验可共享。文件改动本身不会被当成已证实的复发。实现及自动化用例见 [项目归属和复发](../../tests/test_day510_protection.py)、[试跑与独立回归](../../tests/test_day510_investigation.py)。
 
 ## 追查分歧与缩减样本
 
@@ -56,7 +58,7 @@ python -m zipfile -e result/minimal_repro_bundle.zip unpacked
 python -I -S -B unpacked/repro_verify.py
 ```
 
-只运行自己生成或已核验的包。实测丢弃 `noise.txt`，入口和税额文件保留。两个候选都在时检查脚本退出 7，只有固定文件、缺任一候选时均退出 0。验证器在以上条件全部成立时返回 0。这里的 1-minimal 指不能再单独删除任一保留候选，不保证全局最小。另见 [Day 5.9 三组合成输入和四个外部仓的口径](V09_DAY59_EVALUATION.md)。
+只运行自己生成或已核验的包。实测丢弃 `noise.txt`，入口和税额文件保留。两个候选都在时检查脚本退出 7，只有固定文件、缺任一候选时均退出 0。验证器在以上条件全部成立时返回 0。这里的 1-minimal 指不能再单独删除任一保留候选，不保证全局最小。另见 [三组合成输入和四个外部仓的对照方法](../V09_DAY59_EVALUATION.md)。
 
 ## JiuwenSwarm 轨迹
 
@@ -67,11 +69,13 @@ agentbisect causal-roles --from-archive session.trajectory.zip
 
 工作台可显示不同节点数和分支。完整宿主样例用五个 Agent 执行五轮，25/25 次运行与原生 span 匹配。检查点中原始结果是错误交付，修复后交付正确，反向撤销通过。运行使用本地模型替身，未调用付费模型。对另一份只有两个完成 span 的轨迹，CLI 返回 `missing_fact`，没有给出已验证的因果结论。
 
-[接入自己的轨迹和业务判据](../examples/swarm_incident_demo/README.md)需要可核对的状态交接与业务回调。目前自动干预支持有序的单工具 JSON 状态交接。分支可视化不等于对任意拓扑都已完成重放。多处缺陷用 `ddmin_factors` 找候选集合，再逐项撤销。修复建议按 `category` 或 `target_role` 选择，允许自定义名称。
+[接入自己的轨迹和业务判据](../../examples/swarm_incident_demo/README.md)需要可核对的状态交接与业务回调。目前自动干预支持有序的单工具 JSON 状态交接。分支可视化不等于对任意拓扑都已完成重放。多处缺陷用 `ddmin_factors` 找候选集合，再逐项撤销。修复建议按 `category` 或 `target_role` 选择，允许自定义名称。
 
 ## 独立安装
 
-使用 CPython 3.12、uv 和已缓存的依赖。下列命令从源码根目录执行，输出目录须在项目外且尚不存在。B 项使用本机已有的干净 `mcp-servers` 仓库，完整提交号见 [校验脚本](../scripts/verify_external_dev_onboarding.py)。只验 MCP 入口时可以省略外部仓库。
+本节为 0.7.0 安装包的历史计时。[后续四场景复测](../V09_FINAL_RECHECK.md)包含同一路径的新一轮结果。
+
+使用 CPython 3.12、uv 和已缓存的依赖。下列命令从源码根目录执行，输出目录须在项目外且尚不存在。B 项使用本机已有的干净 `mcp-servers` 仓库，完整提交号见 [校验脚本](../../scripts/verify_external_dev_onboarding.py)。只验 MCP 入口时可以省略外部仓库。
 
 ```sh
 python scripts/verify_external_dev_onboarding.py --mcp-repo ../mcp-servers --output ../onboarding
@@ -91,12 +95,4 @@ A、C 为自建样例，D 复用 A 的输入。C 的四条运行由真实运行�
 
 前一构建有一次 C 项安装被 Windows 文件占用中断，未得到业务结果。保留该次失败记录。另一次在两次安装重试后通过。表中为最终构建重新执行的四项结果，四项安装均未重试。仅当 Windows 安装器明确报告 `os error 32` 时脚本才会等待重试，最多三次，计入原定 300 秒门槛。每次安装日志单独保存。调查、工具调用和失败的业务检查都不会被这个逻辑重试。
 
-[七项判据与旧基线](V09_EXTERNAL_ONBOARDING_REPORT.md) · [同步和异步回调、fix 和 break 及重复试验](V09_DAY58_ADVISOR_SDK.md) · [独立多文件项目](../examples/external_onboarding/fare_project/) · [MCP 客户端](../examples/external_onboarding/check_mcp.py)
-
-## 回归检查
-
-最终整仓 pytest **607/607** 通过，0 失败、0 跳过、69 条警告，用时 1,046.83 秒。Node 测试 **22/22** 通过，0 失败、0 跳过。Ruff 检查 44 个改动的 Python 文件全部通过。Incident DNA 扫描命中 0 项。宿主的 `validate_swarmskill.py` 对 `counterfactual-bug-hunt` 报告 0 警告、0 错误。全程未请求付费模型。
-
-最终本地包 `agentbisect-0.7.0-py3-none-any.whl` 的 SHA-256 为 `71f091d148b0128c5281151e9c3d9830643d361ef5245b104119fa11201818b1`。同版本号的历史构建可通过摘要区分。
-
-在源码根目录设置 `AGENTBISECT_SWARM_ROOT` 为包含本地宿主仓的目录后，执行 `python -B -m pytest -v --tb=short`。运行 `node --test` 时传入 `tests/` 下全部 `*.test.mjs`。Windows 上如显式指定 `--basetemp`，将它放在本次进程使用的临时目录中，避免越过插件默认允许的路径范围。
+[七项判据与旧基线](../experiments/installation.md) · [同步和异步回调、fix 和 break 及重复试验](diagnose.md) · [独立多文件项目](../../examples/external_onboarding/fare_project) · [MCP 客户端](../../examples/external_onboarding/check_mcp.py)
